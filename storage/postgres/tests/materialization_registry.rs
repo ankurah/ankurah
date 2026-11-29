@@ -4,7 +4,7 @@ use ankql::ast::PropertyId;
 use ankurah::core::{
     property::backend::{lww::LWWBackend, PropertyBackend},
     schema::CatalogResolver,
-    storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
+    storage::{TransactionError, StorageEngine, StorageTransaction},
     value::Value,
 };
 use ankurah::proto::{Attested, Clock, EntityId, EntityState, ModelId, State, StateBuffers};
@@ -64,8 +64,7 @@ async fn commit_canonical_state(
 ) -> anyhow::Result<()> {
     let mut transaction = engine.transaction();
     transaction.set_state(&expected_head, &state).await?;
-    let outcome = transaction.commit().await?;
-    assert!(matches!(outcome, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     Ok(())
 }
 
@@ -264,8 +263,8 @@ async fn stale_head_rolls_back_the_complete_batch() -> anyhow::Result<()> {
     transaction
         .set_state(&Clock::default(), &state_for_model(state_with_strings(second_id, 4, &[(property, "second-new")]), model_b))
         .await?;
-    let outcome = transaction.commit().await?;
-    let StorageCommitOutcome::Conflict { observed } = outcome else {
+    let outcome = transaction.commit().await;
+    let Err(TransactionError::Conflict { observed }) = outcome else {
         anyhow::bail!("one stale expected head must reject the complete batch");
     };
     assert_eq!(observed[&first_id].as_ref().unwrap().payload.state.head, first.payload.state.head);
@@ -300,9 +299,9 @@ async fn independent_engines_cannot_commit_the_same_expected_head() -> anyhow::R
         right_trx.set_state(&expected, &right).await?;
 
         let (left_result, right_result) = tokio::join!(left_trx.commit(), right_trx.commit());
-        let (winner, observed) = match (left_result?, right_result?) {
-            (StorageCommitOutcome::Committed(_), StorageCommitOutcome::Conflict { observed }) => (left, observed),
-            (StorageCommitOutcome::Conflict { observed }, StorageCommitOutcome::Committed(_)) => (right, observed),
+        let (winner, observed) = match (left_result, right_result) {
+            (Ok(_), Err(TransactionError::Conflict { observed })) => (left, observed),
+            (Err(TransactionError::Conflict { observed }), Ok(_)) => (right, observed),
             outcomes => panic!("exactly one writer must commit: {outcomes:?}"),
         };
         assert_eq!(observed[&id].as_ref().unwrap(), &winner);
@@ -373,7 +372,7 @@ async fn events_and_states_rollback_together_on_write_failure() -> anyhow::Resul
     for (expected_head, state) in &writes {
         transaction.set_state(expected_head, state).await?;
     }
-    assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     let mut stored = engine.get_events(events.iter().map(|event| event.payload.id()).collect()).await?;
     stored.sort_by_key(|event| event.payload.id());
     events.sort_by_key(|event| event.payload.id());

@@ -12,7 +12,7 @@ use ankurah_digest_tree::{DigestGroup, Encode, ReadTrx, RowKey, Span, Store};
 use super::{pause, Tree};
 use ankurah_proto::Clock;
 
-use crate::storage::{MapRead, StorageCommitOutcome, StorageEngine, StorageTransaction};
+use crate::storage::{MapRead, TransactionError, StorageEngine, StorageTransaction};
 use crate::sync::conformance::fixtures::{
     assert_holds, cached, commit, created, entity, item, poll_once, rows_now, stores, uncached_stores, Item,
 };
@@ -111,7 +111,7 @@ async fn a_tree_dropped_and_created_again_meets_none_of_the_old_trees_rows<G: Di
 
     let mut trx = engine.transaction();
     trees.drop(&mut trx, &TreeId::new("tree")).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     let again: Tree<G> = created(&trees, &engine, "tree", (0..300u64).map(|n| item!(n, n as i64 * 2))).await?;
     assert_holds(&again, &(0..300u64).map(|n| item!(n, n as i64 * 2)).collect::<Vec<_>>()).await?;
@@ -193,7 +193,7 @@ async fn a_cache_that_fell_back_while_an_apply_waited_is_caught_up_only_from_whe
         applying.await?
     };
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     let expected: Vec<Item> = several_levels!().filter(|item| ![10, 11, 290].contains(&item.id.0)).chain([item!(1000, 12)]).collect();
@@ -215,7 +215,7 @@ async fn a_landing_of_a_commit_that_never_landed_is_forgotten_at_the_trees_next_
     let mut trx = engine.transaction();
     trx.add_events(&[event]).await?;
     trx.set_state(&Clock::default(), &state).await?;
-    let anothers = trx.commit().await?.committed()?;
+    let anothers = trx.commit().await?;
 
     let mut conflicting = tree.transaction();
     conflicting.insert(item!(1000, 150))?;
@@ -223,7 +223,7 @@ async fn a_landing_of_a_commit_that_never_landed_is_forgotten_at_the_trees_next_
     let mut stale = engine.transaction();
     stale.set_state(&Clock::default(), &state).await?;
     let never_landed = trees.apply(&mut stale, vec![TreeChange::Changes(conflicting)]).await?;
-    assert!(matches!(stale.commit().await?, StorageCommitOutcome::Conflict { .. }));
+    assert!(matches!(stale.commit().await, Err(TransactionError::Conflict { .. })));
     never_landed.landed(&anothers);
 
     commit(&trees, &engine, &tree, |changes| changes.insert(item!(1001, 40))).await?;

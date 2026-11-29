@@ -1,5 +1,4 @@
 use ankql::ast::{Predicate, Resolved};
-use std::collections::BTreeMap;
 use std::future::Future;
 
 use async_trait::async_trait;
@@ -26,6 +25,9 @@ pub trait StorageDump: StorageEngine {
     /// physical partitioning.
     async fn dump(&self) -> Result<Self::DumpStream, RetrievalError>;
 }
+
+mod error;
+pub use error::TransactionError;
 
 mod catalog;
 pub use catalog::CatalogResolver;
@@ -64,23 +66,23 @@ pub mod pending_writes;
 #[async_trait]
 pub trait StorageTransaction: Send {
     /// Write validated events with this transaction's states.
-    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError>;
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), TransactionError>;
 
     /// Replace an entity's state, including its memberships and materializations.
     /// `expected_head` is the state this update was derived from, including prior writes in this transaction.
     /// A missing entity has an empty head. Repeated calls for an entity replace its preceding state.
     ///
     /// A transaction sets its states before its first map call: a state set after one fails with
-    /// [`MutationError::InvalidUpdate`], since preparing a state can need the engine's other connections,
+    /// [`TransactionError::InvalidUpdate`], since preparing a state can need the engine's other connections,
     /// which an open map transaction may hold up. On SQLite, a model's first state creates the model's
     /// tables through another connection, which would wait behind the transaction's own write lock.
-    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), MutationError>;
+    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), TransactionError>;
 
     /// Compare every expected head, then atomically persist events, canonical
     /// states, memberships, materializations and map writes. Any conflict
     /// publishes none of those records and returns the observed stored states.
-    /// A poisoned transaction fails with [`MutationError::TransactionFailed`].
-    async fn commit(self) -> Result<StorageCommitOutcome, MutationError>;
+    /// A poisoned transaction fails with [`TransactionError::Poisoned`].
+    async fn commit(self) -> Result<StorageCommitResult, TransactionError>;
 
     /// Take `locks`, then answer `reads`, one [`MapRows`] for each and in their order, in one request where
     /// the engine can. The reads see this transaction's own writes, ranges included.
@@ -96,25 +98,25 @@ pub trait StorageTransaction: Send {
     ///
     /// Across all of a transaction's calls, its names come in strictly ascending order, so that every
     /// transaction takes its locks in one order: a name out of order, or taken twice, fails the call
-    /// with [`MutationError::LockOutOfOrder`], before the engine takes any of them. Each engine's
+    /// with [`TransactionError::LockOutOfOrder`], before the engine takes any of them. Each engine's
     /// transaction makes its map calls through [`transaction_call`], which checks this and keeps the
     /// poison rule.
-    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError>;
+    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError>;
 
     /// Answer `reads` as [`map_lock_and_read`](Self::map_lock_and_read) does, taking no lock.
-    async fn map_read(&mut self, reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> { self.map_lock_and_read(&[], reads).await }
+    async fn map_read(&mut self, reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError> { self.map_lock_and_read(&[], reads).await }
 
     /// Write to maps, in order: the writes land with this transaction's entity records when it commits.
     /// An engine sends them into its native transaction now, or with the transaction's next request,
     /// where it can, and otherwise buffers them; either way later reads see them. A buffered write's
     /// failure may surface at a later read or commit. A write call that fails, or is dropped before it
     /// returns, poisons the transaction.
-    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), MutationError>;
+    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), TransactionError>;
 
     /// Permanently prevent this transaction's commit, after a compound operation on it failed or was
     /// cancelled part way. Every later call on it, [`add_events`](Self::add_events),
     /// [`set_state`](Self::set_state) and the map calls, and its [`commit`](Self::commit), fails with
-    /// [`MutationError::TransactionFailed`].
+    /// [`TransactionError::Poisoned`].
     fn poison(&mut self);
 }
 
@@ -126,19 +128,19 @@ pub trait StorageTransaction: Send {
 /// taking the locks is the call's responsibility.
 ///
 /// Constructing `call` must do no work: use an async function or block whose work starts when polled.
-pub async fn transaction_call<T>(
+pub async fn transaction_call<T, E: Into<TransactionError>>(
     poisoned: &mut bool,
     last_lock: &mut Option<LockName>,
     locks: &[LockName],
-    call: impl Future<Output = Result<T, MutationError>>,
-) -> Result<T, MutationError> {
+    call: impl Future<Output = Result<T, E>>,
+) -> Result<T, TransactionError> {
     if *poisoned {
-        return Err(MutationError::TransactionFailed);
+        return Err(TransactionError::Poisoned);
     }
     LockName::take_in_order(last_lock, locks)?;
 
     *poisoned = true;
-    let answer = call.await?;
+    let answer = call.await.map_err(Into::into)?;
     *poisoned = false;
     Ok(answer)
 }
@@ -158,27 +160,6 @@ pub struct CommittedEntityWrite {
 pub struct StorageCommitResult {
     /// One result per entity, in first-write order.
     pub entities: Vec<CommittedEntityWrite>,
-}
-
-/// Outcome of attempting an exact-head storage transaction.
-#[derive(Debug, Clone)]
-pub enum StorageCommitOutcome {
-    /// Every expectation matched and the entire batch committed.
-    Committed(StorageCommitResult),
-    /// At least one expectation differed, so the engine rolled back the
-    /// complete batch. Values are canonical states observed while checking
-    /// this attempt; `None` means no canonical entity existed when checked.
-    Conflict { observed: BTreeMap<EntityId, Option<Attested<EntityState>>> },
-}
-
-impl StorageCommitOutcome {
-    /// Return the committed result, or a retryable write conflict.
-    pub fn committed(self) -> Result<StorageCommitResult, MutationError> {
-        match self {
-            Self::Committed(result) => Ok(result),
-            Self::Conflict { .. } => Err(MutationError::WriteConflict),
-        }
-    }
 }
 
 #[async_trait]
@@ -272,28 +253,28 @@ mod tests {
     use crate::test_helpers::map_conformance::fixtures::poll_once;
 
     /// An engine's call, counted in `calls`.
-    async fn ran(calls: &mut usize) -> Result<(), MutationError> {
+    async fn ran(calls: &mut usize) -> Result<(), TransactionError> {
         *calls += 1;
         Ok(())
     }
 
-    async fn failed(calls: &mut usize) -> Result<(), MutationError> {
+    async fn failed(calls: &mut usize) -> Result<(), TransactionError> {
         *calls += 1;
-        Err(MutationError::General("the engine failed".into()))
+        Err(TransactionError::Other("the engine failed".into()))
     }
 
-    async fn waits() -> Result<(), MutationError> { std::future::pending().await }
+    async fn waits() -> Result<(), TransactionError> { std::future::pending().await }
 
     #[tokio::test]
     async fn a_call_that_fails_poisons_the_transaction_and_no_later_call_runs() {
         let (mut poisoned, mut last_lock, mut calls) = (false, None, 0);
         transaction_call(&mut poisoned, &mut last_lock, &[], ran(&mut calls)).await.unwrap();
-        assert!(matches!(transaction_call(&mut poisoned, &mut last_lock, &[], failed(&mut calls)).await, Err(MutationError::General(_))));
+        assert!(matches!(transaction_call(&mut poisoned, &mut last_lock, &[], failed(&mut calls)).await, Err(TransactionError::Other(_))));
 
         assert!(poisoned);
         assert!(matches!(
             transaction_call(&mut poisoned, &mut last_lock, &[], ran(&mut calls)).await,
-            Err(MutationError::TransactionFailed)
+            Err(TransactionError::Poisoned)
         ));
         assert_eq!(calls, 2);
     }
@@ -307,7 +288,7 @@ mod tests {
         }
 
         assert!(poisoned);
-        assert!(matches!(transaction_call(&mut poisoned, &mut last_lock, &[], waits()).await, Err(MutationError::TransactionFailed)));
+        assert!(matches!(transaction_call(&mut poisoned, &mut last_lock, &[], waits()).await, Err(TransactionError::Poisoned)));
     }
 
     #[tokio::test]
@@ -316,7 +297,7 @@ mod tests {
         transaction_call(&mut poisoned, &mut last_lock, &[LockName::new("b")], ran(&mut calls)).await.unwrap();
 
         let failure = transaction_call(&mut poisoned, &mut last_lock, &[LockName::new("a")], ran(&mut calls)).await;
-        assert!(matches!(&failure, Err(MutationError::LockOutOfOrder { .. })), "{failure:?}");
+        assert!(matches!(&failure, Err(TransactionError::LockOutOfOrder { .. })), "{failure:?}");
 
         assert!(!poisoned);
         transaction_call(&mut poisoned, &mut last_lock, &[LockName::new("c")], ran(&mut calls)).await.unwrap();
@@ -329,11 +310,11 @@ mod tests {
 
         assert!(matches!(
             transaction_call(&mut poisoned, &mut last_lock, &[LockName::new("a")], ran(&mut calls)).await,
-            Err(MutationError::TransactionFailed)
+            Err(TransactionError::Poisoned)
         ));
         assert!(matches!(
             transaction_call(&mut poisoned, &mut last_lock, &[LockName::new("a"), LockName::new("a")], ran(&mut calls)).await,
-            Err(MutationError::TransactionFailed)
+            Err(TransactionError::Poisoned)
         ));
         assert_eq!(calls, 0);
     }

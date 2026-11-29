@@ -4,6 +4,7 @@ use ankurah::core::{
     connector::PeerConnectionError,
     error::{NodeHaltReason, NodeReadinessError, RetrievalError},
 };
+use ankurah::transaction::TransactionError;
 use common::*;
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Notify;
@@ -47,7 +48,8 @@ async fn system_replacement_does_not_wait_for_an_inflight_commit() -> anyhow::Re
         commit.abort();
         assert!(matches!(
             context.begin().commit().await,
-            Err(MutationError::NodeHalted(error) | MutationError::RetrievalError(RetrievalError::NodeHalted(error))) if error == halt_reason
+            Err(TransactionError::Mutation(MutationError::NodeHalted(error) | MutationError::RetrievalError(RetrievalError::NodeHalted(error))))
+                if error == halt_reason
         ));
 
         gate.release_held(&client).await;
@@ -120,11 +122,13 @@ async fn halted_node_stops_queries_and_new_operations_but_retained_views_remain_
         assert!(create_error.to_string().contains(&halt_reason.to_string()), "{create_error}");
         assert!(matches!(
             new_transaction.commit().await,
-            Err(MutationError::NodeHalted(error) | MutationError::RetrievalError(RetrievalError::NodeHalted(error))) if error == halt_reason
+            Err(TransactionError::Mutation(MutationError::NodeHalted(error) | MutationError::RetrievalError(RetrievalError::NodeHalted(error))))
+                if error == halt_reason
         ));
         assert!(matches!(
             transaction.commit().await,
-            Err(MutationError::NodeHalted(error) | MutationError::RetrievalError(RetrievalError::NodeHalted(error))) if error == halt_reason
+            Err(TransactionError::Mutation(MutationError::NodeHalted(error) | MutationError::RetrievalError(RetrievalError::NodeHalted(error))))
+                if error == halt_reason
         ));
         assert_eq!(server_context.get::<AlbumView>(id).await?.name()?, "retained");
         assert_eq!(server_context.fetch::<AlbumView>("true").await?.len(), 1);

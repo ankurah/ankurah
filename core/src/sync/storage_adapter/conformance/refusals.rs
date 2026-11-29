@@ -31,7 +31,7 @@ pub async fn a_tree_that_refuses_its_changes_is_marked_invalid<G: DigestGroup, D
     assert!(matches!(applied.refused(), [(id, DigestTreeError::NotHeld { .. })] if id == refusing.store().id()), "{:?}", applied.refused());
     assert!(applied.retired().is_empty());
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     assert_holds(&other, &[item!(1, 1), item!(2, 2)]).await?;
@@ -51,7 +51,7 @@ pub async fn a_tree_its_owner_reports_refused_is_marked_invalid<G: DigestGroup, 
     let applied = trees.apply(&mut trx, vec![TreeChange::Refused(tree.clone(), refusal)]).await?;
     assert!(matches!(applied.refused(), [(_, DigestTreeError::Key { .. })]));
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     assert_invalid(&trees, &engine, &tree).await
@@ -91,7 +91,7 @@ pub async fn a_damaged_row_fails_reads_and_marks_the_tree_invalid_at_its_next_co
 
     let mut damage = engine.transaction();
     damage.map_write(vec![MapWrite::Put { map: tree.store().inner().rows.clone(), key: root, value: vec![0xFF] }]).await?;
-    damage.commit().await?.committed()?;
+    damage.commit().await?;
 
     let read = tree.view().span_digest(Span::all()).await;
     assert!(matches!(cause(&read), Some(Error::Damaged { part: TreePart::Row, .. })), "{:?}", read.map(|_| ()));
@@ -103,7 +103,7 @@ pub async fn a_damaged_row_fails_reads_and_marks_the_tree_invalid_at_its_next_co
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await?;
     assert!(matches!(applied.refused(), [(_, error)] if matches!(error.sync_error(), Some(Error::Damaged { .. }))));
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     assert_invalid(&trees, &engine, &tree).await
@@ -123,7 +123,7 @@ pub async fn a_tree_whose_entry_is_damaged_refuses_its_changes_until_it_is_dropp
 
     let mut damage = engine.transaction();
     damage.map_write(vec![MapWrite::Put { map: trees_map(), key: damaged.store().id().entry_key(), value: vec![0xFF] }]).await?;
-    damage.commit().await?.committed()?;
+    damage.commit().await?;
 
     let (mut refused, mut changed) = (damaged.transaction(), other.transaction());
     refused.insert(item!(2, 2))?;
@@ -137,7 +137,7 @@ pub async fn a_tree_whose_entry_is_damaged_refuses_its_changes_until_it_is_dropp
         applied.refused()
     );
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
     assert_holds(&other, &[item!(1, 1), item!(2, 2)]).await?;
 
@@ -147,7 +147,7 @@ pub async fn a_tree_whose_entry_is_damaged_refuses_its_changes_until_it_is_dropp
 
     let mut dropping = engine.transaction();
     trees.drop(&mut dropping, damaged.store().id()).await?;
-    dropping.commit().await?.committed()?;
+    dropping.commit().await?;
 
     let again: Tree<D::Engine, G> = created(&trees, &engine, "damaged", [item!(3, 3)]).await?;
     assert_holds(&again, &[item!(3, 3)]).await

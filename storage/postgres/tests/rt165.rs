@@ -37,7 +37,7 @@ async fn postgres_duplicate_event_idempotency() -> Result<()> {
     for _ in 0..2 {
         let mut transaction = storage_engine.transaction();
         transaction.add_events(std::slice::from_ref(&event)).await?;
-        transaction.commit().await?.committed()?;
+        transaction.commit().await?;
     }
 
     // Verify we still only have one event

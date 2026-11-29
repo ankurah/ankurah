@@ -2,10 +2,9 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use ankql::ast::{ComparisonOperator, Expr, OrderByItem, OrderDirection, Predicate, Resolved, Selection};
 use ankurah_core::{
-    error::MutationError,
     property::backend::{LWWBackend, PropertyBackend},
     schema::CatalogResolver,
-    storage::{GetStateResult, StorageCommitOutcome, StorageEngine, StorageTransaction},
+    storage::{GetStateResult, TransactionError, StorageEngine, StorageTransaction},
     value::Value,
 };
 use ankurah_proto::{Attested, Clock, EntityId, EntityState, EventId, ModelId, PropertyId, State, StateBuffers};
@@ -110,18 +109,18 @@ pub async fn check(engine: &impl StorageEngine) -> anyhow::Result<()> {
     transaction.set_state(&original.payload.state.head, &first).await?;
     // Same event IDs with different generation annotations are not the state this write extends.
     let incorrect_head = Clock::new(vec![(99, EventId::from_bytes([40; 32]))])?;
-    assert!(matches!(transaction.set_state(&incorrect_head, &last).await, Err(MutationError::InvalidUpdate(_))));
+    assert!(matches!(transaction.set_state(&incorrect_head, &last).await, Err(TransactionError::InvalidUpdate(_))));
     transaction.set_state(&first.payload.state.head, &last).await?;
-    assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     assert_eq!(engine.get_state(id(5)).await?.payload.state, last.payload.state);
     let incorrect_head = Clock::new(vec![(99, EventId::from_bytes([41; 32]))])?;
     let mut stale = engine.transaction();
     stale.set_state(&incorrect_head, &original).await?;
-    match stale.commit().await? {
-        StorageCommitOutcome::Conflict { observed } => {
+    match stale.commit().await {
+        Err(TransactionError::Conflict { observed }) => {
             assert_eq!(observed[&id(5)].as_ref().unwrap().payload.state, last.payload.state);
         }
-        StorageCommitOutcome::Committed(_) => panic!("a mismatched generation must conflict"),
+        outcome => panic!("a mismatched generation must conflict: {outcome:?}"),
     }
     assert_eq!(engine.get_state(id(5)).await?.payload.state, last.payload.state);
     let both = engine.fetch_states(&and(member(a), member(b)).into()).await?;
@@ -215,6 +214,6 @@ async fn write(engine: &impl StorageEngine, byte: u8, models: &[ModelId], values
     };
     let mut transaction = engine.transaction();
     transaction.set_state(&expected, &state).await?;
-    assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     Ok(())
 }

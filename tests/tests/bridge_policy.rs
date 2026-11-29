@@ -6,7 +6,7 @@ use ankurah::core::{
     error::ValidationError,
     node::{Node as NodeAlias, NodeInner},
     policy::{AccessDenied, DefaultContext, PolicyAgent, DEFAULT_CONTEXT},
-    storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
+    storage::{StorageEngine, StorageTransaction},
     util::Iterable,
 };
 use ankurah::proto::{self, Attested, EventId};
@@ -274,7 +274,7 @@ async fn catalog_reads_bypass_policy_including_event_bridges() -> Result<()> {
         let mut transaction = storage.transaction();
         transaction.set_state(&known_head, &state).await?;
         transaction.add_events(&[Attested::opt(update, None)]).await?;
-        assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+        transaction.commit().await?;
         let events = storage.dump_entity_events(entity_id).await?;
         assert!(!events.is_empty());
 

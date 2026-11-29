@@ -1,9 +1,9 @@
 use super::Node;
 use crate::{
-    error::{MutationError, RetrievalError},
+    error::RetrievalError,
     policy::{AccessDenied, ContextPolicy, PolicyAgent},
-    storage::{GetStateResult, StorageEngine},
-    transaction::remote::RemoteTransaction,
+    storage::{self, GetStateResult, StorageEngine},
+    transaction::{remote::RemoteTransaction, TransactionError},
     util::{retry::retry_on, Iterable},
 };
 use ankql::ast::Predicate;
@@ -30,7 +30,7 @@ where
 
     debug!("{node} commiting transaction {id} with {} events", events.len());
     let policy = ContextPolicy::from_credentials(&node.policy_agent, cdata);
-    retry_on!(MutationError::WriteConflict, {
+    retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
         let mut trx = RemoteTransaction::new(node, &policy);
         for event in &events {
             trx.add_event(event).await?;

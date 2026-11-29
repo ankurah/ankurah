@@ -22,7 +22,7 @@ pub async fn a_lock_waits_for_the_transaction_holding_it_to_end<E: StorageEngine
     assert!(poll_once(waiting.as_mut()).is_pending(), "the second waits while the first holds the lock");
 
     first.map_write(vec![put!("m", "a", 1)]).await?;
-    first.commit().await?.committed()?;
+    first.commit().await?;
 
     assert_eq!(found(only(waiting.await?)), [Some(1)], "the second reads once the first has ended");
     Ok(())
@@ -74,7 +74,7 @@ pub async fn a_transaction_that_touches_no_map_doesnt_wait_for_an_open_map_trans
     let (state, _) = entity!(1);
     let mut trx = engine.transaction();
     trx.set_state(&Clock::default(), &state).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     assert_eq!(engine.get_state(state.payload.entity_id).await?.payload, state.payload);
     assert_eq!(found(committed(engine, get!("m", ["a"])).await?), [None]);

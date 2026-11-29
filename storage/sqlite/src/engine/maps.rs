@@ -99,7 +99,7 @@ mod tests {
         trx.map_lock_and_read(&[LockName::new("l")], vec![]).await?;
         let held = engine.maps.turn.try_lock().is_err();
 
-        trx.commit().await?.committed()?;
+        trx.commit().await?;
         let free = engine.maps.turn.try_lock().is_ok();
 
         assert!(held, "the transaction holds the turn once its first map call has returned");

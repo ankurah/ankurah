@@ -9,8 +9,8 @@ use futures::future::try_join_all;
 
 use super::fixtures::{assert_holds, by_number, cause, commit, created, entity, item, poll_once, stores, Item, Tree};
 use super::TestDatabase;
-use crate::error::{MutationError, RetrievalError};
-use crate::storage::{StorageCommitOutcome, StorageEngine, StorageTransaction};
+use crate::error::RetrievalError;
+use crate::storage::{TransactionError, StorageEngine, StorageTransaction};
 use crate::sync::{Error, TreeChange, TreeId};
 
 /// A tree created in a storage transaction exists once it commits: it opens
@@ -25,7 +25,7 @@ pub async fn a_created_tree_opens_by_its_id_holding_its_members<G: DigestGroup, 
     let unopened: Result<Tree<D::Engine, G>, _> = trees.open(&TreeId::new("tree")).await;
     assert!(matches!(cause(&unopened), Some(Error::NoSuchTree(_))), "a tree whose creation hasn't committed");
 
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
     let tree: Tree<D::Engine, G> = creating.landed();
     let opened: Tree<D::Engine, G> = trees.open(&TreeId::new("tree")).await?;
 
@@ -49,7 +49,7 @@ pub async fn changes_land_when_their_storage_transaction_commits<G: DigestGroup,
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await?;
     assert_holds(&tree, &(1..=100).map(|n| item!(n, n as i64)).collect::<Vec<_>>()).await?;
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     let mut after: Vec<_> = (1..=100).filter(|&n| n != 3).map(|n| item!(n, n as i64)).collect();
@@ -70,7 +70,7 @@ pub async fn a_dropped_tree_goes_when_its_storage_transaction_commits<G: DigestG
     let mut trx = engine.transaction();
     trees.drop(&mut trx, &TreeId::new("tree")).await?;
     assert_holds(&tree, &[item!(1, 1)]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     let opened: Result<Tree<D::Engine, G>, _> = trees.open(&TreeId::new("tree")).await;
     assert!(matches!(cause(&opened), Some(Error::NoSuchTree(_))));
@@ -101,7 +101,7 @@ pub async fn several_trees_and_entity_records_land_in_one_storage_transaction_or
     trx.add_events(std::slice::from_ref(&event)).await?;
     trx.set_state(&Clock::default(), &state).await?;
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(other), TreeChange::Changes(one)]).await?;
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     assert_eq!(engine.get_state(state.payload.entity_id).await?.payload, state.payload);
@@ -119,7 +119,7 @@ pub async fn several_trees_and_entity_records_land_in_one_storage_transaction_or
     stale.set_state(&Clock::default(), &state).await?;
     stale.set_state(&Clock::default(), &fresh).await?;
     let applied = trees.apply(&mut stale, vec![TreeChange::Changes(one), TreeChange::Changes(other)]).await?;
-    assert!(matches!(stale.commit().await?, StorageCommitOutcome::Conflict { .. }), "the entity's head has moved");
+    assert!(matches!(stale.commit().await, Err(TransactionError::Conflict { .. })), "the entity's head has moved");
     drop(applied);
 
     assert_eq!(engine.get_state(state.payload.entity_id).await?.payload, state.payload);
@@ -152,14 +152,14 @@ pub async fn a_second_transaction_waits_for_the_first_to_end_and_sees_its_commit
         let mut waiting = pin!(trees.apply(&mut second, vec![TreeChange::Changes(second_changes)]));
         assert!(poll_once(waiting.as_mut()).is_pending(), "the second waits for the tree's lock");
 
-        let committed = first.commit().await?.committed()?;
+        let committed = first.commit().await?;
         first_applied.landed(&committed);
 
         waiting.await?
     };
 
     assert!(second_applied.refused().is_empty(), "the second found the member the first inserted");
-    let committed = second.commit().await?.committed()?;
+    let committed = second.commit().await?;
     second_applied.landed(&committed);
 
     let mut expected: Vec<_> = (1..=100).map(|n| item!(n, n as i64)).collect();
@@ -218,6 +218,6 @@ pub async fn an_apply_that_fails_leaves_its_transaction_unable_to_commit<G: Dige
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(first), TreeChange::Changes(second)]).await;
     assert!(matches!(cause(&applied), Some(Error::ChangedTwice(_))));
 
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     assert_holds(&tree, &[item!(1, 1)]).await
 }

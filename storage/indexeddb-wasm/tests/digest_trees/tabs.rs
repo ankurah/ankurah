@@ -4,7 +4,7 @@
 //! read, as a conflict to retry.
 
 use ankurah::core::error::MutationError;
-use ankurah::core::storage::{StorageEngine, StorageTransaction};
+use ankurah::core::storage::{StorageEngine, StorageTransaction, TransactionError};
 use ankurah::core::sync::conformance::fixtures::{assert_holds, by_number, cause, commit, created, item, stores, Id, Item};
 use ankurah::core::sync::{Error, TreeChange, TreeId};
 use ankurah_digest_tree::Ristretto255;
@@ -35,10 +35,10 @@ async fn of_two_tabs_applying_to_one_tree_the_second_to_commit_conflicts_and_lan
     let mut second_trx = second.transaction();
     let second_applied = second_trees.apply(&mut second_trx, vec![TreeChange::Changes(changes)]).await?;
 
-    let committed = first_trx.commit().await?.committed()?;
+    let committed = first_trx.commit().await?;
     first_applied.landed(&committed);
 
-    assert!(matches!(second_trx.commit().await, Err(MutationError::WriteConflict)));
+    assert!(matches!(second_trx.commit().await, Err(TransactionError::Conflict { .. })));
     drop(second_applied);
     assert_holds(&elsewhere, &[item!(1, 10), item!(2, 20)]).await?;
 
@@ -63,8 +63,8 @@ async fn of_two_tabs_creating_one_tree_at_once_the_second_to_commit_fails_as_a_c
     let racing =
         second_trees.create::<_, Id, _, Ristretto255, _>(&mut second_trx, TreeId::new("albums"), by_number(), [item!(2, 20)]).await?;
 
-    first_trx.commit().await?.committed()?;
-    assert!(matches!(second_trx.commit().await, Err(MutationError::WriteConflict)));
+    first_trx.commit().await?;
+    assert!(matches!(second_trx.commit().await, Err(TransactionError::Conflict { .. })));
     drop(racing);
 
     let opened: Tree = second_trees.open(&TreeId::new("albums")).await?;
@@ -87,7 +87,7 @@ async fn a_reset_in_one_tab_fails_another_tabs_pending_creation_as_a_conflict() 
 
     here.delete_all().await?;
 
-    assert!(matches!(creating_trx.commit().await, Err(MutationError::WriteConflict)));
+    assert!(matches!(creating_trx.commit().await, Err(TransactionError::Conflict { .. })));
     drop(creating);
 
     let opened: Result<Tree, _> = here_trees.open(&TreeId::new("albums")).await;
@@ -119,8 +119,8 @@ async fn another_tabs_commit_while_this_tabs_storage_transaction_is_open_fails_i
     changes.insert(item!(2, 20))?;
     let next_apply = here_trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await;
 
-    assert!(matches!(next_apply, Err(MutationError::WriteConflict)), "{:?}", next_apply.map(|_| ()));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(next_apply, Err(MutationError::Storage(TransactionError::Conflict { .. }))), "{:?}", next_apply.map(|_| ()));
+    assert!(matches!(trx.commit().await, Err(TransactionError::Poisoned)));
     drop(applied);
 
     assert_holds(&first, &[item!(1, 10), item!(3, 30)]).await?;
@@ -153,7 +153,9 @@ async fn four_tabs_committing_to_one_tree_at_once_land_every_commit_applying_aga
         let mut conflicts = 0;
         for member in members {
             while let Err(failure) = commit(trees, engine, tree, |changes| changes.insert(member.clone())).await {
-                anyhow::ensure!(matches!(failure.downcast_ref(), Some(MutationError::WriteConflict)), failure);
+                let conflict = matches!(failure.downcast_ref(), Some(TransactionError::Conflict { .. }))
+                    || matches!(failure.downcast_ref(), Some(MutationError::Storage(TransactionError::Conflict { .. })));
+                anyhow::ensure!(conflict, failure);
                 conflicts += 1;
                 anyhow::ensure!(conflicts <= other_tabs_commits, "a tab's commits failed more often than the other tabs committed");
             }

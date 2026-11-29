@@ -90,7 +90,7 @@ mod tests {
     use ankql::ast::{ComparisonOperator, Expr, OrderByItem, OrderDirection, PropertyPath};
     use ankurah_core::{
         property::backend::{LWWBackend, PropertyBackend},
-        storage::{StorageCommitOutcome, StorageTransaction},
+        storage::{StorageTransaction},
         value::Value,
     };
     use ankurah_proto::{Clock, ModelId, State, StateBuffers};
@@ -157,7 +157,7 @@ mod tests {
             );
             let mut transaction = engine.transaction();
             transaction.set_state(&Clock::default(), &state).await?;
-            assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+            transaction.commit().await?;
             ids.push(id);
         }
         let above = compare(PropertyPath::id(), ComparisonOperator::GreaterThan, Value::EntityId(ids[7]));

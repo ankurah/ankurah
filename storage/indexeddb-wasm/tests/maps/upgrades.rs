@@ -125,7 +125,7 @@ impl Tabs {
 async fn put(tab: &IndexedDBStorageEngine, key: &str, value: u8) -> anyhow::Result<()> {
     let mut trx = tab.transaction();
     trx.map_write(vec![MapWrite::Put { map: MapId::new("m"), key: key.into(), value: vec![value] }]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
     Ok(())
 }
 

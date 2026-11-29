@@ -4,7 +4,7 @@ use std::pin::pin;
 use std::task::Poll;
 
 use super::fixtures::{commit, committed, entries, everything, lock, poll_once, put, ranged};
-use crate::storage::{StorageCommitOutcome, StorageEngine, StorageTransaction};
+use crate::storage::{StorageEngine, StorageTransaction};
 
 /// `delete_all` empties every map, and lands nothing of a transaction that
 /// made map calls before it: it waits for that transaction to end, or makes
@@ -28,7 +28,7 @@ pub async fn delete_all_empties_every_map_and_lands_nothing_of_an_open_map_trans
 
     match deleted_at_once {
         true => {
-            let landed = matches!(open.commit().await, Ok(StorageCommitOutcome::Committed(_)));
+            let landed = matches!(open.commit().await, Ok(_));
             assert!(!landed, "a reset that completed while the transaction was open fails its commit");
         }
 

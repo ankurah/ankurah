@@ -284,7 +284,7 @@ mod tests {
     use super::*;
     use ankurah_core::{
         property::backend::{lww::LWWBackend, PropertyBackend},
-        storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
+        storage::{TransactionError, StorageEngine, StorageTransaction},
         value::Value,
     };
     use ankurah_proto::{Attested, Clock, EntityId, EventId, PropertyId, State, StateBuffers};
@@ -325,8 +325,7 @@ mod tests {
     async fn commit_canonical_state(engine: &crate::SledStorageEngine, expected_head: Clock, state: Attested<EntityState>) {
         let mut transaction = engine.transaction();
         transaction.set_state(&expected_head, &state).await.unwrap();
-        let outcome = transaction.commit().await.unwrap();
-        assert!(matches!(outcome, StorageCommitOutcome::Committed(_)));
+        transaction.commit().await.unwrap();
     }
 
     async fn commit_state(engine: &crate::SledStorageEngine, expected_head: Clock, model: ModelId, state: Attested<EntityState>) {
@@ -453,8 +452,8 @@ mod tests {
             .set_state(&Clock::default(), &state_for_model(state_with_strings(second_id, 4, &[(property, "second-new")]), model_b))
             .await
             .unwrap();
-        let outcome = transaction.commit().await.unwrap();
-        let StorageCommitOutcome::Conflict { observed } = outcome else {
+        let outcome = transaction.commit().await;
+        let Err(TransactionError::Conflict { observed }) = outcome else {
             panic!("one stale expected head must reject the complete batch");
         };
         assert_eq!(observed[&first_id].as_ref().unwrap().payload.state.head, first.payload.state.head);

@@ -8,6 +8,7 @@ use ankurah_digest_tree::{Error as DigestTreeError, StoreError};
 
 use super::TreeId;
 use crate::error::{MutationError, RetrievalError};
+use crate::storage::TransactionError;
 
 /// What goes wrong with a digest tree itself, carried as the source of core's
 /// [`MutationError`] or [`RetrievalError`].
@@ -129,8 +130,8 @@ fn is_damage(failure: &StoreError) -> bool {
 /// the crate's store failure, with the engine's error as its cause, for
 /// [`change_failure`] to take back: retryable where core retries it, at a
 /// write conflict.
-pub(super) fn transaction_store_failure(error: MutationError) -> StoreError {
-    match matches!(error, MutationError::WriteConflict) {
+pub(super) fn transaction_store_failure(error: TransactionError) -> StoreError {
+    match matches!(error, TransactionError::Conflict { .. }) {
         true => StoreError::retryable(error),
         false => StoreError::permanent(error),
     }
@@ -153,7 +154,7 @@ pub(super) fn snapshot_store_failure(error: RetrievalError) -> StoreError {
 /// own error where the crate's store failed with it, a write conflict core
 /// retries among them, and otherwise the crate's error.
 pub(super) fn change_failure(error: DigestTreeError) -> MutationError {
-    engine_error(error).unwrap_or_else(|error| MutationError::General(Box::new(error)))
+    engine_error::<TransactionError>(error).map(MutationError::from).unwrap_or_else(|error| MutationError::General(Box::new(error)))
 }
 
 /// The crate's failure to open a tree, as core's: the engine's own error
@@ -179,14 +180,14 @@ mod tests {
     /// as one, retryable, and any other as it was.
     #[test]
     fn a_transactions_error_comes_back_from_the_crates_as_itself() {
-        let conflict = transaction_store_failure(MutationError::WriteConflict);
+        let conflict = transaction_store_failure(TransactionError::Conflict { observed: Default::default() });
         assert!(conflict.is_retryable());
-        assert!(matches!(change_failure(DigestTreeError::Store(conflict)), MutationError::WriteConflict));
+        assert!(matches!(change_failure(DigestTreeError::Store(conflict)), MutationError::Storage(TransactionError::Conflict { .. })));
 
-        let failed = transaction_store_failure(MutationError::General("the engine failed".into()));
+        let failed = transaction_store_failure(TransactionError::Other("the engine failed".into()));
         assert!(!failed.is_retryable());
         let taken_back = change_failure(DigestTreeError::Store(failed));
-        assert!(matches!(&taken_back, MutationError::General(error) if error.to_string() == "the engine failed"), "{taken_back:?}");
+        assert!(matches!(&taken_back, MutationError::Storage(TransactionError::Other(error)) if error.to_string() == "the engine failed"), "{taken_back:?}");
     }
 
     /// A snapshot's error comes back the same way: one that found its state

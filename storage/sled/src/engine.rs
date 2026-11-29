@@ -11,7 +11,7 @@ use ankurah_core::{
 };
 use ankurah_proto::{Attested, EntityId, EntityState, Event, EventId, ModelId, StateFragment};
 use async_trait::async_trait;
-use sled::transaction::{TransactionError, Transactional};
+use sled::transaction::Transactional;
 use sled::Config;
 
 use crate::{

@@ -110,7 +110,7 @@ async fn engine(pool: bb8::Pool<PostgresConnectionManager<NoTls>>, settings: Map
 /// The engine's own failure of a map call that `error` is, if it is one.
 pub fn map_error(error: &MutationError) -> Option<&MapError> {
     match error {
-        MutationError::General(error) => error.downcast_ref(),
+        MutationError::General(error) | MutationError::Storage(ankurah_core::storage::TransactionError::Other(error)) => error.downcast_ref(),
         _ => None,
     }
 }

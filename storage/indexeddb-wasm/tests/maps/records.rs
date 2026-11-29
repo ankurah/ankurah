@@ -7,6 +7,7 @@
 use std::ops::Bound;
 
 use ankurah::core::error::{MutationError, RetrievalError};
+use ankurah::core::storage::TransactionError;
 use ankurah::core::storage::{LockName, MapId, MapRead, MapRows, MapSnapshot, MapWrite, ScanDirection, StorageEngine, StorageTransaction};
 use ankurah::core::test_helpers::map_conformance::fixtures::entity;
 use ankurah::proto::Clock;
@@ -85,7 +86,7 @@ async fn a_damaged_lock_version_fails_transactions_under_its_name_until_a_reset_
     database.engine.delete_all().await?;
     let mut trx = database.engine.transaction();
     trx.map_lock_and_read(&[LockName::new("l")], Vec::new()).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     database.delete().await
 }
@@ -104,7 +105,7 @@ async fn a_commit_under_a_lock_at_its_last_version_is_refused_and_lands_nothing(
     let mut trx = database.engine.transaction();
     trx.map_lock_and_read(&[exhausted.clone()], Vec::new()).await?;
     trx.map_write(vec![MapWrite::Put { map: map.clone(), key: b"a".to_vec(), value: vec![1] }]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     let (state, _) = entity!(1);
     let mut trx = database.engine.transaction();
@@ -133,7 +134,7 @@ async fn a_database_whose_only_data_is_in_its_maps_and_without_its_protocol_vers
     let database = Database::new().await?;
     let mut trx = database.engine.transaction();
     trx.map_write(vec![MapWrite::Put { map: MapId::new("m"), key: b"a".to_vec(), value: vec![1] }]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     database.remove(META, &JsValue::from_str("protocol_version")).await?;
 
@@ -202,16 +203,19 @@ impl Database {
 /// one.
 fn read_failure(error: &RetrievalError) -> Option<&MapError> {
     match error {
-        RetrievalError::MutationError(cause) => call_failure(cause),
+        RetrievalError::MutationError(cause) => match &**cause {
+            MutationError::General(error) => error.downcast_ref(),
+            _ => None,
+        },
         _ => None,
     }
 }
 
 /// The engine's map failure a map call or a commit failed with, if it failed
 /// with one.
-fn call_failure(error: &MutationError) -> Option<&MapError> {
+fn call_failure(error: &TransactionError) -> Option<&MapError> {
     match error {
-        MutationError::General(error) => error.downcast_ref(),
+        TransactionError::Other(error) => error.downcast_ref(),
         _ => None,
     }
 }

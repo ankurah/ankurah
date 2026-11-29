@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ankurah::core::error::{MutationError, RetrievalError};
+use ankurah::core::error::RetrievalError;
 use ankurah::core::storage::{LockName, MapId, MapRead, MapRows, MapSnapshot, MapWrite, StorageEngine, StorageTransaction};
 use ankurah::core::test_helpers::map_conformance::{
     self,
@@ -46,8 +46,8 @@ async fn a_database_in_memory_refuses_map_calls() -> anyhow::Result<()> {
 
     let mut trx = engine.transaction();
     let called = trx.map_lock_and_read(&[LockName::new("l")], vec![]).await;
-    assert!(matches!(called, Err(MutationError::General(error)) if in_memory(error.as_ref())));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(called, Err(ankurah_core::storage::TransactionError::Other(error)) if in_memory(error.as_ref())));
+    assert!(matches!(trx.commit().await, Err(ankurah_core::storage::TransactionError::Poisoned)));
 
     let begun = engine.map_snapshot(&[]).await;
     assert!(matches!(begun, Err(RetrievalError::StorageError(error)) if in_memory(error.as_ref())));
@@ -65,7 +65,7 @@ async fn a_reset_answers_whether_it_deleted_anything_the_maps_entries_among_it()
 
     let mut trx = engine.transaction();
     trx.map_write(vec![MapWrite::Put { map: MapId::new("m"), key: b"a".to_vec(), value: vec![1] }]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     assert!(engine.delete_all().await?, "the maps held an entry");
     assert!(!engine.delete_all().await?, "nothing was left");
@@ -106,7 +106,7 @@ async fn a_reset_waiting_for_an_open_map_transaction_removes_its_records_with_it
     });
 
     timeout(HANG, WAITING.notified()).await?;
-    open.commit().await?.committed()?;
+    open.commit().await?;
     assert!(timeout(HANG, resetting).await???, "the reset deleted what the commit landed");
 
     let found = engine.get_state(state.payload.entity_id).await;

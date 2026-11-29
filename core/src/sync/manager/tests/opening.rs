@@ -142,7 +142,7 @@ async fn a_new_manager_rebuilds_the_same_backing_tree_from_current_storage() -> 
     after.head = Clock::genesis(EventId::from_bytes([46; 32]));
     let mut trx = fixture.storage.transaction();
     write_versions(&mut trx, &[(Some(before), Some(after.clone()))]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
     let manager = TreeManager::<_, Ristretto255>::new(fixture.storage, fixture.publication, CacheSettings { bytes: 1 << 20 }, 1);
     let reopened = manager.open(selection).await?;
     assert_eq!(reopened.store().id(), &id);
@@ -332,7 +332,7 @@ async fn refresh_restores_a_committed_refusal_while_rollback_keeps_the_resident_
             assert!(matches!(applied.refused(), [(_, ankurah_digest_tree::Error::NotHeld { .. })]));
             assert!(applied.retired().is_empty());
             if commit {
-                applied.landed(&trx.commit().await?.committed()?);
+                applied.landed(&trx.commit().await?);
             }
         }
 

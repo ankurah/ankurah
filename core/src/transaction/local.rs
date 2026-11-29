@@ -1,3 +1,4 @@
+use super::TransactionError;
 use crate::internal::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,7 +12,7 @@ use crate::node::event_admissibility::check_genesis_membership;
 use crate::policy::ContextPolicy;
 use crate::reactor::ChangeNotification;
 use crate::retrieval::{LocalEventGetter, LocalStateGetter};
-use crate::storage::StorageTransaction;
+use crate::storage::{self, StorageTransaction};
 use crate::util::retry::retry_on;
 
 use append_only_vec::AppendOnlyVec;
@@ -122,7 +123,7 @@ impl Transaction {
     }
 
     #[must_use]
-    pub async fn commit(self) -> Result<(), MutationError> {
+    pub async fn commit(self) -> Result<(), TransactionError> {
         let _ = self.dyncontext.commit_local_trx(&self).await?;
         Ok(())
     }
@@ -131,7 +132,7 @@ impl Transaction {
     /// This is primarily useful for testing DAG structures.
     #[cfg(feature = "test-helpers")]
     #[must_use]
-    pub async fn commit_and_return_events(self) -> Result<Vec<ankurah_proto::Event>, MutationError> {
+    pub async fn commit_and_return_events(self) -> Result<Vec<ankurah_proto::Event>, TransactionError> {
         self.dyncontext.commit_local_trx(&self).await
     }
 
@@ -165,15 +166,15 @@ impl Transaction {
         &self,
         node: &Node<SE, PA>,
         auth: &ContextAuth<SessionSet<PA::ContextData>>,
-    ) -> Result<Vec<Event>, MutationError>
+    ) -> Result<Vec<Event>, TransactionError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
     {
-        let epoch = node.system.require_system_ready()?;
+        let epoch = node.system.require_system_ready().map_err(MutationError::from)?;
 
         if self.alive.compare_exchange(true, false, Ordering::AcqRel, Ordering::Acquire).is_err() {
-            return Err(MutationError::General("Transaction already committed or rolled back".into()));
+            return Err(MutationError::General("Transaction already committed or rolled back".into()).into());
         }
 
         let policy = ContextPolicy::new(&node.policy_agent, auth.clone());
@@ -182,7 +183,7 @@ impl Transaction {
         // Prepare once, outside the retry loop: every attempt re-applies and relays these exact events.
         for entity in self.entities.iter() {
             if entity.system_epoch() != epoch {
-                return Err(MutationError::ForeignEntity);
+                return Err(MutationError::ForeignEntity.into());
             }
             let events = entity.prepare_events()?;
             for event in &events {
@@ -200,7 +201,7 @@ impl Transaction {
         let event_getter = LocalEventGetter::new(node.storage.clone(), node.durable);
         let state_getter = LocalStateGetter::new(node.storage.clone());
         let mut relayed = false;
-        retry_on!(MutationError::WriteConflict, {
+        retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
             let mut storage_trx = node.storage.transaction();
             let mut attested_events = Vec::new();
             let mut forks = Vec::new();
@@ -230,7 +231,7 @@ impl Transaction {
                 relayed = true;
             }
             let publication = node.commit_publication_lock.lock().await;
-            storage_trx.commit().await?.committed()?;
+            storage_trx.commit().await?;
             // Tests widen the window between the storage commit and the publication, in which a read
             // may load what was committed (tests/tests/publication_window.rs).
             #[cfg(feature = "test-helpers")]
@@ -272,7 +273,7 @@ impl Transaction {
     /// Commit the transaction (UniFFI version - uses Arc<Self>)
     /// Simply borrows self and calls commit_local_trx - the alive flag prevents double commits
     #[uniffi::method(name = "commit")]
-    pub async fn uniffi_commit(self: Arc<Self>) -> Result<(), MutationError> {
+    pub async fn uniffi_commit(self: Arc<Self>) -> Result<(), TransactionError> {
         let _ = self.dyncontext.commit_local_trx(&self).await?;
         Ok(())
     }

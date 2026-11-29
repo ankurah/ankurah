@@ -76,7 +76,7 @@ async fn an_apply_given_no_changes_makes_no_map_call() -> anyhow::Result<()> {
     assert!(applied.retired().is_empty() && applied.refused().is_empty());
 
     engine.delete_all().await?;
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
     Ok(())
 }

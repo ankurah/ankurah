@@ -187,7 +187,7 @@ async fn state_page(client: &tokio_postgres::Client, after: Option<&EntityId>) -
 mod tests {
     use std::collections::BTreeSet;
 
-    use ankurah_core::storage::{StorageCommitOutcome, StorageEngine, StorageTransaction};
+    use ankurah_core::storage::{StorageEngine, StorageTransaction};
     use ankurah_proto::{AuthorId, OperationSet};
     use futures_util::{pin_mut, StreamExt};
     use testcontainers_modules::{postgres, testcontainers::runners::AsyncRunner};
@@ -217,7 +217,7 @@ mod tests {
             let mut transaction = storage.transaction();
             transaction.add_events(&[Attested::opt(event, None)]).await?;
             transaction.set_state(&Clock::default(), &state).await?;
-            assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+            transaction.commit().await?;
             expected.insert(entity_id);
         }
 

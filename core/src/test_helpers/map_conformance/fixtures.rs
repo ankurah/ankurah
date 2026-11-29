@@ -171,7 +171,7 @@ fn number(value: Vec<u8>) -> u8 {
 pub(super) async fn commit<E: StorageEngine>(engine: &E, writes: Vec<MapWrite>) -> anyhow::Result<()> {
     let mut trx = engine.transaction();
     trx.map_write(writes).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
     Ok(())
 }
 
@@ -185,7 +185,7 @@ pub(super) async fn committed_under<E: StorageEngine>(engine: &E, lock: LockName
     let mut trx = engine.transaction();
     trx.map_lock_and_read(&[lock], vec![]).await?;
     trx.map_write(writes).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
     Ok(())
 }
 
@@ -195,9 +195,9 @@ pub(super) async fn read(trx: &mut dyn StorageTransaction, read: MapRead) -> Res
 }
 
 /// The name a call asked for out of order, and the one it had to come after.
-pub(crate) fn out_of_order<T: std::fmt::Debug>(result: Result<T, MutationError>) -> (LockName, LockName) {
+pub(crate) fn out_of_order<T: std::fmt::Debug>(result: Result<T, crate::storage::TransactionError>) -> (LockName, LockName) {
     match result {
-        Err(MutationError::LockOutOfOrder { name, after }) => (name, after),
+        Err(crate::storage::TransactionError::LockOutOfOrder { name, after }) => (name, after),
         other => panic!("expected a lock out of order, got {other:?}"),
     }
 }

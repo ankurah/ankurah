@@ -92,7 +92,7 @@ pub type Tree = fixtures::Tree<SqliteStorageEngine, Ristretto255>;
 /// SQLite's own refusal that `error` carries, if it carries one.
 pub fn refusal(error: &MutationError) -> Option<&rusqlite::Error> {
     match error {
-        MutationError::General(error) => match error.downcast_ref() {
+        MutationError::Storage(ankurah_core::storage::TransactionError::Other(error)) => match error.downcast_ref() {
             Some(SqliteError::Rusqlite(refusal)) => Some(refusal),
             _ => None,
         },

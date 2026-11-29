@@ -2,6 +2,7 @@ use crate::internal::prelude::*;
 use crate::policy::ContextPolicy;
 use crate::reactor::LocalEntitySource;
 use crate::retrieval::CachedEventGetter;
+use crate::transaction::TransactionError;
 use crate::{error::NodeDropped, node::NodeErased};
 use ankql::ast::{Parsed, Resolved};
 use ankurah_proto::Event;
@@ -141,7 +142,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
 
     /// Validate and commit the transaction, then publish its entity changes.
     /// Privileged contexts bypass policy, not epoch or event-validity checks.
-    async fn commit_local_trx(&self, trx: &Transaction) -> Result<Vec<Event>, MutationError> {
+    async fn commit_local_trx(&self, trx: &Transaction) -> Result<Vec<Event>, TransactionError> {
         let node = self.node.upgrade()?;
         trx.commit_with(node.as_ref(), &self.auth).await
     }

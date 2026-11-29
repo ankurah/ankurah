@@ -25,13 +25,13 @@ async fn a_commit_whose_writes_take_long_to_send_still_sends_them_with_its_commi
     // The engine's first map call opens the connection the next one finds.
     let mut first = engine.transaction();
     first.map_write(vec![put!("a", 0)]).await?;
-    first.commit().await?.committed()?;
+    first.commit().await?;
 
     proxy.expect_round_trips(&[1, 3]);
     let before = proxy.round_trips();
     let mut trx = engine.transaction();
     trx.map_write(vec![put!("a", 1), put!("b", 8 << 20)]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
     let made = proxy.round_trips() - before;
 
     assert_eq!(made, 2, "the transaction's beginning, then the two maps' puts and the COMMIT");

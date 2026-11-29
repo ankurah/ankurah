@@ -140,20 +140,19 @@ in its batch. A failed batch publishes neither its new events nor its states.
 ```rust
 #[async_trait]
 pub trait StorageTransaction: Send {
-    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError>;
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), TransactionError>;
     async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>)
-        -> Result<(), MutationError>;
-    async fn commit(self) -> Result<StorageCommitOutcome, MutationError>;
-}
-
-pub enum StorageCommitOutcome {
-    Committed(StorageCommitResult),
-    Conflict {
-        /// Canonical states observed while checking this attempt.
-        observed: BTreeMap<EntityId, Option<Attested<EntityState>>>,
-    },
+        -> Result<(), TransactionError>;
+    async fn commit(self) -> Result<StorageCommitResult, TransactionError>;
 }
 ```
+
+A head mismatch returns `TransactionError::Conflict { observed }`, retaining
+`BTreeMap<EntityId, Option<Attested<EntityState>>>` with the canonical states
+observed during the check. `None` means the entity did not exist. A conflict on
+another resource, such as a named lock's version, has an empty map. Conflicts
+commit no writes and permit retrying the entire transaction; other failures
+must not be treated as conflicts.
 
 Writes borrow inputs only until the call returns. Each engine chooses whether
 to execute them inside its native transaction immediately or retain encoded

@@ -91,7 +91,7 @@ async fn a_maps_deletes_past_what_one_statement_deletes_go_in_several_of_the_one
 
     let mut trx = engine.transaction();
     trx.map_write(keys.iter().map(|key| MapWrite::Put { map: MapId::new("m"), key: key.clone(), value: vec![1] }).collect()).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     let lease = engine.maps.lease().await?;
     let mut pending = PendingWrites::default();

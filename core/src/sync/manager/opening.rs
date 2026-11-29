@@ -87,7 +87,7 @@ impl<SE: StorageEngine + 'static, G: DigestGroup> TreeManager<SE, G> {
             entities.iter().map(EntityMember),
         )
         .await?;
-        trx.commit().await?.committed()?;
+        trx.commit().await?;
         // No await after commit: cancellation cannot leave a returned tree
         // outside the maintenance registry.
         let rebuilt = created.landed();

@@ -145,7 +145,7 @@ pub async fn a_put_a_clear_and_a_put_to_one_map_leave_the_last<E: StorageEngine>
     assert_eq!(found(read(&mut trx, get!("m", ["a", "c", "d"])).await?), [None, None, Some(4)]);
     assert_eq!(ranged(read(&mut trx, everything!("n")).await?), entries!["a" => 9]);
 
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     assert_eq!(ranged(committed(engine, everything!("m")).await?), entries!["d" => 4]);
     assert_eq!(ranged(committed(engine, everything!("n")).await?), entries!["a" => 9]);

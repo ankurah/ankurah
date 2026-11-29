@@ -41,7 +41,7 @@ async fn a_reader_on_another_node_sees_the_last_commit_while_a_node_holds_the_wr
     let applied = writer_trees.apply(&mut holding, vec![TreeChange::Changes(changes)]).await?;
 
     let during = timeout(HANG, elsewhere.view().count(..)).await??;
-    let committed = holding.commit().await?.committed()?;
+    let committed = holding.commit().await?;
     applied.landed(&committed);
 
     assert_eq!(during, 1, "the reader read the last commit");
@@ -85,13 +85,13 @@ async fn a_second_node_waits_for_the_write_lock_and_applies_on_top_of_the_first_
 
             let mut trx = second.transaction();
             let applied = second_trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await?;
-            let committed = trx.commit().await?.committed()?;
+            let committed = trx.commit().await?;
             anyhow::Ok((applied, committed))
         }
     });
 
     timeout(HANG, WAITING.notified()).await?;
-    let committed = holding.commit().await?.committed()?;
+    let committed = holding.commit().await?;
     applied.landed(&committed);
 
     let (second_applied, second_committed) = timeout(HANG, second_applying).await???;
@@ -163,7 +163,7 @@ async fn manager_maintenance_agrees_with_sql_for_a_nullable_conjunction_under_no
     for state in [&before, &sentinel] {
         trx.set_state(&Clock::default(), state).await?;
     }
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     let equals = |property: PropertyId, value| Predicate::Comparison {
         left: Box::new(Expr::Path(property.into())),
@@ -198,7 +198,7 @@ async fn manager_maintenance_agrees_with_sql_for_a_nullable_conjunction_under_no
         )];
         let applied = manager.apply(&mut trx, &changes).await?;
         assert!(applied.refused().is_empty() && applied.retired().is_empty());
-        applied.landed(&trx.commit().await?.committed()?);
+        applied.landed(&trx.commit().await?);
     }
 
     assert_eq!(storage.get_state(after.payload.entity_id).await?.payload.state.head, after.payload.state.head);

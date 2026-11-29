@@ -141,7 +141,7 @@ async fn check_request_error_returns_to_client() -> Result<()> {
     let trx = client_ctx.begin();
     let created = trx.create(&Album { name: "Test Album".into(), year: "2024".into() }).await.map(|_| ());
     let result = match created {
-        Err(error) => Err(error),
+        Err(error) => Err(error.into()),
         Ok(()) => trx.commit().await,
     };
 

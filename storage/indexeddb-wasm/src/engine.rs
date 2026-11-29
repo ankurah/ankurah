@@ -3,7 +3,7 @@ use ankurah_core::{
     error::{MutationError, RetrievalError},
     schema::CatalogResolver,
     storage::{
-        transaction_call, CommittedEntityWrite, LockName, LockTable, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageCommitResult,
+        transaction_call, CommittedEntityWrite, LockName, LockTable, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError,
         StorageEngine, StorageTransaction,
     },
 };

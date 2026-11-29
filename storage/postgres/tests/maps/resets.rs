@@ -53,7 +53,7 @@ async fn a_reset_removes_what_the_map_transaction_it_waited_for_landed_the_table
     });
 
     database.sessions_waiting_for_a_lock(1).await?;
-    open.commit().await?.committed()?;
+    open.commit().await?;
     timeout(HANG, resetting).await???;
 
     let found = there.get_state(record.payload.entity_id).await;
@@ -76,7 +76,7 @@ async fn a_map_transaction_begun_during_a_reset_waits_for_it_though_no_map_exist
 
     let mut first = here.transaction();
     first.set_state(&Clock::default(), &entity!(1).0).await?;
-    first.commit().await?.committed()?;
+    first.commit().await?;
 
     let holder = database.connection().await?;
     holder.batch_execute(r#"BEGIN; LOCK TABLE "_ankurah_entity" IN ACCESS SHARE MODE"#).await?;
@@ -91,7 +91,7 @@ async fn a_map_transaction_begun_during_a_reset_waits_for_it_though_no_map_exist
         async move {
             let mut trx = here.transaction();
             trx.map_write(vec![put!("m", "a")]).await?;
-            trx.commit().await?.committed()?;
+            trx.commit().await?;
             anyhow::Ok(())
         }
     });
@@ -125,7 +125,7 @@ async fn a_reset_waiting_for_its_own_nodes_map_transaction_leaves_the_pool_to_th
     });
 
     database.sessions_waiting_for_a_lock(1).await?;
-    timeout(HANG, open.commit()).await??.committed()?;
+    timeout(HANG, open.commit()).await??;
 
     assert!(timeout(HANG, resetting).await???, "the reset removed what the commit landed");
     Ok(())
@@ -144,7 +144,7 @@ async fn a_reset_that_waits_past_its_nodes_lock_timeout_fails_with_it_and_succee
     open.map_lock_and_read(&[LockName::new("l")], vec![]).await?;
     let failed = impatient.delete_all().await;
 
-    open.commit().await?.committed()?;
+    open.commit().await?;
     impatient.delete_all().await?;
 
     assert!(matches!(failed.as_ref().map_err(map_error), Err(Some(MapError::LockTimeout(_)))), "{failed:?}");
@@ -160,7 +160,7 @@ async fn once_a_reset_has_emptied_the_maps_the_next_answers_that_it_removed_noth
 
     let mut trx = engine.transaction();
     trx.map_write(vec![put!("m", "a")]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     assert!(engine.delete_all().await?, "the first reset removed the map's entry");
     assert!(!engine.delete_all().await?, "nothing was left to remove");

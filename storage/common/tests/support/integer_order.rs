@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use ankql::ast::{ComparisonOperator, Expr, OrderByItem, OrderDirection, Predicate, Resolved, Selection};
 use ankurah_core::{
     property::backend::{LWWBackend, PropertyBackend},
-    storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
+    storage::{StorageEngine, StorageTransaction},
     value::Value,
 };
 use ankurah_proto::{Attested, Clock, EntityId, EntityState, ModelId, PropertyId, State, StateBuffers};
@@ -103,7 +103,7 @@ async fn write_values(engine: &impl StorageEngine) -> anyhow::Result<HashMap<Ent
         );
         let mut transaction = engine.transaction();
         transaction.set_state(&Clock::default(), &state).await?;
-        assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+        transaction.commit().await?;
         values.insert(entity_id, value);
     }
     Ok(values)

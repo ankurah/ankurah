@@ -3,7 +3,8 @@ use crate::error::{ApplyError, ApplyErrorItem};
 use crate::internal::prelude::*;
 use crate::reactor::ChangeNotification;
 use crate::retrieval::{CachedEventGetter, LocalStateGetter, SuspenseEvents};
-use crate::storage::StorageTransaction;
+use crate::storage::{self, StorageTransaction};
+use crate::transaction::TransactionError;
 use crate::util::ready_chunks::ReadyChunks;
 use futures::stream::StreamExt;
 use proto::{Attested, EventStructureError};
@@ -217,9 +218,10 @@ impl NodeApplier {
         storage_trx.set_state(&proto::Clock::default(), &Attested::opt(state.clone(), attestation)).await?;
         storage_trx.add_events(events).await?;
         let _publication = node.commit_publication_lock.lock().await;
-        match storage_trx.commit().await? {
-            crate::storage::StorageCommitOutcome::Conflict { .. } => return Ok(None),
-            crate::storage::StorageCommitOutcome::Committed(_) => {}
+        match storage_trx.commit().await {
+            Err(storage::TransactionError::Conflict { .. }) => return Ok(None),
+            Err(error) => return Err(error.into()),
+            Ok(_) => {}
         }
         let (_, entity) = node.entities.with_state(state_getter, event_getter, state.entity_id, state.state.clone()).await?;
         Ok(Some(entity))
@@ -240,7 +242,7 @@ impl NodeApplier {
         PA: PolicyAgent + Send + Sync + 'static,
         E: SuspenseEvents + Send + Sync,
     {
-        crate::util::retry::retry_on!(MutationError::WriteConflict, {
+        Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
             let candidate = RemoteTrxEntity::edit(entity)?;
             let expected_head = candidate.head();
             let adopted = candidate.apply_state(event_getter, &snapshot.state).await?;
@@ -260,7 +262,7 @@ impl NodeApplier {
             storage_trx.set_state(&expected_head, &state).await?;
             storage_trx.add_events(&events).await?;
             let _publication = node.commit_publication_lock.lock().await;
-            storage_trx.commit().await?.committed()?;
+            storage_trx.commit().await?;
             if adopted {
                 let (_, entity) = node
                     .entities
@@ -271,7 +273,7 @@ impl NodeApplier {
                 let change = candidate.commit(&node.entities, event_getter, false).await?;
                 Ok((!change.events().is_empty()).then_some(change))
             }
-        })
+        })?)
     }
 
     /// Apply and persist the whole batch before publishing. Any application failure discards the fork.
@@ -289,7 +291,7 @@ impl NodeApplier {
         let Some(first) = events.first() else { return Ok(None) };
         let entity_id = first.payload.entity_id;
         let state_getter = LocalStateGetter::new(node.storage.clone());
-        crate::util::retry::retry_on!(MutationError::WriteConflict, {
+        Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
             let candidate = RemoteTrxEntity::for_event(&node.entities, &state_getter, event_getter, &first.payload).await?;
             let expected_head = candidate.head();
             let mut events = events.to_vec();
@@ -300,10 +302,10 @@ impl NodeApplier {
             storage_trx.set_state(&expected_head, &Attested::opt(state, attestation)).await?;
             storage_trx.add_events(&events).await?;
             let _publication = node.commit_publication_lock.lock().await;
-            storage_trx.commit().await?.committed()?;
+            storage_trx.commit().await?;
             let change = candidate.commit(&node.entities, event_getter, false).await?;
             Ok((!change.events().is_empty()).then_some(change))
-        })
+        })?)
     }
 
     /// Apply multiple EntityDeltas in parallel with batched reactor notification

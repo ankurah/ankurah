@@ -91,7 +91,7 @@ async fn a_manager_builds_maintains_and_rebuilds_from_canonical_sled_states() ->
         for state in [&score_definition, &active_definition, &first, &second, &third] {
             trx.set_state(&Clock::default(), state).await?;
         }
-        trx.commit().await?.committed()?;
+        trx.commit().await?;
 
         let publication = Arc::new(tokio::sync::Mutex::new(()));
         let manager = TreeManager::<_, Ristretto255>::new(Arc::clone(storage), Arc::clone(&publication), CacheSettings { bytes: 4096 }, 1);
@@ -121,7 +121,7 @@ async fn a_manager_builds_maintains_and_rebuilds_from_canonical_sled_states() ->
             }
             let applied = manager.apply(&mut trx, &changes).await?;
             assert!(applied.refused().is_empty() && applied.retired().is_empty());
-            applied.landed(&trx.commit().await?.committed()?);
+            applied.landed(&trx.commit().await?);
         }
         let members: Vec<_> = tree.view().range(..)?.map_ok(|leaf| (leaf.id.0, leaf.payload.0)).try_collect().await?;
         assert_eq!(
@@ -138,7 +138,7 @@ async fn a_manager_builds_maintains_and_rebuilds_from_canonical_sled_states() ->
         // The next manager must rebuild, rather than trusting the persisted rows.
         let mut trx = storage.transaction();
         trx.set_state(&second.payload.state.head, &while_absent).await?;
-        trx.commit().await?.committed()?;
+        trx.commit().await?;
         tree_id
     };
 

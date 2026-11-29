@@ -41,7 +41,7 @@ async fn a_commit_to_a_tree_waits_for_a_read_open_on_it_and_for_none_on_another_
     assert_eq!(encoded(during), encoded(before), "the open read sees the tree as it was");
 
     drop(read);
-    let committed = timeout(HANG, committing).await??.committed()?;
+    let committed = timeout(HANG, committing).await??;
     applied.landed(&committed);
 
     assert_holds(&albums, &[item!(1, 10), item!(2, 20)]).await?;

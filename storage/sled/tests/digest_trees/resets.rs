@@ -33,7 +33,7 @@ async fn a_reset_waits_for_an_open_map_transaction_and_an_open_read_and_then_ret
     let mut resetting = pin!(engine.delete_all());
     assert!(poll_once(resetting.as_mut()).is_pending(), "the reset waits for the open transaction and read");
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
     assert!(poll_once(resetting.as_mut()).is_pending(), "the reset waits for the read still open");
 

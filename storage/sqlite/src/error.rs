@@ -55,3 +55,7 @@ impl From<SqliteError> for ankurah_core::error::MutationError {
 impl From<SqliteError> for ankurah_core::error::StateError {
     fn from(err: SqliteError) -> Self { ankurah_core::error::StateError::DDLError(Box::new(err)) }
 }
+
+impl From<SqliteError> for ankurah_core::storage::TransactionError {
+    fn from(err: SqliteError) -> Self { Self::other(err) }
+}

@@ -14,7 +14,7 @@ use super::fixtures::{
 };
 use super::TestDatabase;
 use crate::error::MutationError;
-use crate::storage::{MapRead, MapRows, MapSnapshot, MapWrite, ScanDirection, StorageCommitOutcome, StorageEngine, StorageTransaction};
+use crate::storage::{MapRead, MapRows, MapSnapshot, MapWrite, ScanDirection, TransactionError, StorageEngine, StorageTransaction};
 use crate::sync::storage_adapter::layout::{entry, log, names::trees_map};
 use crate::sync::{Error, TreeChange, TreeId, TreePart};
 
@@ -35,12 +35,12 @@ pub async fn of_two_creations_racing_the_second_finds_the_tree_the_first_created
         let mut racing = pin!(trees.create::<_, Id, _, G, _>(&mut second, TreeId::new("tree"), by_number(), [item!(2, 2)]));
         assert!(poll_once(racing.as_mut()).is_pending(), "the second waits for the tree's lock");
 
-        first.commit().await?.committed()?;
+        first.commit().await?;
         racing.await.map(|_| ())
     };
 
     assert!(matches!(cause(&raced), Some(Error::Exists(_))));
-    assert!(matches!(second.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(second.commit().await, Err(crate::storage::TransactionError::Poisoned)));
 
     assert_holds(&creating.landed(), &[item!(1, 1)]).await
 }
@@ -62,11 +62,11 @@ pub async fn a_creation_racing_a_drop_creates_the_tree_anew_once_the_drop_commit
         let mut racing = pin!(trees.create::<_, Id, _, G, _>(&mut creating, TreeId::new("tree"), by_number(), [item!(2, 2)]));
         assert!(poll_once(racing.as_mut()).is_pending(), "the creation waits for the drop's lock");
 
-        dropping.commit().await?.committed()?;
+        dropping.commit().await?;
         racing.await?
     };
 
-    creating.commit().await?.committed()?;
+    creating.commit().await?;
     assert_holds(&created.landed(), &[item!(2, 2)]).await?;
     assert!(matches!(cause(&old.view().count(..).await), Some(Error::Retired(_))));
     Ok(())
@@ -90,14 +90,14 @@ pub async fn a_drop_racing_a_commit_drops_the_tree_once_the_commit_lands<G: Dige
         let mut racing = pin!(trees.drop(&mut dropping, &id));
         assert!(poll_once(racing.as_mut()).is_pending(), "the drop waits for the commit's lock");
 
-        let committed = committing.commit().await?.committed()?;
+        let committed = committing.commit().await?;
         applied.landed(&committed);
         assert_holds(&tree, &[item!(1, 1), item!(2, 2)]).await?;
 
         racing.await?;
     }
 
-    dropping.commit().await?.committed()?;
+    dropping.commit().await?;
     assert!(matches!(cause(&tree.view().count(..).await), Some(Error::Retired(_))));
     Ok(())
 }
@@ -115,11 +115,11 @@ pub async fn a_commit_racing_a_drop_finds_its_tree_retired_and_writes_nothing<G:
 
     let mut dropping = engine.transaction();
     trees.drop(&mut dropping, &TreeId::new("dropped")).await?;
-    dropping.commit().await?.committed()?;
+    dropping.commit().await?;
 
     let mut dropping = engine.transaction();
     trees.drop(&mut dropping, &TreeId::new("recreated")).await?;
-    dropping.commit().await?.committed()?;
+    dropping.commit().await?;
 
     let mut creating = engine.transaction();
     let anew = trees.create(&mut creating, TreeId::new("recreated"), by_number(), [item!(9, 9)]).await?;
@@ -131,12 +131,12 @@ pub async fn a_commit_racing_a_drop_finds_its_tree_retired_and_writes_nothing<G:
         let mut racing = pin!(trees.apply(&mut committing, changes));
         assert!(poll_once(racing.as_mut()).is_pending(), "the commit waits for the creation's lock");
 
-        creating.commit().await?.committed()?;
+        creating.commit().await?;
         racing.await?
     };
 
     assert_eq!(applied.retired(), [dropped.store().id().clone(), recreated.store().id().clone()]);
-    let committed = committing.commit().await?.committed()?;
+    let committed = committing.commit().await?;
     applied.landed(&committed);
 
     assert_holds::<_, G>(&anew.landed(), &[item!(9, 9)]).await
@@ -163,7 +163,7 @@ pub async fn a_reset_under_open_handles_retires_their_trees<G: DigestGroup, D: T
     let mut trx = engine.transaction();
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(inserting(&tree))]).await?;
     assert_eq!(applied.retired(), [tree.store().id().clone()]);
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     let opened: Result<Tree<D::Engine, G>, _> = trees.open(&TreeId::new("tree")).await;
@@ -192,7 +192,7 @@ pub async fn a_reset_between_an_apply_and_its_commit_waits_for_the_commit_or_fai
     match poll_once(resetting.as_mut()) {
         Poll::Ready(reset) => {
             reset?;
-            assert!(matches!(trx.commit().await, Err(MutationError::WriteConflict)), "a reset that didn't wait fails the commit");
+            assert!(matches!(trx.commit().await, Err(TransactionError::Conflict { .. })), "a reset that didn't wait fails the commit");
         }
 
         // A reset still under way goes on beside the commit, as one in a
@@ -200,11 +200,9 @@ pub async fn a_reset_between_an_apply_and_its_commit_waits_for_the_commit_or_fai
         Poll::Pending => {
             let (committed, reset) = futures::future::join(trx.commit(), resetting).await;
             match committed {
-                Ok(outcome) => {
-                    outcome.committed()?;
-                }
+                Ok(_) => {}
 
-                Err(MutationError::WriteConflict) => {}
+                Err(TransactionError::Conflict { .. }) => {}
 
                 Err(error) => return Err(error.into()),
             }
@@ -250,7 +248,7 @@ pub async fn a_rebuild_preserves_handles_and_removes_obsolete_rows<G: DigestGrou
     let mut trx = engine.transaction();
     let rebuilding = trees.rebuild(&mut trx, TreeId::new("tree"), by_number(), [item!(1000, 1000)]).await?;
     assert_holds(&old, &members).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     let rebuilt: Tree<D::Engine, G> = rebuilding.landed();
     assert_eq!(rebuilt.store().inner().incarnation, old.store().inner().incarnation);
@@ -286,7 +284,7 @@ pub async fn a_rebuild_of_an_absent_tree_creates_it<G: DigestGroup, D: TestDatab
 
     let opened: Result<Tree<D::Engine, G>, _> = trees.open(&TreeId::new("tree")).await;
     assert!(matches!(cause(&opened), Some(Error::NoSuchTree(_))));
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     assert_holds::<_, G>(&rebuilding.landed(), &[item!(1, 1)]).await?;
     assert_holds::<_, G>(&trees.open(&TreeId::new("tree")).await?, &[item!(1, 1)]).await
@@ -320,12 +318,12 @@ pub async fn a_rebuild_whose_commit_conflicts_preserves_the_old_tree<G: DigestGr
     let (state, _) = entity!(1);
     let mut first = engine.transaction();
     first.set_state(&Clock::default(), &state).await?;
-    first.commit().await?.committed()?;
+    first.commit().await?;
 
     let mut stale = engine.transaction();
     stale.set_state(&Clock::default(), &state).await?;
     let rebuilding = trees.rebuild::<_, Id, _, G, _>(&mut stale, TreeId::new("tree"), by_number(), [item!(2, 2)]).await?;
-    assert!(matches!(stale.commit().await?, StorageCommitOutcome::Conflict { .. }));
+    assert!(matches!(stale.commit().await, Err(TransactionError::Conflict { .. })));
     drop(rebuilding);
 
     assert_eq!(rows_now(&engine, &old).await?, before);
@@ -344,7 +342,7 @@ pub async fn a_failed_rebuild_preserves_the_old_tree<G: DigestGroup, D: TestData
     let mut trx = engine.transaction();
     let failed = trees.rebuild::<_, Id, _, G, _>(&mut trx, TreeId::new("tree"), by_number(), [item!(2, None)]).await;
     assert!(matches!(failed, Err(MutationError::General(error)) if matches!(error.downcast_ref(), Some(DigestTreeError::Key { .. }))));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
 
     assert_eq!(rows_now(&engine, &old).await?, before);
     assert_holds(&old, &[item!(1, 1)]).await?;
@@ -360,12 +358,12 @@ pub async fn a_rebuild_restores_a_tree_marked_invalid<G: DigestGroup, D: TestDat
     let refusal = old.transaction().insert(item!(2, None)).expect_err("a member without a key");
     let mut invalidating = engine.transaction();
     let applied = trees.apply(&mut invalidating, vec![TreeChange::Refused(old.clone(), refusal)]).await?;
-    let committed = invalidating.commit().await?.committed()?;
+    let committed = invalidating.commit().await?;
     applied.landed(&committed);
 
     let mut trx = engine.transaction();
     let rebuilding = trees.rebuild(&mut trx, TreeId::new("tree"), by_number(), [item!(3, 3)]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     assert_holds::<_, G>(&rebuilding.landed(), &[item!(3, 3)]).await?;
     assert_holds(&old, &[item!(3, 3)]).await?;
@@ -382,12 +380,12 @@ pub async fn a_rebuild_refuses_a_damaged_entry_without_replacing_it<G: DigestGro
     let id = old.store().id();
     let mut damaging = engine.transaction();
     damaging.map_write(vec![MapWrite::Put { map: trees_map(), key: id.entry_key(), value: vec![0xFF] }]).await?;
-    damaging.commit().await?.committed()?;
+    damaging.commit().await?;
 
     let mut trx = engine.transaction();
     let failed = trees.rebuild::<_, Id, _, G, _>(&mut trx, id.clone(), by_number(), [item!(2, 2)]).await;
     assert!(matches!(cause(&failed), Some(Error::Damaged { part: TreePart::Entry, .. })));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
 
     let entry = MapRead::Get { map: trees_map(), keys: vec![id.entry_key()] };
     assert_eq!(engine.map_snapshot(&[]).await?.map_read(vec![entry]).await?, [MapRows::Got(vec![Some(vec![0xFF])])]);
@@ -411,7 +409,7 @@ pub async fn a_rebuild_refuses_a_damaged_row_without_changing_stored_state<G: Di
     let tree = old.store().inner();
     let mut damaging = engine.transaction();
     damaging.map_write(vec![MapWrite::Put { map: tree.rows.clone(), key: leaf, value: vec![0xFF] }]).await?;
-    damaging.commit().await?.committed()?;
+    damaging.commit().await?;
 
     let mut reads = vec![entry::read([old.store().id()])];
     reads.extend([tree.rows.clone(), tree.log.clone()].into_iter().map(|map| MapRead::Range {
@@ -426,7 +424,7 @@ pub async fn a_rebuild_refuses_a_damaged_row_without_changing_stored_state<G: Di
     let mut trx = engine.transaction();
     let failed = trees.rebuild::<_, Id, _, G, _>(&mut trx, old.store().id().clone(), by_number(), [item!(3, 3)]).await;
     assert!(matches!(cause(&failed), Some(Error::Damaged { part: TreePart::Row, .. })));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     assert_eq!(engine.map_snapshot(&[]).await?.map_read(reads).await?, before, "the entry, rows and log remain unchanged");
     Ok(())
 }
@@ -441,11 +439,11 @@ pub async fn late_landings_do_not_restore_rows_removed_by_a_rebuild<G: DigestGro
     changes.insert(item!(2, 2))?;
     let mut trx = engine.transaction();
     let earlier = trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await?;
-    let earlier_commit = trx.commit().await?.committed()?;
+    let earlier_commit = trx.commit().await?;
 
     let mut trx = engine.transaction();
     let rebuilding = trees.rebuild(&mut trx, TreeId::new("tree"), by_number(), [item!(3, 3)]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
     assert_holds(&old, &[item!(3, 3)]).await?;
     earlier.landed(&earlier_commit);
 
@@ -468,7 +466,7 @@ pub async fn a_rebuild_refuses_a_different_key_spec<G: DigestGroup, D: TestDatab
     let mut trx = engine.transaction();
     let failed = trees.rebuild::<_, Id, _, G, _>(&mut trx, TreeId::new("tree"), reversed, [item!(2, 2)]).await;
     assert!(matches!(failed, Err(MutationError::General(error)) if matches!(error.downcast_ref(), Some(DigestTreeError::KeySpecMismatch))));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     assert_eq!(rows_now(&engine, &old).await?, before);
     assert_holds(&old, &[item!(1, 1)]).await
 }
@@ -484,12 +482,12 @@ pub async fn a_rebuild_refuses_generation_overflow<G: DigestGroup, D: TestDataba
     let entry = entry::TreeEntry { incarnation: old.store().inner().incarnation, generation: u64::MAX, valid: true };
     let mut damaging = engine.transaction();
     damaging.map_write(vec![MapWrite::Put { map: trees_map(), key: id.entry_key(), value: entry.encode() }]).await?;
-    damaging.commit().await?.committed()?;
+    damaging.commit().await?;
 
     let mut trx = engine.transaction();
     let failed = trees.rebuild::<_, Id, _, G, _>(&mut trx, id.clone(), by_number(), [item!(2, 2)]).await;
     assert!(matches!(cause(&failed), Some(Error::Damaged { part: TreePart::Entry, .. })));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     assert_eq!(rows_now(&engine, &old).await?, before);
     let found = engine.map_snapshot(&[]).await?.map_read(vec![entry::read([id])]).await?;
     assert_eq!(entry::found_one(id, found)?, Some(entry));

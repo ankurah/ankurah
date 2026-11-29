@@ -4,7 +4,7 @@ use crate::index::Index;
 use ankurah_core::{
     property::backend::backend_from_string,
     storage::{
-        transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageCommitResult,
+        transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError,
         StorageTransaction,
     },
     value::Value,
@@ -79,25 +79,25 @@ impl<'a> SledTransaction<'a> {
 
 #[async_trait]
 impl StorageTransaction for SledTransaction<'_> {
-    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError> {
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         self.events.extend(encode_events(events)?);
         Ok(())
     }
 
-    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), MutationError> {
+    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         if self.maps.made_map_calls() {
-            return Err(MutationError::InvalidUpdate("state set after the transaction's first map call"));
+            return Err(TransactionError::InvalidUpdate("state set after the transaction's first map call"));
         }
         let entity_id = state.payload.entity_id;
         let index = self.entities.iter().position(|write| write.entity_id == entity_id);
         if index.is_some_and(|index| self.entities[index].head != *expected_head) {
-            return Err(MutationError::InvalidUpdate("state does not follow the preceding transaction write"));
+            return Err(TransactionError::InvalidUpdate("state does not follow the preceding transaction write"));
         }
         let mut values = Vec::new();
         for (name, buffer) in state.payload.state.state_buffers.iter() {
@@ -124,19 +124,19 @@ impl StorageTransaction for SledTransaction<'_> {
         Ok(())
     }
 
-    async fn commit(self) -> Result<StorageCommitOutcome, MutationError> {
+    async fn commit(self) -> Result<StorageCommitResult, TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         let Self { engine, entities, events, maps, .. } = self;
         let mut landing = maps.landing(engine).await;
         if entities.is_empty() && events.is_empty() && landing.is_empty() {
-            return Ok(StorageCommitOutcome::Committed(StorageCommitResult::default()));
+            return Ok(StorageCommitResult::default());
         }
 
         let database = engine.database.lock().unwrap().clone();
         tokio::task::spawn_blocking(move || {
-            let entries = landing.entries(&database.maps_tree).map_err(|error| MutationError::UpdateFailed(Box::new(error)))?;
+            let entries = landing.entries(&database.maps_tree).map_err(|error| TransactionError::Other(Box::new(error)))?;
             let outcome = commit_staged(database, entities, events, entries);
 
             drop(landing);
@@ -145,13 +145,13 @@ impl StorageTransaction for SledTransaction<'_> {
         .await?
     }
 
-    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> {
+    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError> {
         transaction_call(&mut self.poisoned, &mut self.last_lock, locks, self.maps.lock_and_read(self.engine, locks, reads)).await
     }
 
-    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), MutationError> {
+    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), TransactionError> {
         let (maps, engine) = (&mut self.maps, self.engine);
-        transaction_call(&mut self.poisoned, &mut self.last_lock, &[], async move { Ok(maps.write(engine, writes).await) }).await
+        transaction_call(&mut self.poisoned, &mut self.last_lock, &[], async move { Ok::<_, TransactionError>(maps.write(engine, writes).await) }).await
     }
 
     fn poison(&mut self) { self.poisoned = true; }
@@ -162,7 +162,7 @@ fn commit_staged(
     mut entities: Vec<EntityRow>,
     events: Vec<(IVec, IVec)>,
     maps: Option<MapEntries>,
-) -> Result<StorageCommitOutcome, MutationError> {
+) -> Result<StorageCommitResult, TransactionError> {
     // Index creation/backfill takes this same guard. Keep the current tree set
     // fixed from preparation through the native multi-tree transaction.
     let index_guard = database.index_manager.mutation_lock.lock().unwrap();
@@ -208,7 +208,7 @@ fn commit_staged(
         trees.push(database.maps_tree.clone());
         (trees.len() - 1, entries)
     });
-    let attempt: Result<StorageCommitResult, TransactionError<SledCommitAbort>> = trees.as_slice().transaction(|transactional| {
+    let attempt: Result<StorageCommitResult, sled::transaction::TransactionError<SledCommitAbort>> = trees.as_slice().transaction(|transactional| {
         let canonical = &transactional[0];
         let associations = &transactional[1];
         let mut observed = BTreeMap::new();
@@ -307,9 +307,9 @@ fn commit_staged(
     drop(index_guard);
 
     match attempt {
-        Ok(result) => Ok(StorageCommitOutcome::Committed(result)),
-        Err(TransactionError::Abort(SledCommitAbort::Conflict(observed))) => Ok(StorageCommitOutcome::Conflict { observed }),
-        Err(TransactionError::Abort(SledCommitAbort::Invalid(message))) => Err(MutationError::General(message.into())),
-        Err(TransactionError::Storage(error)) => Err(MutationError::UpdateFailed(Box::new(error))),
+        Ok(result) => Ok(result),
+        Err(sled::transaction::TransactionError::Abort(SledCommitAbort::Conflict(observed))) => Err(TransactionError::Conflict { observed }),
+        Err(sled::transaction::TransactionError::Abort(SledCommitAbort::Invalid(message))) => Err(TransactionError::Other(message.into())),
+        Err(sled::transaction::TransactionError::Storage(error)) => Err(TransactionError::Other(Box::new(error))),
     }
 }

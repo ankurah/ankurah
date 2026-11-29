@@ -38,7 +38,7 @@ impl<SE: StorageEngine + 'static, G: DigestGroup> TreeOwner<SE, G> {
 
         let mut trx = engine.transaction();
         trx.map_write(vec![MapWrite::Put { map: trees_map(), key: id.entry_key(), value: entry.encode() }]).await?;
-        trx.commit().await?.committed()?;
+        trx.commit().await?;
 
         let fixtures = stores(engine);
         let store = EngineAdapter::new(Inner::new(fixtures.storage, fixtures.cache, id, incarnation));
@@ -78,7 +78,7 @@ impl<'o, SE: StorageEngine + 'static, G: DigestGroup> Owner<RowKey, Row<Number, 
     }
 
     async fn commit(&self, trx: TrxUnderLock<'o, SE>) -> Result<(), StoreError> {
-        trx.trx.commit().await.and_then(|outcome| outcome.committed()).map_err(transaction_store_failure)?;
+        trx.trx.commit().await.map_err(transaction_store_failure)?;
         Ok(())
     }
 

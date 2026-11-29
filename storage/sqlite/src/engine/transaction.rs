@@ -77,25 +77,25 @@ impl<'a> SqliteTransaction<'a> {
 
 #[async_trait]
 impl StorageTransaction for SqliteTransaction<'_> {
-    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError> {
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         self.events.extend(encode_events(events)?);
         Ok(())
     }
 
-    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), MutationError> {
+    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         if self.lease.is_some() {
-            return Err(MutationError::InvalidUpdate("state set after the transaction's first map call"));
+            return Err(TransactionError::InvalidUpdate("state set after the transaction's first map call"));
         }
         let entity_id = state.payload.entity_id;
         let index = self.entities.iter().position(|write| write.entity_id == entity_id);
         if index.is_some_and(|index| self.entities[index].head != *expected_head) {
-            return Err(MutationError::InvalidUpdate("state does not follow the preceding transaction write"));
+            return Err(TransactionError::InvalidUpdate("state does not follow the preceding transaction write"));
         }
         let mut materializations = Vec::new();
         for model in &state.payload.state.memberships {
@@ -103,7 +103,7 @@ impl StorageTransaction for SqliteTransaction<'_> {
                 .engine
                 .materialization(model)
                 .await
-                .map_err(|error| MutationError::General(error.to_string().into()))?
+                .map_err(|error| TransactionError::Other(error.to_string().into()))?
                 .prepare_state(state)
                 .await?;
             materializations.push(projection);
@@ -127,9 +127,9 @@ impl StorageTransaction for SqliteTransaction<'_> {
         Ok(())
     }
 
-    async fn commit(self) -> Result<StorageCommitOutcome, MutationError> {
+    async fn commit(self) -> Result<StorageCommitResult, TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         let Self { engine, entities, events, lease, .. } = self;
         let holds_records = !entities.is_empty() || !events.is_empty();
@@ -147,48 +147,46 @@ impl StorageTransaction for SqliteTransaction<'_> {
                 lease
                     .run(move |connection| {
                         let outcome = write_entity_rows(&entities, &events, connection)?;
-                        match outcome {
-                            StorageCommitOutcome::Conflict { .. } => connection.execute_batch("ROLLBACK")?,
-                            StorageCommitOutcome::Committed(_) => connection.execute_batch("COMMIT")?,
-                        }
+                        connection.execute_batch(if outcome.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
 
                         Ok(outcome)
                     })
                     .await
-                    .map_err(MutationError::from)
+                    .map_err(TransactionError::other)?
             }
 
-            None if !holds_records => Ok(StorageCommitOutcome::Committed(StorageCommitResult::default())),
+            None if !holds_records => Ok(StorageCommitResult::default()),
 
             None => {
                 let conn =
-                    engine.pool.get().await.map_err(|error| MutationError::General(Box::new(SqliteError::Pool(error.to_string()))))?;
+                    engine.pool.get().await.map_err(|error| TransactionError::Other(Box::new(SqliteError::Pool(error.to_string()))))?;
                 engine.ensure_shared_tables(&conn).await?;
                 conn.with_connection_mut(move |c| {
                     // BEGIN IMMEDIATE serializes writers before expectations
                     // are read, including concurrent first inserts.
                     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
                     let outcome = write_entity_rows(&entities, &events, &tx)?;
-                    match outcome {
-                        StorageCommitOutcome::Conflict { .. } => tx.rollback()?,
-                        StorageCommitOutcome::Committed(_) => tx.commit()?,
+                    if outcome.is_ok() {
+                        tx.commit()?;
+                    } else {
+                        tx.rollback()?;
                     }
 
                     Ok(outcome)
                 })
                 .await
-                .map_err(MutationError::from)
+                .map_err(TransactionError::other)?
             }
         }
     }
 
-    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> {
+    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError> {
         // The write lock the transaction holds from its first map call stands
         // for every name.
         transaction_call(&mut self.poisoned, &mut self.last_lock, locks, calls::read(&mut self.lease, &self.engine.maps, reads)).await
     }
 
-    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), MutationError> {
+    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), TransactionError> {
         transaction_call(&mut self.poisoned, &mut self.last_lock, &[], calls::write(&mut self.lease, &self.engine.maps, writes)).await
     }
 
@@ -198,7 +196,7 @@ impl StorageTransaction for SqliteTransaction<'_> {
 /// Write the entity rows and events through `tx`, a connection whose native
 /// transaction holds the database's write lock, once every entity's expected
 /// head has been compared: the outcome to commit, or a conflict to roll back.
-fn write_entity_rows(entities: &[EntityRow], events: &[EventRow], tx: &Connection) -> Result<StorageCommitOutcome, SqliteError> {
+fn write_entity_rows(entities: &[EntityRow], events: &[EventRow], tx: &Connection) -> Result<Result<StorageCommitResult, TransactionError>, SqliteError> {
     let mut ordered: Vec<(usize, &EntityRow)> = entities.iter().enumerate().collect();
     ordered.sort_by_key(|(_, write)| write.entity_id);
 
@@ -230,7 +228,7 @@ fn write_entity_rows(entities: &[EntityRow], events: &[EventRow], tx: &Connectio
         observed.insert(entity_id, current);
     }
     if conflict {
-        return Ok(StorageCommitOutcome::Conflict { observed });
+        return Ok(Err(TransactionError::Conflict { observed }));
     }
 
     for (_, write) in &ordered {
@@ -275,5 +273,5 @@ fn write_entity_rows(entities: &[EntityRow], events: &[EventRow], tx: &Connectio
     }
     committed.sort_by_key(|(index, _)| *index);
     let entities = committed.into_iter().map(|(_, result)| result).collect();
-    Ok(StorageCommitOutcome::Committed(StorageCommitResult { entities }))
+    Ok(Ok(StorageCommitResult { entities }))
 }

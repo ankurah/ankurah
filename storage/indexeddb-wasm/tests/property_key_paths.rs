@@ -2,7 +2,7 @@ use ankurah_core::{
     indexing::{IndexKeyPart, KeySpec},
     property::backend::{lww::LWWBackend, PropertyBackend},
     schema::catalog::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty},
-    storage::{CatalogResolver, StorageCommitOutcome, StorageEngine, StorageTransaction},
+    storage::{CatalogResolver, StorageEngine, StorageTransaction},
     value::{Value, ValueType},
 };
 use ankurah_proto::{Clock, EntityId, EntityState, ModelId, PropertyId, State, StateBuffers};
@@ -45,8 +45,7 @@ impl CatalogResolver for FixtureResolver {
 async fn commit(engine: &IndexedDBStorageEngine, state: EntityState) -> anyhow::Result<()> {
     let mut transaction = engine.transaction();
     transaction.set_state(&Default::default(), &state.into()).await?;
-    let result = transaction.commit().await?;
-    assert!(matches!(result, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     Ok(())
 }
 

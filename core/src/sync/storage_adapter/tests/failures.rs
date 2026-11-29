@@ -38,7 +38,7 @@ async fn a_write_conflict_met_inside_the_crate_leaves_an_apply_as_one<G: DigestG
     engine.delete_all().await?;
     release.send(()).unwrap();
 
-    assert!(matches!(applying.await, Err(MutationError::WriteConflict)));
+    assert!(matches!(applying.await, Err(MutationError::Storage(crate::storage::TransactionError::Conflict { .. }))));
     Ok(())
 }
 
@@ -61,7 +61,7 @@ async fn a_write_conflict_met_inside_the_crate_leaves_a_creation_as_one<G: Diges
     engine.delete_all().await?;
     release.send(()).unwrap();
 
-    assert!(matches!(creating.await, Err(MutationError::WriteConflict)));
+    assert!(matches!(creating.await, Err(MutationError::Storage(crate::storage::TransactionError::Conflict { .. }))));
     Ok(())
 }
 
@@ -79,8 +79,8 @@ async fn a_tree_write_the_engine_fails_leaves_an_apply_with_the_engines_error<G:
     engine.fail_next_map_write();
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await.map(|_| ());
 
-    assert!(matches!(&applied, Err(MutationError::General(error)) if error.to_string() == "test storage map write failed"), "{applied:?}");
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(&applied, Err(MutationError::Storage(crate::storage::TransactionError::Other(error))) if error.to_string() == "test storage map write failed"), "{applied:?}");
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     Ok(())
 }
 
@@ -122,7 +122,7 @@ async fn an_apply_given_another_engines_tree_fails<G: DigestGroup>() -> anyhow::
     let applied = here.apply(&mut trx, vec![TreeChange::Changes(our_changes), TreeChange::Changes(their_changes)]).await;
     assert!(matches!(cause(&applied), Some(Error::ForeignTree(id)) if id.as_str() == "theirs"));
 
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     assert_holds(&ours, &[item!(1, 1)]).await?;
     assert_holds(&theirs, &[item!(1, 1)]).await
 }

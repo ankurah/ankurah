@@ -1,5 +1,6 @@
 /// Retry a TOCTOU operation only for the specified error pattern; propagate every other result.
-/// The operation may await and use `?`. Exhaustion after 32 attempts is a mutation error.
+/// The operation may await and use `?`. Exhaustion after 32 attempts converts a mutation error
+/// into the operation's error type.
 macro_rules! retry_on {
     ($error:pat, $operation:block) => {{
         let mut attempts = 0;
@@ -8,7 +9,7 @@ macro_rules! retry_on {
                 Err($error) => {
                     attempts += 1;
                     if attempts == 32 {
-                        break Err($crate::error::MutationError::TOCTOUAttemptsExhausted);
+                        break Err($crate::error::MutationError::TOCTOUAttemptsExhausted.into());
                     }
                 }
                 result => break result,

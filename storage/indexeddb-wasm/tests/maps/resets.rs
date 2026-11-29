@@ -20,7 +20,7 @@ async fn a_reset_dropped_with_its_requests_still_queued_lands_nothing() -> anyho
     let mut trx = engine.transaction();
     trx.set_state(&Clock::default(), &state).await?;
     trx.map_write(vec![MapWrite::Put { map: MapId::new("m"), key: b"a".to_vec(), value: vec![1] }]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     {
         let mut reset = pin!(engine.delete_all());

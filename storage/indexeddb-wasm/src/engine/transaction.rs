@@ -78,25 +78,25 @@ impl<'a> IndexedDbTransaction<'a> {
 
 #[async_trait]
 impl StorageTransaction for IndexedDbTransaction<'_> {
-    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError> {
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         self.events.extend(encode_events(events)?);
         Ok(())
     }
 
-    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), MutationError> {
+    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         if self.maps.made_map_calls() {
-            return Err(MutationError::InvalidUpdate("state set after the transaction's first map call"));
+            return Err(TransactionError::InvalidUpdate("state set after the transaction's first map call"));
         }
         let entity_id = state.payload.entity_id;
         let index = self.entities.iter().position(|write| write.entity_id == entity_id);
         if index.is_some_and(|index| self.entities[index].head != *expected_head) {
-            return Err(MutationError::InvalidUpdate("state does not follow the preceding transaction write"));
+            return Err(TransactionError::InvalidUpdate("state does not follow the preceding transaction write"));
         }
         let mut materializations = Vec::new();
         for model in &state.payload.state.memberships {
@@ -104,7 +104,7 @@ impl StorageTransaction for IndexedDbTransaction<'_> {
                 .engine
                 .materialization(model)
                 .await
-                .map_err(|error| MutationError::General(error.to_string().into()))?
+                .map_err(|error| TransactionError::Other(error.to_string().into()))?
                 .prepare_state(state)
                 .await?;
             materializations.push(projection);
@@ -133,13 +133,13 @@ impl StorageTransaction for IndexedDbTransaction<'_> {
         Ok(())
     }
 
-    async fn commit(self) -> Result<StorageCommitOutcome, MutationError> {
+    async fn commit(self) -> Result<StorageCommitResult, TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         let mut landing = self.maps.landing();
         if self.entities.is_empty() && self.events.is_empty() && landing.is_none() {
-            return Ok(StorageCommitOutcome::Committed(StorageCommitResult::default()));
+            return Ok(StorageCommitResult::default());
         }
 
         let Self { engine, entities: staged_entities, events: staged_events, .. } = self;
@@ -187,7 +187,7 @@ impl StorageTransaction for IndexedDbTransaction<'_> {
             }
             if conflict {
                 completed(&transaction).await?;
-                return Ok::<_, MutationError>(StorageCommitOutcome::Conflict { observed });
+                return Err::<_, TransactionError>(TransactionError::Conflict { observed });
             }
 
             let mut prior_models = BTreeMap::<EntityId, BTreeSet<ModelId>>::new();
@@ -235,20 +235,20 @@ impl StorageTransaction for IndexedDbTransaction<'_> {
             committed.sort_by_key(|(index, _)| *index);
             let entities = committed.into_iter().map(|(_, result)| result).collect();
             if let Some(landing) = &mut landing {
-                landing.write(&transaction)?;
+                landing.write(&transaction).map_err(TransactionError::other)?;
             }
             completed(&transaction).await?;
 
-            Ok(StorageCommitOutcome::Committed(StorageCommitResult { entities }))
+            Ok(StorageCommitResult { entities })
         })
         .await
     }
 
-    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> {
+    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError> {
         transaction_call(&mut self.poisoned, &mut self.last_lock, locks, self.maps.lock_and_read(locks, reads)).await
     }
 
-    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), MutationError> {
+    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), TransactionError> {
         transaction_call(&mut self.poisoned, &mut self.last_lock, &[], self.maps.write(writes)).await
     }
 

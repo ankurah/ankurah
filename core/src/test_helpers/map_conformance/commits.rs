@@ -9,8 +9,8 @@ use std::task::Poll;
 use ankurah_proto::Clock;
 
 use super::fixtures::{commit, committed, entity, entries, everything, found, get, lock, only, poll_once, put, ranged};
-use crate::error::{MutationError, RetrievalError};
-use crate::storage::{CommittedEntityWrite, StorageCommitOutcome, StorageEngine, StorageTransaction};
+use crate::error::RetrievalError;
+use crate::storage::{CommittedEntityWrite, TransactionError, StorageEngine, StorageTransaction};
 
 /// A transaction's map writes land with its entity records when it commits,
 /// all together, and a commit that conflicts on an entity lands nothing: not
@@ -23,7 +23,7 @@ pub async fn map_writes_land_with_the_transactions_entity_records_or_not_at_all<
     trx.add_events(std::slice::from_ref(&event)).await?;
     trx.set_state(&Clock::default(), &state).await?;
     trx.map_write(vec![put!("m", "a", 1), put!("n", "b", 2)]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     assert_eq!(engine.get_state(id).await?.payload, state.payload);
     assert_eq!(engine.get_events(vec![event.payload.id()]).await?.len(), 1);
@@ -36,7 +36,7 @@ pub async fn map_writes_land_with_the_transactions_entity_records_or_not_at_all<
     stale.set_state(&Clock::default(), &state).await?;
     stale.set_state(&Clock::default(), &other).await?;
     stale.map_write(vec![put!("m", "a", 10), put!("n", "c", 3)]).await?;
-    assert!(matches!(stale.commit().await?, StorageCommitOutcome::Conflict { .. }), "the entity's head has moved");
+    assert!(matches!(stale.commit().await, Err(TransactionError::Conflict { .. })), "the entity's head has moved");
 
     assert_eq!(engine.get_state(id).await?.payload, state.payload);
     assert!(matches!(engine.get_state(other.payload.entity_id).await, Err(RetrievalError::EntityNotFound(_))));
@@ -55,7 +55,7 @@ pub async fn a_state_set_after_a_map_call_is_refused<E: StorageEngine>(engine: &
     trx.map_read(vec![get!("m", ["a"])]).await?;
 
     let set = trx.set_state(&Clock::default(), &state).await;
-    assert!(matches!(set, Err(MutationError::InvalidUpdate(_))), "{set:?}");
+    assert!(matches!(set, Err(TransactionError::InvalidUpdate(_))), "{set:?}");
     Ok(())
 }
 
@@ -74,7 +74,7 @@ pub async fn a_dropped_transaction_lands_none_of_its_map_writes<E: StorageEngine
     let mut next = engine.transaction();
     assert_eq!(found(only(next.map_lock_and_read(&[lock!("l")], vec![get!("m", ["a"])]).await?)), [Some(1)]);
     next.map_write(vec![put!("m", "a", 3)]).await?;
-    next.commit().await?.committed()?;
+    next.commit().await?;
 
     assert_eq!(found(committed(engine, get!("m", ["a"])).await?), [Some(3)]);
     Ok(())
@@ -92,12 +92,12 @@ pub async fn a_poisoned_transaction_fails_every_later_call_and_its_commit<E: Sto
     trx.map_write(vec![put!("m", "a", 1)]).await?;
     trx.poison();
 
-    assert!(matches!(trx.add_events(&[event]).await, Err(MutationError::TransactionFailed)));
-    assert!(matches!(trx.set_state(&Clock::default(), &other).await, Err(MutationError::TransactionFailed)));
-    assert!(matches!(trx.map_read(vec![get!("m", ["a"])]).await, Err(MutationError::TransactionFailed)));
-    assert!(matches!(trx.map_lock_and_read(&[lock!("l")], vec![]).await, Err(MutationError::TransactionFailed)));
-    assert!(matches!(trx.map_write(vec![put!("m", "b", 2)]).await, Err(MutationError::TransactionFailed)));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.add_events(&[event]).await, Err(TransactionError::Poisoned)));
+    assert!(matches!(trx.set_state(&Clock::default(), &other).await, Err(TransactionError::Poisoned)));
+    assert!(matches!(trx.map_read(vec![get!("m", ["a"])]).await, Err(TransactionError::Poisoned)));
+    assert!(matches!(trx.map_lock_and_read(&[lock!("l")], vec![]).await, Err(TransactionError::Poisoned)));
+    assert!(matches!(trx.map_write(vec![put!("m", "b", 2)]).await, Err(TransactionError::Poisoned)));
+    assert!(matches!(trx.commit().await, Err(TransactionError::Poisoned)));
 
     assert!(matches!(engine.get_state(state.payload.entity_id).await, Err(RetrievalError::EntityNotFound(_))));
     assert_eq!(ranged(committed(engine, everything!("m")).await?), entries![]);
@@ -123,10 +123,10 @@ pub async fn a_map_write_dropped_part_way_leaves_the_transaction_unable_to_commi
     };
 
     if finished {
-        trx.commit().await?.committed()?;
+        trx.commit().await?;
         assert_eq!(ranged(committed(engine, everything!("m")).await?), entries!["a" => 1, "b" => 2]);
     } else {
-        assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+        assert!(matches!(trx.commit().await, Err(TransactionError::Poisoned)));
         assert_eq!(ranged(committed(engine, everything!("m")).await?), entries![]);
     }
 
@@ -143,7 +143,7 @@ pub async fn a_transaction_that_touches_no_map_commits_as_without_maps<E: Storag
     let mut trx = engine.transaction();
     trx.add_events(std::slice::from_ref(&event)).await?;
     trx.set_state(&Clock::default(), &state).await?;
-    let result = trx.commit().await?.committed()?;
+    let result = trx.commit().await?;
 
     assert_eq!(result.entities, [CommittedEntityWrite { entity_id: id, canonical_changed: true }]);
     assert_eq!(engine.get_state(id).await?.payload, state.payload);
@@ -157,7 +157,7 @@ pub async fn a_transaction_that_touches_no_map_commits_as_without_maps<E: Storag
     trx.set_state(&Clock::default(), &later).await?;
 
     engine.delete_all().await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     assert_eq!(engine.get_state(later.payload.entity_id).await?.payload, later.payload);
     Ok(())

@@ -30,7 +30,7 @@ async fn a_damaged_change_log_entry_costs_a_node_only_its_cached_rows<G: DigestG
 
     let mut damage = engine.transaction();
     damage.map_write(vec![MapWrite::Put { map: tree.store().inner().log.clone(), key: log::key(1), value: vec![0xFF] }]).await?;
-    damage.commit().await?.committed()?;
+    damage.commit().await?;
 
     let mut expected: Vec<Item> = (0..100u64).map(|n| item!(n, n as i64)).chain([item!(1000, 50)]).collect();
     assert_holds(&tree, &expected).await?;
@@ -79,7 +79,7 @@ async fn a_commit_meeting_a_damaged_row_in_a_change_log_entry_reads_the_row_thro
     let applied = here.apply(&mut trx, vec![TreeChange::Changes(changes)]).await?;
     assert!(applied.refused().is_empty(), "{:?}", applied.refused());
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     let expected: Vec<Item> = (0..100u64).map(|n| item!(n, n as i64)).chain([item!(1000, 50), item!(1001, 60)]).collect();
@@ -103,7 +103,7 @@ async fn damage_the_rows_in_the_first_change_log_entry<G: DigestGroup>(
 
     let mut damage = engine.transaction();
     damage.map_write(vec![MapWrite::Put { map: tree.store().inner().log.clone(), key: log::key(1), value: log::entry(&changed) }]).await?;
-    damage.commit().await?.committed()?;
+    damage.commit().await?;
     Ok(())
 }
 
@@ -118,7 +118,7 @@ async fn a_tree_at_the_last_generation_refuses_its_next_commit<G: DigestGroup>()
     let last = TreeEntry { incarnation: tree.store().inner().incarnation, generation: u64::MAX, valid: true };
     let mut damage = engine.transaction();
     damage.map_write(vec![MapWrite::Put { map: trees_map(), key: tree.store().id().entry_key(), value: last.encode() }]).await?;
-    damage.commit().await?.committed()?;
+    damage.commit().await?;
 
     let mut changes = tree.transaction();
     changes.insert(item!(2, 2))?;
@@ -131,7 +131,7 @@ async fn a_tree_at_the_last_generation_refuses_its_next_commit<G: DigestGroup>()
         applied.refused()
     );
 
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     let opened: Result<Tree<G>, _> = trees.open(&TreeId::new("tree")).await;

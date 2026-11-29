@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::error::MutationError;
+use super::TransactionError;
 
 /// A name a storage transaction locks. It means nothing to the engine: what a
 /// name guards is the business of whoever locks it. Names order by their
@@ -21,17 +21,17 @@ impl LockName {
     /// Record `names` as the locks a storage transaction takes after `last`,
     /// the greatest name it has taken, if each comes after the one before it
     /// and the first after `last`: the greatest of them is then the last.
-    /// Otherwise fail with [`MutationError::LockOutOfOrder`], recording none
+    /// Otherwise fail with [`TransactionError::LockOutOfOrder`], recording none
     /// of them.
     ///
     /// This prevents cycles from acquiring these logical names in different
     /// orders. It does not rule out deadlocks on other resources or collisions
     /// in an engine's mapping of names to physical locks.
-    pub(super) fn take_in_order(last: &mut Option<LockName>, names: &[LockName]) -> Result<(), MutationError> {
+    pub(super) fn take_in_order(last: &mut Option<LockName>, names: &[LockName]) -> Result<(), TransactionError> {
         let mut greatest = last.as_ref();
         for name in names {
             if let Some(after) = greatest.filter(|after| name <= *after) {
-                return Err(MutationError::LockOutOfOrder { name: name.clone(), after: after.clone() });
+                return Err(TransactionError::LockOutOfOrder { name: name.clone(), after: after.clone() });
             }
 
             greatest = Some(name);

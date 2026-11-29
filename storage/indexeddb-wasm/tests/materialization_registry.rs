@@ -2,7 +2,7 @@ use ankql::ast::PropertyId;
 use ankurah::core::{
     property::backend::{lww::LWWBackend, PropertyBackend},
     schema::CatalogResolver,
-    storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
+    storage::{TransactionError, StorageEngine, StorageTransaction},
     value::Value,
 };
 use ankurah::proto::{Attested, AuthorId, Clock, EntityId, EntityState, Event, EventId, ModelId, State, StateBuffers};
@@ -61,8 +61,7 @@ fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<
 async fn commit_canonical_state(engine: &IndexedDBStorageEngine, expected_head: Clock, state: Attested<EntityState>) -> anyhow::Result<()> {
     let mut transaction = engine.transaction();
     transaction.set_state(&expected_head, &state).await?;
-    let outcome = transaction.commit().await?;
-    assert!(matches!(outcome, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     Ok(())
 }
 
@@ -223,8 +222,8 @@ async fn stale_head_rolls_back_the_complete_batch() -> anyhow::Result<()> {
     transaction
         .set_state(&Clock::default(), &state_for_model(state_with_strings(second_id, 4, &[(property, "second-new")]), model_b))
         .await?;
-    let outcome = transaction.commit().await?;
-    let StorageCommitOutcome::Conflict { observed } = outcome else {
+    let outcome = transaction.commit().await;
+    let Err(TransactionError::Conflict { observed }) = outcome else {
         anyhow::bail!("one stale expected head must reject the complete batch");
     };
     assert_eq!(observed[&first_id].as_ref().unwrap().payload.state.head, first.payload.state.head);
@@ -253,7 +252,7 @@ async fn a_stored_update_event_reads_back_unchanged() -> anyhow::Result<()> {
     let event = Attested::opt(Event::update(entity_id(0x91), parent, AuthorId::Unknown, Default::default()), None);
     let mut transaction = engine.transaction();
     transaction.add_events(std::slice::from_ref(&event)).await?;
-    assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     assert_eq!(engine.get_events(vec![event.payload.id()]).await?, vec![event]);
 
     engine.db.close().await;

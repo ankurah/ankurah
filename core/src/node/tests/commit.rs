@@ -8,8 +8,9 @@ use crate::{
     reactor::ChangeNotification,
     retrieval::{LocalEventGetter, SuspenseEvents},
     selection::filter::Filterable,
-    storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
+    storage::{StorageEngine, StorageTransaction},
     test_utils::TestStorage,
+    transaction::TransactionError,
     util::Iterable,
     value::Value,
 };
@@ -155,11 +156,39 @@ async fn failed_add_event_poisons_the_transaction_even_if_the_error_is_caught() 
     let id = valid.payload.entity_id;
     assert!(node.entities.get(&id).is_none());
     assert!(trx.add_event(&invalid).await.is_err());
-    assert!(matches!(trx.add_event(&valid).await, Err(MutationError::TransactionFailed)));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.add_event(&valid).await, Err(TransactionError::Mutation(MutationError::TransactionFailed))));
+    assert!(matches!(trx.commit().await, Err(TransactionError::Mutation(MutationError::TransactionFailed))));
     assert!(node.entities.get(&id).is_none());
     assert!(matches!(storage.get_state(id).await, Err(crate::error::RetrievalError::EntityNotFound(_))));
     assert!(storage.dump_entity_events(id).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn remote_transaction_preserves_observed_state_on_conflict() -> anyhow::Result<()> {
+    let storage = Arc::new(TestStorage::default());
+    let node = Node::new_durable(storage.clone(), crate::policy::PermissiveAgent::new());
+    node.system.create().await?;
+    node.wait_ready().await?;
+    let policy = crate::policy::ContextPolicy::from_credentials(&node.policy_agent, &DEFAULT_CONTEXT);
+    let event: Attested<Event> = Event::genesis(
+        node.system.root_id(),
+        AuthorId::Unknown,
+        OperationSet(vec![Operation::Membership(Membership::Add(ModelId::EntityId(EntityId::from_bytes([1; 32]))))]),
+    )
+    .into();
+    let mut first = crate::transaction::remote::RemoteTransaction::new(&node, &policy);
+    let mut second = crate::transaction::remote::RemoteTransaction::new(&node, &policy);
+    first.add_event(&event).await?;
+    second.add_event(&event).await?;
+    first.commit().await?;
+    let stored = storage.get_state(event.payload.entity_id).await?;
+
+    let error = second.commit().await.expect_err("both transactions expected the entity to be absent");
+    let TransactionError::Storage(crate::storage::TransactionError::Conflict { observed }) = error else {
+        panic!("expected a typed storage conflict, got {error:?}");
+    };
+    assert_eq!(observed, [(event.payload.entity_id, Some(stored))].into());
     Ok(())
 }
 
@@ -202,7 +231,7 @@ async fn fork_commit_publishes_to_resident_without_changing_original_snapshot() 
     let expected_events = vec![genesis.clone().into(), update.clone().into(), branch.clone()];
     let mut transaction = storage.transaction();
     transaction.add_events(&expected_events).await?;
-    transaction.commit().await?.committed()?;
+    transaction.commit().await?;
     let (resident, events) = fork.commit(&entities, &getter, false).await?.into_parts();
     assert_eq!(entities.get(&genesis.entity_id), Some(resident.clone()));
     assert_eq!(events, expected_events);
@@ -240,7 +269,7 @@ async fn conflict_rechecks_policy_against_the_winning_state() -> anyhow::Result<
     let mut transaction = storage.transaction();
     transaction.set_state(&proto::Clock::default(), &Attested::opt(candidate.read().to_entity_state()?, None)).await?;
     transaction.add_events(&[Attested::opt(genesis.clone(), None)]).await?;
-    assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     let (entity, _) = candidate.commit(&node.entities, &events, false).await?.into_parts();
 
     let edit =
@@ -262,12 +291,12 @@ async fn conflict_rechecks_policy_against_the_winning_state() -> anyhow::Result<
     let mut transaction = storage.transaction();
     transaction.set_state(&entity.head(), &Attested::opt(candidate.read().to_entity_state()?, None)).await?;
     transaction.add_events(&[Attested::opt(transfer.clone(), None)]).await?;
-    assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+    transaction.commit().await?;
     candidate.commit(&node.entities, &events, false).await?;
     release.send(()).unwrap();
     assert!(matches!(
-        pending.await.unwrap_err().downcast_ref::<MutationError>(),
-        Some(MutationError::AccessDenied(AccessDenied::ByPolicy(_)))
+        pending.await.unwrap_err().downcast_ref::<TransactionError>(),
+        Some(TransactionError::Mutation(MutationError::AccessDenied(AccessDenied::ByPolicy(_))))
     ));
     assert_eq!(*agent.checked_owners.lock().unwrap(), vec![Some(Value::String("Alice".into())), Some(Value::String("Bob".into()))]);
     assert_eq!(storage.get_state(entity.id()).await?.payload.state.head, proto::Clock::singleton(&transfer));
@@ -305,8 +334,9 @@ async fn remote_commit_admits_an_update_only_at_the_generation_its_parents_requi
         let error = commit_transaction(&node, &DEFAULT_CONTEXT, proto::TransactionId::new(), attested).await.unwrap_err();
         assert!(
             matches!(
-                error.downcast_ref::<MutationError>(),
-                Some(MutationError::LineageError(LineageError::BeyondHead { claimed: c, head: h, .. })) if (*c, *h) == (claimed, head)
+                error.downcast_ref::<TransactionError>(),
+                Some(TransactionError::Mutation(MutationError::LineageError(LineageError::BeyondHead { claimed: c, head: h, .. })))
+                    if (*c, *h) == (claimed, head)
             ),
             "claimed {claimed}, head {head}: {error}"
         );
@@ -339,8 +369,9 @@ async fn a_durable_node_refuses_an_update_whose_parent_it_does_not_hold() -> any
     let error = commit_transaction(&node, &DEFAULT_CONTEXT, proto::TransactionId::new(), vec![child.clone().into()]).await.unwrap_err();
     assert!(
         matches!(
-            error.downcast_ref::<MutationError>(),
-            Some(MutationError::LineageError(LineageError::BeyondHead { event, claimed: 3, head: 1 })) if *event == child.id()
+            error.downcast_ref::<TransactionError>(),
+            Some(TransactionError::Mutation(MutationError::LineageError(LineageError::BeyondHead { event, claimed: 3, head: 1 })))
+                if *event == child.id()
         ),
         "{error}"
     );

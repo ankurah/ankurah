@@ -72,10 +72,8 @@ where
     ///
     /// The owner calls this for that transaction's own commit, and for no
     /// other. The commit's result is asked for as a reminder of that, since
-    /// only a commit that landed gives one
-    /// ([`StorageCommitOutcome::committed`](crate::storage::StorageCommitOutcome::committed)
-    /// answers a conflict with [`MutationError::WriteConflict`]), but a
-    /// result doesn't show which transaction it came from. A landing after a
+    /// only a commit that landed gives one, but a result doesn't show which
+    /// transaction it came from. A landing after a
     /// commit that didn't land leaves the cache holding rows storage never
     /// took. The tree's next commit or read finds the cache past storage's
     /// generation and forgets them, unless other nodes' commits have brought

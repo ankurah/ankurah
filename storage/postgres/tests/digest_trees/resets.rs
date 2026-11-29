@@ -32,7 +32,7 @@ async fn a_reset_waits_for_another_nodes_open_map_transaction_and_then_retires_i
     });
 
     database.sessions_waiting_for_a_lock(1).await?;
-    let committed = open.commit().await?.committed()?;
+    let committed = open.commit().await?;
     applied.landed(&committed);
     timeout(HANG, resetting).await???;
 

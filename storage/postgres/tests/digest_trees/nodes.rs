@@ -39,13 +39,13 @@ async fn a_second_node_waits_for_the_first_ones_lock_and_applies_on_top_of_its_c
 
             let mut trx = second.transaction();
             let applied = second_trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await?;
-            let committed = trx.commit().await?.committed()?;
+            let committed = trx.commit().await?;
             anyhow::Ok((applied, committed))
         }
     });
 
     database.sessions_waiting_for_a_lock(1).await?;
-    let committed = holding.commit().await?.committed()?;
+    let committed = holding.commit().await?;
     applied.landed(&committed);
 
     let (second_applied, second_committed) = timeout(HANG, waiting).await???;

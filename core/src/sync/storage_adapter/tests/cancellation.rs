@@ -78,9 +78,9 @@ async fn dropped_at<T>(
     *engine.hold_map_write.lock().unwrap() = None;
 
     match finished {
-        true => trx.commit().await?.committed().map(|_| ())?,
+        true => trx.commit().await.map(|_| ())?,
         false => assert!(
-            matches!(trx.commit().await, Err(MutationError::TransactionFailed)),
+            matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)),
             "dropped at map call {step}, mid-write {mid_write}"
         ),
     }
@@ -214,7 +214,7 @@ async fn an_apply_dropped_while_it_prepares_leaves_its_transaction_unable_to_com
     }
     assert!(engine.recorded_map_reads().is_empty(), "the apply made no map call");
 
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     assert!(matches!(engine.get_state(state.payload.entity_id).await, Err(RetrievalError::EntityNotFound(_))));
     assert_holds(&tree, &[item!(1, 1)]).await
 }
@@ -235,7 +235,7 @@ async fn a_creation_dropped_while_it_builds_its_rows_leaves_its_transaction_unab
         assert!(poll_once(creating.as_mut()).is_pending());
     }
 
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     assert!(matches!(engine.get_state(state.payload.entity_id).await, Err(RetrievalError::EntityNotFound(_))));
     assert!(matches!(cause(&opened::<G>(&trees).await), Some(Error::NoSuchTree(_))));
     Ok(())
@@ -256,7 +256,7 @@ async fn a_rebuild_dropped_while_it_builds_its_rows_preserves_the_old_tree<G: Di
         assert!(poll_once(rebuilding.as_mut()).is_pending());
     }
 
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     assert!(matches!(engine.get_state(state.payload.entity_id).await, Err(RetrievalError::EntityNotFound(_))));
     assert_holds(&old, &[item!(1, 1)]).await?;
     assert_holds(&opened::<G>(&trees).await?, &[item!(1, 1)]).await

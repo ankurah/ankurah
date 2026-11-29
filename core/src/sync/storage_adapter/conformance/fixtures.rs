@@ -219,7 +219,7 @@ pub async fn created<SE: StorageEngine + 'static, G: DigestGroup>(
 ) -> anyhow::Result<Tree<SE, G>> {
     let mut trx = engine.transaction();
     let created = trees.create(&mut trx, TreeId::new(id), by_number(), items).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     Ok(created.landed())
 }
@@ -237,7 +237,7 @@ pub async fn commit<SE: StorageEngine + 'static, G: DigestGroup>(
 
     let mut trx = engine.transaction();
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(transaction)]).await?;
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     applied.landed(&committed);
 
     Ok(())

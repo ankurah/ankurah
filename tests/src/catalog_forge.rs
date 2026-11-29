@@ -66,15 +66,16 @@ pub fn forge_catalog(label: &str, display: &str, properties: &[(&str, &str, &str
 
 pub async fn plant<SE>(engine: &SE, forged: &ForgedCatalog) -> anyhow::Result<()>
 where SE: StorageEngine + Send + Sync + 'static {
-    use ankurah::core::storage::{StorageCommitOutcome, StorageTransaction};
+    use ankurah::core::storage::{TransactionError, StorageTransaction};
     let mut transaction = engine.transaction();
     for (state, event) in &forged.rows {
         transaction.set_state(&Default::default(), state).await?;
         transaction.add_events(std::slice::from_ref(event)).await?;
     }
-    match transaction.commit().await? {
-        StorageCommitOutcome::Committed(_) => Ok(()),
-        StorageCommitOutcome::Conflict { .. } => anyhow::bail!("forged catalog already exists"),
+    match transaction.commit().await {
+        Ok(_) => Ok(()),
+        Err(TransactionError::Conflict { .. }) => anyhow::bail!("forged catalog already exists"),
+        Err(error) => Err(error.into()),
     }
 }
 

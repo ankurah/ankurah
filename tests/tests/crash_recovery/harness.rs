@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use ankurah::core::error::{MutationError, RetrievalError};
-use ankurah::core::storage::{LockName, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageEngine, StorageTransaction};
+use ankurah::core::storage::{LockName, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError, StorageEngine, StorageTransaction};
 use ankurah::proto::{self, Attested, EntityId, EntityState, Event, EventId};
 use ankurah::ModelId;
 use ankurah_storage_sled::SledStorageEngine;
@@ -223,30 +223,28 @@ pub struct CrashStorageTransaction<'a, E: StorageEngine + CrashFlushable + 'a> {
 
 #[async_trait]
 impl<E: StorageEngine + CrashFlushable> StorageTransaction for CrashStorageTransaction<'_, E> {
-    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError> { self.inner.add_events(events).await }
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), TransactionError> { self.inner.add_events(events).await }
 
-    async fn set_state(&mut self, expected_head: &proto::Clock, state: &Attested<EntityState>) -> Result<(), MutationError> {
+    async fn set_state(&mut self, expected_head: &proto::Clock, state: &Attested<EntityState>) -> Result<(), TransactionError> {
         self.inner.set_state(expected_head, state).await
     }
 
-    async fn commit(self) -> Result<StorageCommitOutcome, MutationError> {
+    async fn commit(self) -> Result<StorageCommitResult, TransactionError> {
         let attempt = self.engine.state.check_commit(self.engine.inner.as_ref());
         let outcome = self.inner.commit().await?;
-        if matches!(outcome, StorageCommitOutcome::Committed(_))
-            && attempt.is_some_and(|n| self.engine.state.crash == Some(CrashPoint::AfterCommit(n)))
-        {
+        if attempt.is_some_and(|n| self.engine.state.crash == Some(CrashPoint::AfterCommit(n))) {
             self.engine.state.crash_now(self.engine.inner.as_ref(), "returning committed batch");
         }
         Ok(outcome)
     }
 
-    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> {
+    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError> {
         self.inner.map_lock_and_read(locks, reads).await
     }
 
-    async fn map_read(&mut self, reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> { self.inner.map_read(reads).await }
+    async fn map_read(&mut self, reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError> { self.inner.map_read(reads).await }
 
-    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), MutationError> { self.inner.map_write(writes).await }
+    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), TransactionError> { self.inner.map_write(writes).await }
 
     fn poison(&mut self) { self.inner.poison(); }
 }

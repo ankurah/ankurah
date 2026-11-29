@@ -196,7 +196,7 @@ where
                 let event = answering_event(peer_events, event_id).ok_or_else(|| RetrievalError::EventNotFound(event_id.clone()))?;
                 let mut transaction = self.node.storage.transaction();
                 transaction.add_events(std::slice::from_ref(&event)).await?;
-                transaction.commit().await?.committed()?;
+                transaction.commit().await?;
                 Ok(event.payload)
             }
             proto::NodeResponseBody::Error(e) => Err(RetrievalError::storage(format!("Error from peer: {}", e))),
@@ -333,7 +333,7 @@ mod tests {
         let attested = Attested { payload: event, attestations: AttestationSet::default() };
         let mut transaction = storage.transaction();
         transaction.add_events(&[attested]).await.unwrap();
-        transaction.commit().await.unwrap().committed().unwrap();
+        transaction.commit().await.unwrap();
         assert!(getter.event_stored(&event_id).await.unwrap());
         let fresh_getter = LocalEventGetter::new(storage, true);
         assert_eq!(fresh_getter.get_event(&event_id).await.unwrap().id(), event_id);

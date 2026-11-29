@@ -156,7 +156,7 @@ impl<G: DigestGroup> Fixture<G> {
         write_versions(&mut trx, changes).await?;
         let applied = self.manager.apply(&mut trx, changes).await?;
         assert!(applied.refused().is_empty() && applied.retired().is_empty());
-        applied.landed(&trx.commit().await?.committed()?);
+        applied.landed(&trx.commit().await?);
         Ok(())
     }
 }

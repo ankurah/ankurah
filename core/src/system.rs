@@ -13,7 +13,7 @@ use tokio::sync::Notify;
 use crate::entity::WeakEntitySet;
 use crate::property::{Property, PropertyError};
 use crate::retrieval::{LocalEventGetter, LocalStateGetter};
-use crate::storage::{StorageCommitOutcome, StorageTransaction};
+use crate::storage::{TransactionError, StorageTransaction};
 use crate::{property::backend::LWWBackend, value::Value};
 pub const SYSTEM_COLLECTION_ID: &str = "_ankurah_system";
 pub const PROTECTED_COLLECTIONS: &[&str] = &[SYSTEM_COLLECTION_ID];
@@ -209,10 +209,10 @@ where SE: StorageEngine + Send + Sync + 'static
         let mut transaction = self.0.storage.transaction();
         transaction.set_state(&proto::Clock::default(), &state).await?;
         transaction.add_events(&events).await?;
-        // FIXME: need Into/From impl for StorageCommitOutcome to MutationError
-        match transaction.commit().await? {
-            StorageCommitOutcome::Committed(_) => Ok(()),
-            StorageCommitOutcome::Conflict { .. } => Err(MutationError::AlreadyExists),
+        match transaction.commit().await {
+            Ok(_) => Ok(()),
+            Err(TransactionError::Conflict { .. }) => Err(MutationError::AlreadyExists),
+            Err(error) => Err(error.into()),
         }
     }
 

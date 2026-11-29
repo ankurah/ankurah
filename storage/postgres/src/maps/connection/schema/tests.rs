@@ -32,7 +32,7 @@ async fn an_entry_of_a_few_kilobytes_stays_in_the_table() -> anyhow::Result<()> 
         .collect();
     let mut trx = engine.transaction();
     trx.map_write(vec![MapWrite::Put { map: MapId::new("m"), key: b"a".to_vec(), value }]).await?;
-    trx.commit().await?.committed()?;
+    trx.commit().await?;
 
     let client = connect(&server).await?;
     let toast = format!("SELECT pg_relation_size(reltoastrelid) FROM pg_class WHERE relname = '{MAP_TABLE}'");

@@ -1,6 +1,6 @@
 use crate::error::{MutationError, RetrievalError};
 use crate::storage::{
-    transaction_call, CommittedEntityWrite, LockName, LockTable, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageCommitResult,
+    transaction_call, CommittedEntityWrite, LockName, LockTable, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError,
     StorageEngine, StorageTransaction,
 };
 use ankurah_proto::{Attested, Clock, EntityId, EntityState, Event, EventId, ModelId};
@@ -106,20 +106,20 @@ pub(crate) struct TestStorageTransaction<'a> {
 
 #[async_trait::async_trait]
 impl StorageTransaction for TestStorageTransaction<'_> {
-    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError> {
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         self.events.extend_from_slice(events);
         Ok(())
     }
 
-    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), MutationError> {
+    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         if self.maps.made_map_calls() {
-            return Err(MutationError::InvalidUpdate("state set after the transaction's first map call"));
+            return Err(TransactionError::InvalidUpdate("state set after the transaction's first map call"));
         }
         let hold = self.storage.hold_set_state.lock().unwrap().take();
         if let Some((entered, release)) = hold {
@@ -128,7 +128,7 @@ impl StorageTransaction for TestStorageTransaction<'_> {
         }
         if let Some((_, previous)) = self.states.iter_mut().find(|(_, previous)| previous.payload.entity_id == state.payload.entity_id) {
             if previous.payload.state.head != *expected_head {
-                return Err(MutationError::InvalidUpdate("state does not follow the preceding transaction write"));
+                return Err(TransactionError::InvalidUpdate("state does not follow the preceding transaction write"));
             }
             *previous = state.clone();
         } else {
@@ -137,9 +137,9 @@ impl StorageTransaction for TestStorageTransaction<'_> {
         Ok(())
     }
 
-    async fn commit(self) -> Result<StorageCommitOutcome, MutationError> {
+    async fn commit(self) -> Result<StorageCommitResult, TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         let hold = self.storage.hold_commit.lock().unwrap().take();
         if let Some((entered, release)) = hold {
@@ -147,7 +147,7 @@ impl StorageTransaction for TestStorageTransaction<'_> {
             release.await.unwrap();
         }
         if self.storage.fail_next_commit.swap(false, Ordering::SeqCst) {
-            return Err(MutationError::General("test storage commit failed".into()));
+            return Err(TransactionError::Other("test storage commit failed".into()));
         }
         let storage = self.storage;
         let result = self.commit_to_storage()?;
@@ -159,13 +159,13 @@ impl StorageTransaction for TestStorageTransaction<'_> {
         Ok(result)
     }
 
-    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> {
+    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError> {
         self.storage.before_map_call().await;
         maps::record(&self.storage.map_reads, &reads);
         transaction_call(&mut self.poisoned, &mut self.last_lock, locks, self.maps.lock_and_read(self.storage, locks, reads)).await
     }
 
-    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), MutationError> {
+    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), TransactionError> {
         self.storage.before_map_call().await;
         transaction_call(&mut self.poisoned, &mut self.last_lock, &[], self.maps.write(self.storage, writes)).await
     }
@@ -174,7 +174,7 @@ impl StorageTransaction for TestStorageTransaction<'_> {
 }
 
 impl TestStorageTransaction<'_> {
-    fn commit_to_storage(self) -> Result<StorageCommitOutcome, MutationError> {
+    fn commit_to_storage(self) -> Result<StorageCommitResult, TransactionError> {
         let mut data = self.storage.data.lock().unwrap();
         let mut maps = self.maps;
         maps.check(&data)?;
@@ -189,7 +189,7 @@ impl TestStorageTransaction<'_> {
         if self.states.iter().any(|(expected_head, state)| {
             observed[&state.payload.entity_id].as_ref().map(|state| state.payload.state.head.clone()).unwrap_or_default() != *expected_head
         }) {
-            return Ok(StorageCommitOutcome::Conflict { observed });
+            return Err(TransactionError::Conflict { observed });
         }
         let mut entities = Vec::new();
         for (_, attested_state) in self.states {
@@ -206,7 +206,7 @@ impl TestStorageTransaction<'_> {
             data.events.insert(event.payload.id(), event);
         }
         maps.land(&mut data.maps);
-        Ok(StorageCommitOutcome::Committed(StorageCommitResult { entities }))
+        Ok(StorageCommitResult { entities })
     }
 }
 

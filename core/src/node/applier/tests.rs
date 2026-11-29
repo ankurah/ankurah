@@ -383,7 +383,8 @@ async fn assert_failed_snapshot_keeps_resident(ingress: SnapshotIngress) -> anyh
 
     release.send(()).unwrap();
     let error = applying.await.unwrap_err();
-    assert_eq!(error.to_string(), "general error: test storage commit failed");
+    assert!(matches!(&error, MutationError::Storage(crate::storage::TransactionError::Other(cause))
+        if cause.to_string() == "test storage commit failed"), "{error}");
     assert_eq!(retained.to_state()?, before);
     assert_eq!(retained.values()?, before_values);
     assert!(matches!(observed.try_recv(), Err(mpsc::TryRecvError::Empty)));
@@ -863,7 +864,7 @@ async fn an_update_over_one_tip_of_a_snapshot_head_is_checked_without_that_tips_
 async fn cache(storage: &TestStorage, events: &[&Event]) -> anyhow::Result<()> {
     let mut transaction = storage.transaction();
     transaction.add_events(&events.iter().map(|event| Attested::opt((*event).clone(), None)).collect::<Vec<_>>()).await?;
-    transaction.commit().await?.committed()?;
+    transaction.commit().await?;
     Ok(())
 }
 
@@ -896,7 +897,7 @@ async fn unchanged_resident_publishes_prepared_state_and_all_applied_events_with
         .set_state(&before.head, &Attested::from(proto::EntityState { entity_id: fixture.entity.id(), state: prepared.clone() }))
         .await?;
     transaction.add_events(&applied).await?;
-    transaction.commit().await?.committed()?;
+    transaction.commit().await?;
     assert_eq!(fixture.entity.to_state()?, before);
 
     let (notifications, received) = mpsc::channel();
@@ -937,7 +938,7 @@ async fn publication_keeps_a_resident_advanced_by_a_reader() -> anyhow::Result<(
         .set_state(&fixture.entity.head(), &Attested::from(proto::EntityState { entity_id: fixture.entity.id(), state: prepared.clone() }))
         .await?;
     transaction.add_events(&[incoming.clone().into()]).await?;
-    transaction.commit().await?.committed()?;
+    transaction.commit().await?;
 
     // A reader loads our committed snapshot before publication finishes, then another update advances it.
     let states = LocalStateGetter::new(fixture.storage.clone());
@@ -1057,7 +1058,7 @@ async fn a_parent_arriving_after_storage_commit_does_not_prevent_publication() -
             .set_state(&entity.head(), &Attested::from(proto::EntityState { entity_id: entity.id(), state: prepared.clone() }))
             .await?;
         transaction.add_events(&[admitted.clone()]).await?;
-        transaction.commit().await?.committed()?;
+        transaction.commit().await?;
         cache(&storage, &[&parent]).await?;
 
         if reader_loads_snapshot {

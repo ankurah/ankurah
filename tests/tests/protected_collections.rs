@@ -5,6 +5,7 @@
 mod common;
 use ankurah::core::error::{InadmissibleEvent, RetrievalError};
 use ankurah::core::test_helpers::commit_transaction;
+use ankurah::transaction::TransactionError;
 use common::*;
 
 const PROTECTED: [&str; 4] = ["_ankurah_system", "_ankurah_model", "_ankurah_property", "_ankurah_model_property"];
@@ -74,8 +75,9 @@ async fn direct_remote_commit_refuses_a_protected_batch_before_writing_any_event
         .await
         .expect_err("direct callers must not bypass collection protection");
         assert!(matches!(
-            error.downcast_ref::<MutationError>(),
-            Some(MutationError::InadmissibleEvent(InadmissibleEvent::ProtectedModel(id))) if *id == protected_model
+            error.downcast_ref::<TransactionError>(),
+            Some(TransactionError::Mutation(MutationError::InadmissibleEvent(InadmissibleEvent::ProtectedModel(id))))
+                if *id == protected_model
         ));
         assert!(storage.dump_entity_events(ordinary.entity_id).await?.is_empty());
         assert!(matches!(storage.get_state(ordinary.entity_id).await, Err(RetrievalError::EntityNotFound(_))));

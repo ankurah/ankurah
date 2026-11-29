@@ -6,7 +6,6 @@
 
 use std::time::Duration;
 
-use ankurah::core::error::MutationError;
 use ankurah::core::storage::{StorageEngine, StorageTransaction};
 use ankurah::core::sync::conformance::fixtures::{assert_holds, commit, created, item, stores};
 use ankurah::core::sync::{TreeChange, TreeId};
@@ -39,9 +38,9 @@ async fn an_apply_that_waits_past_its_nodes_busy_timeout_fails_and_lands_nothing
     waiting.insert(item!(3, 30))?;
     let mut trx = impatient.transaction();
     let failed = impatient_trees.apply(&mut trx, vec![TreeChange::Changes(waiting)]).await.map(drop);
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(ankurah_core::storage::TransactionError::Poisoned)));
 
-    let committed = holding.commit().await?.committed()?;
+    let committed = holding.commit().await?;
     applied.landed(&committed);
     commit(&impatient_trees, &impatient, &songs, |changes| changes.insert(item!(3, 30))).await?;
 
@@ -88,7 +87,7 @@ async fn an_apply_dropped_while_it_waits_for_the_write_lock_leaves_no_lock_behin
     timeout(HANG, WAITING.notified()).await?;
     abandoning.abort();
 
-    let committed = holding.commit().await?.committed()?;
+    let committed = holding.commit().await?;
     applied.landed(&committed);
     timeout(HANG, commit(&last_trees, &last, &after, |changes| changes.insert(item!(4, 40)))).await??;
     timeout(HANG, commit(&gave_up_trees, &gave_up, &abandoned, |changes| changes.insert(item!(3, 30)))).await??;
@@ -139,7 +138,7 @@ async fn a_write_sqlite_refuses_fails_the_apply_with_its_own_error_and_lands_not
     changes.insert(item!(2, 20))?;
     let mut trx = engine.transaction();
     let refused = trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await.map(drop);
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(ankurah_core::storage::TransactionError::Poisoned)));
 
     let code = refused.as_ref().err().and_then(refusal).and_then(rusqlite::Error::sqlite_error).map(|refusal| refusal.extended_code);
     assert_eq!(code, Some(rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER), "{refused:?}");

@@ -129,7 +129,7 @@ mod tests {
         let mut trx = engine.transaction();
         trx.add_events(&[event]).await?;
         trx.set_state(&Clock::default(), &state).await?;
-        timeout(HANG, trx.commit()).await??.committed()?;
+        timeout(HANG, trx.commit()).await??;
         Ok(())
     }
 }

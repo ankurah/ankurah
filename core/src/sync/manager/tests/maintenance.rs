@@ -1,5 +1,4 @@
 use super::*;
-use crate::error::MutationError;
 
 #[tokio::test]
 async fn missing_predicate_values_are_nonmatches_during_opening_and_maintenance() -> anyhow::Result<()> {
@@ -122,6 +121,6 @@ async fn invalid_entity_identity_poisoning_prevents_commit() -> anyhow::Result<(
     let _publication = fixture.publication.lock().await;
     let mut trx = fixture.storage.transaction();
     assert!(fixture.manager.apply(&mut trx, &[(Some(version(1, 10, true)), Some(version(2, 20, true)))]).await.is_err());
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     Ok(())
 }

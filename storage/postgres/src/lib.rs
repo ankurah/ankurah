@@ -15,7 +15,7 @@ use ankurah_core::{
     error::{MutationError, RetrievalError, StateError},
     schema::CatalogResolver,
     storage::{
-        transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageCommitResult,
+        transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError,
         StorageEngine, StorageTransaction,
     },
 };
@@ -798,8 +798,7 @@ mod tests {
         );
         let mut transaction = engine.transaction();
         transaction.set_state(&Clock::default(), &before).await?;
-        let result = transaction.commit().await?;
-        assert!(matches!(result, StorageCommitOutcome::Committed(_)));
+        transaction.commit().await?;
 
         let mut reader = engine.pool.get().await?;
         let snapshot = read_snapshot(&mut reader).await?;
@@ -809,8 +808,7 @@ mod tests {
         after.payload.state.memberships.insert(ModelId::System(SystemModel::Property));
         let mut transaction = engine.transaction();
         transaction.set_state(&before.payload.state.head, &after).await?;
-        let result = transaction.commit().await?;
-        assert!(matches!(result, StorageCommitOutcome::Committed(_)));
+        transaction.commit().await?;
 
         assert_eq!(load_states(&snapshot, &[selected]).await?, vec![before]);
         drop(snapshot);
@@ -833,7 +831,7 @@ mod tests {
         let state = Attested::opt(EntityState { entity_id: id, state: State { head, ..State::default() } }, None);
         let mut transaction = engine.transaction();
         transaction.set_state(&Clock::default(), &state).await?;
-        assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+        transaction.commit().await?;
         let stored = engine.get_state(id).await?.payload.state;
         assert_eq!(stored.head, state.payload.state.head);
         Ok(())

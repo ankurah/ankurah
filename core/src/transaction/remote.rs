@@ -1,3 +1,4 @@
+use super::TransactionError;
 use crate::entity::RemoteTrxEntity;
 use crate::internal::prelude::*;
 use crate::node::event_admissibility::check_genesis_membership;
@@ -59,9 +60,9 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
 
     /// Apply and authorize one borrowed event and its resulting state, writing both through storage.
     /// Failure or cancellation poisons the transaction, preventing further additions or commit.
-    pub(crate) async fn add_event(&mut self, event: &Attested<Event>) -> Result<(), MutationError> {
+    pub(crate) async fn add_event(&mut self, event: &Attested<Event>) -> Result<(), TransactionError> {
         if self.failed {
-            return Err(MutationError::TransactionFailed);
+            return Err(MutationError::TransactionFailed.into());
         }
         // Clear only on success, so errors and dropped futures leave the transaction poisoned.
         self.failed = true;
@@ -88,12 +89,12 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
 
     /// Commit storage, then publish the events and notify the reactor.
     /// Any failure before storage commits drops the transaction without publishing its writes.
-    pub(crate) async fn commit(mut self) -> Result<(), MutationError> {
+    pub(crate) async fn commit(mut self) -> Result<(), TransactionError> {
         if self.failed {
-            return Err(MutationError::TransactionFailed);
+            return Err(MutationError::TransactionFailed.into());
         }
         let publication = self.node.commit_publication_lock.lock().await;
-        self.storage.commit().await?.committed()?;
+        self.storage.commit().await?;
         // Tests widen the window between the storage commit and the publication, in which a read
         // may load what was committed (tests/tests/publication_window.rs).
         #[cfg(feature = "test-helpers")]

@@ -92,25 +92,25 @@ impl<'a> PostgresTransaction<'a> {
 
 #[async_trait]
 impl StorageTransaction for PostgresTransaction<'_> {
-    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError> {
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         self.events.extend(encode_events(events)?);
         Ok(())
     }
 
-    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), MutationError> {
+    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         if self.lease.is_some() {
-            return Err(MutationError::InvalidUpdate("state set after the transaction's first map call"));
+            return Err(TransactionError::InvalidUpdate("state set after the transaction's first map call"));
         }
         let entity_id = state.payload.entity_id;
         let index = self.entities.iter().position(|write| write.entity_id == entity_id);
         if index.is_some_and(|index| self.entities[index].head != *expected_head) {
-            return Err(MutationError::InvalidUpdate("state does not follow the preceding transaction write"));
+            return Err(TransactionError::InvalidUpdate("state does not follow the preceding transaction write"));
         }
         let mut materializations = Vec::new();
         for model in &state.payload.state.memberships {
@@ -118,7 +118,7 @@ impl StorageTransaction for PostgresTransaction<'_> {
                 .engine
                 .materialization(model)
                 .await
-                .map_err(|error| MutationError::General(error.to_string().into()))?
+                .map_err(|error| TransactionError::Other(error.to_string().into()))?
                 .prepare_state(state)
                 .await?;
             materializations.push(projection);
@@ -141,9 +141,9 @@ impl StorageTransaction for PostgresTransaction<'_> {
         Ok(())
     }
 
-    async fn commit(self) -> Result<StorageCommitOutcome, MutationError> {
+    async fn commit(self) -> Result<StorageCommitResult, TransactionError> {
         if self.poisoned {
-            return Err(MutationError::TransactionFailed);
+            return Err(TransactionError::Poisoned);
         }
         let Self { engine, entities, events, lease, pending, .. } = self;
         let holds_records = !entities.is_empty() || !events.is_empty();
@@ -160,20 +160,24 @@ impl StorageTransaction for PostgresTransaction<'_> {
                 }
                 NativeTransaction::Held { lease, pending }
             }
-            None if !holds_records => return Ok(StorageCommitOutcome::Committed(StorageCommitResult::default())),
+            None if !holds_records => return Ok(StorageCommitResult::default()),
             None => {
-                pooled = engine.pool.get().await.map_err(|error| MutationError::General(Box::new(error)))?;
-                engine.ensure_shared_tables(&pooled).await?;
-                NativeTransaction::Begun(pooled.transaction().await.map_err(|error| MutationError::UpdateFailed(Box::new(error)))?)
+                pooled = engine.pool.get().await.map_err(|error| TransactionError::Other(Box::new(error)))?;
+                engine.ensure_shared_tables(&pooled).await.map_err(TransactionError::other)?;
+                NativeTransaction::Begun(pooled.transaction().await.map_err(|error| TransactionError::Other(Box::new(error)))?)
             }
         };
 
-        let outcome = write_entity_rows(engine, &entities, &events, native.client()).await?;
-        native.end(&outcome).await?;
-        Ok(outcome)
+        let outcome = write_entity_rows(engine, &entities, &events, native.client()).await;
+        match &outcome {
+            Ok(_) => native.end(true).await?,
+            Err(TransactionError::Conflict { .. }) => native.end(false).await?,
+            Err(_) => {}
+        }
+        outcome
     }
 
-    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> {
+    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, TransactionError> {
         transaction_call(
             &mut self.poisoned,
             &mut self.last_lock,
@@ -183,7 +187,7 @@ impl StorageTransaction for PostgresTransaction<'_> {
         .await
     }
 
-    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), MutationError> {
+    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), TransactionError> {
         transaction_call(
             &mut self.poisoned,
             &mut self.last_lock,
@@ -219,8 +223,7 @@ impl NativeTransaction<'_> {
 
     /// End it: `COMMIT` for an outcome that committed, `ROLLBACK` for a
     /// conflict.
-    async fn end(self, outcome: &StorageCommitOutcome) -> Result<(), MutationError> {
-        let committed = matches!(outcome, StorageCommitOutcome::Committed(_));
+    async fn end(self, committed: bool) -> Result<(), MutationError> {
         match self {
             Self::Held { lease, pending } if committed => calls::commit(lease, pending).await,
             Self::Held { lease, .. } => calls::roll_back(lease).await,
@@ -241,7 +244,7 @@ async fn write_entity_rows(
     entities: &[EntityRow],
     events: &[EventRow],
     transaction: &Client,
-) -> Result<StorageCommitOutcome, MutationError> {
+) -> Result<StorageCommitResult, TransactionError> {
     let mut ordered: Vec<(usize, &EntityRow)> = entities.iter().enumerate().collect();
     ordered.sort_by_key(|(_, write)| write.entity_id);
 
@@ -285,14 +288,14 @@ async fn write_entity_rows(
     }
 
     if conflict {
-        return Ok(StorageCommitOutcome::Conflict { observed });
+        return Err(TransactionError::Conflict { observed });
     }
 
     for (_, write) in &ordered {
         let entity_id = write.entity_id;
         let target = &write.memberships;
         if observed[&entity_id].as_ref().is_some_and(|state| !state.payload.state.memberships.is_subset(target)) {
-            return Err(MutationError::General(
+            return Err(TransactionError::Other(
                 format!("canonical state for entity {entity_id} would remove durable memberships; membership removal is not supported")
                     .into(),
             ));
@@ -340,5 +343,5 @@ async fn write_entity_rows(
 
     committed.sort_by_key(|(index, _)| *index);
     let entities = committed.into_iter().map(|(_, result)| result).collect();
-    Ok(StorageCommitOutcome::Committed(StorageCommitResult { entities }))
+    Ok(StorageCommitResult { entities })
 }

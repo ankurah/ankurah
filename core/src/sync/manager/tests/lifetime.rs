@@ -125,7 +125,7 @@ async fn maintenance_keeps_trees_alive_until_commit_lands() -> anyhow::Result<()
     let applied = fixture.manager.apply(&mut trx, &changes).await?;
     drop(tree);
     assert!(fixture.manager.tree(&selection_key(&selection)?).is_some());
-    applied.landed(&trx.commit().await?.committed()?);
+    applied.landed(&trx.commit().await?);
     assert!(fixture.manager.tree(&selection_key(&selection)?).is_none());
     Ok(())
 }

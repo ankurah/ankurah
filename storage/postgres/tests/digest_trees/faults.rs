@@ -40,7 +40,7 @@ async fn an_apply_that_waits_past_its_nodes_lock_timeout_fails_and_lands_nothing
     let failed = impatient_trees.apply(&mut trx, vec![TreeChange::Changes(waiting)]).await.map(drop);
     drop(trx);
 
-    let committed = holding.commit().await?.committed()?;
+    let committed = holding.commit().await?;
     applied.landed(&committed);
     commit(&impatient_trees, &impatient, &elsewhere, |changes| changes.insert(item!(3, 30))).await?;
 
@@ -70,7 +70,7 @@ async fn a_transaction_left_idle_past_its_nodes_idle_limit_loses_its_session_and
 
     database.sessions_idle_in_a_transaction(0).await?;
     commit(&other_trees, &other, &tree, |changes| changes.insert(item!(2, 20))).await?;
-    let failed = dropping.commit().await.map(drop);
+    let failed = dropping.commit().await.map(drop).map_err(ankurah::core::error::MutationError::from);
 
     assert!(matches!(failed.as_ref().map_err(map_error), Err(Some(MapError::SessionEnded))), "{failed:?}");
     assert_holds(&tree, &[item!(1, 10), item!(2, 20)]).await
@@ -102,7 +102,7 @@ async fn an_apply_dropped_while_it_waits_for_a_trees_lock_leaves_the_locks_queue
     waiting.abort();
     database.sessions_waiting_for_a_lock(0).await?;
 
-    let committed = holding.commit().await?.committed()?;
+    let committed = holding.commit().await?;
     applied.landed(&committed);
     timeout(HANG, commit(&last_trees, &last, &after, |changes| changes.insert(item!(4, 40)))).await??;
     timeout(HANG, commit(&gave_up_trees, &gave_up, &abandoned, |changes| changes.insert(item!(3, 30)))).await??;

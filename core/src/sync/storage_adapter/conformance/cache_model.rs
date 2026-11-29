@@ -172,7 +172,7 @@ impl<SE: StorageEngine + 'static, G: DigestGroup> Run<SE, G> {
             self.reads.clear();
         }
 
-        let committed = trx.commit().await?.committed()?;
+        let committed = trx.commit().await?;
         if self.rng.gen_range(0..4) > 0 {
             self.landings.push((applied, committed));
         }

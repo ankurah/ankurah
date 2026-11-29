@@ -71,7 +71,7 @@ async fn an_apply_to_several_trees_whose_trie_nodes_are_cached_and_its_commit_ma
     let before = proxy.round_trips();
     let mut trx = engine.transaction();
     let applied = trees.apply(&mut trx, changes).await?;
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     let made = proxy.round_trips() - before;
     applied.landed(&committed);
 
@@ -127,7 +127,7 @@ async fn a_commit_with_an_entity_record_makes_no_round_trip_for_its_trees_writes
     // The engine's first commit of a record creates the tables records live in.
     let mut first = engine.transaction();
     first.set_state(&Clock::default(), &entity!(1).0).await?;
-    first.commit().await?.committed()?;
+    first.commit().await?;
 
     let mut relabelling = tree.transaction();
     relabelling.update(item!(7, 7), item!(7, 7, "relabelled"))?;
@@ -158,7 +158,7 @@ async fn round_trips_of_a_commit(
     let mut trx = engine.transaction();
     trx.set_state(&Clock::default(), &record).await?;
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await?;
-    let committed = trx.commit().await?.committed()?;
+    let committed = trx.commit().await?;
     let made = proxy.round_trips() - before;
 
     applied.landed(&committed);

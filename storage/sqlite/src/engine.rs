@@ -12,7 +12,7 @@ use std::sync::Arc;
 use ankurah_core::error::{MutationError, RetrievalError};
 use ankurah_core::schema::CatalogResolver;
 use ankurah_core::storage::{
-    transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageCommitResult, StorageEngine,
+    transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError, StorageEngine,
     StorageTransaction,
 };
 use ankurah_proto::{Attested, Clock, EntityId, EntityState, Event, EventBody, EventId, State, StateBuffers, PROTOCOL_VERSION};
@@ -641,8 +641,7 @@ mod tests {
     async fn commit_canonical_state(engine: &SqliteStorageEngine, expected_head: Clock, state: Attested<EntityState>) {
         let mut transaction = engine.transaction();
         transaction.set_state(&expected_head, &state).await.unwrap();
-        let outcome = transaction.commit().await.unwrap();
-        assert!(matches!(outcome, StorageCommitOutcome::Committed(_)));
+        transaction.commit().await.unwrap();
     }
 
     async fn commit_state(engine: &SqliteStorageEngine, expected_head: Clock, model: ModelId, state: Attested<EntityState>) {
@@ -990,8 +989,8 @@ mod tests {
             .set_state(&Clock::default(), &state_for_model(state_with_strings(second_id, 4, &[(property, "second-new")]), model_b))
             .await
             .unwrap();
-        let outcome = transaction.commit().await.unwrap();
-        let StorageCommitOutcome::Conflict { observed } = outcome else {
+        let outcome = transaction.commit().await;
+        let Err(TransactionError::Conflict { observed }) = outcome else {
             panic!("one stale expected head must reject the complete batch");
         };
         assert_eq!(observed[&first_id].as_ref().unwrap().payload.state.head, first.payload.state.head);
@@ -1123,7 +1122,7 @@ mod tests {
         for (expected_head, state) in &writes {
             transaction.set_state(expected_head, state).await?;
         }
-        assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
+        transaction.commit().await?;
         let mut stored = engine.get_events(events.iter().map(|event| event.payload.id()).collect()).await?;
         stored.sort_by_key(|event| event.payload.id());
         events.sort_by_key(|event| event.payload.id());

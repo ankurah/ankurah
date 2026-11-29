@@ -4,7 +4,7 @@
 use tokio::sync::oneshot;
 
 use super::TestStorage;
-use crate::error::MutationError;
+use crate::storage::TransactionError;
 use crate::storage::{LockName, MapId, MapRead, MapRows, MapWrite, StorageEngine, StorageTransaction};
 use crate::test_helpers::map_conformance;
 
@@ -52,10 +52,10 @@ async fn a_map_write_that_fails_part_way_leaves_the_transaction_unable_to_commit
     let mut trx = storage.transaction();
     storage.fail_next_map_write();
     let writes = vec![MapWrite::Put { map: map.clone(), key: b"a".to_vec(), value: vec![1] }, MapWrite::Clear { map: map.clone() }];
-    assert!(matches!(trx.map_write(writes).await, Err(MutationError::General(_))));
+    assert!(matches!(trx.map_write(writes).await, Err(TransactionError::Other(_))));
 
-    assert!(matches!(trx.map_read(vec![]).await, Err(MutationError::TransactionFailed)));
-    assert!(matches!(trx.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(trx.map_read(vec![]).await, Err(TransactionError::Poisoned)));
+    assert!(matches!(trx.commit().await, Err(TransactionError::Poisoned)));
 
     let everything = MapRead::Range {
         map,
@@ -83,8 +83,8 @@ async fn a_reset_fails_an_open_map_transactions_later_calls_and_commit_as_a_conf
     reading.map_read(vec![]).await?;
     storage.delete_all().await?;
 
-    assert!(matches!(committing.commit().await, Err(MutationError::WriteConflict)));
-    assert!(matches!(reading.map_read(vec![]).await, Err(MutationError::WriteConflict)));
-    assert!(matches!(reading.commit().await, Err(MutationError::TransactionFailed)));
+    assert!(matches!(committing.commit().await, Err(TransactionError::Conflict { .. })));
+    assert!(matches!(reading.map_read(vec![]).await, Err(TransactionError::Conflict { .. })));
+    assert!(matches!(reading.commit().await, Err(TransactionError::Poisoned)));
     Ok(())
 }

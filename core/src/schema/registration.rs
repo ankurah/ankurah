@@ -111,6 +111,10 @@ impl From<crate::error::NodeReadinessError> for RegistrationError {
     fn from(error: crate::error::NodeReadinessError) -> Self { Self::Retrieval(error.into()) }
 }
 
+impl From<crate::transaction::TransactionError> for RegistrationError {
+    fn from(error: crate::transaction::TransactionError) -> Self { Self::Mutation(error.into()) }
+}
+
 /// Preserve an underlying retrieval failure without double-wrapping it.
 impl From<RegistrationError> for crate::error::RetrievalError {
     fn from(error: RegistrationError) -> Self {

@@ -1,5 +1,6 @@
 use crate::internal::prelude::*;
 use crate::reactor::LocalEntitySource;
+use crate::transaction::TransactionError;
 use crate::{error::NodeDropped, node::NodeErased};
 use ankql::ast::{Parsed, Resolved, Selection};
 use ankurah_proto::Event;
@@ -41,7 +42,7 @@ pub(crate) trait DynContextInner: LocalEntitySource {
 
     /// Validate and commit the transaction, then publish its entity changes.
     /// Privileged contexts bypass policy, not epoch or event-validity checks.
-    async fn commit_local_trx(&self, trx: &Transaction) -> Result<Vec<Event>, MutationError>;
+    async fn commit_local_trx(&self, trx: &Transaction) -> Result<Vec<Event>, TransactionError>;
 
     /// Construct a livequery, resolving its selection now or scheduling asynchronous resolution.
     fn query(
