@@ -149,6 +149,22 @@ impl GatedConnection {
         SE2: ankurah::core::storage::StorageEngine + Send + Sync + 'static,
         PA2: ankurah::policy::PolicyAgent + Send + Sync + 'static,
     {
+        Self::new_with_observer(other, gated, filter, |_| {}).await
+    }
+
+    /// Also observe messages sent by the gated node, including its update acknowledgments.
+    pub async fn new_with_observer<SE1, PA1, SE2, PA2>(
+        other: &Node<SE1, PA1>,
+        gated: &Node<SE2, PA2>,
+        filter: impl Fn(&proto::NodeMessage) -> bool + Send + Sync + 'static,
+        observe_outbound: impl Fn(&proto::NodeMessage) + Send + Sync + 'static,
+    ) -> (Self, MessageGate)
+    where
+        SE1: ankurah::core::storage::StorageEngine + Send + Sync + 'static,
+        PA1: ankurah::policy::PolicyAgent + Send + Sync + 'static,
+        SE2: ankurah::core::storage::StorageEngine + Send + Sync + 'static,
+        PA2: ankurah::policy::PolicyAgent + Send + Sync + 'static,
+    {
         let (other_tx, mut other_rx) = mpsc::channel(1024);
         let (gated_tx, mut gated_rx) = mpsc::channel(1024);
         other.system.wait_loaded().await.unwrap();
@@ -196,6 +212,7 @@ impl GatedConnection {
             let node = other.clone();
             tokio::spawn(async move {
                 while let Some(message) = other_rx.recv().await {
+                    observe_outbound(&message);
                     let node = node.clone();
                     tokio::spawn(async move {
                         let _ = node.handle_message(message).await;
