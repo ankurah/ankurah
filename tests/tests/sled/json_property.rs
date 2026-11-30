@@ -6,14 +6,14 @@
 
 use super::common::*;
 use ankurah::property::Json;
-use ankurah::{policy::DEFAULT_CONTEXT, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT, Component, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// A model with a Json property for testing JSON path queries
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct Track {
     pub name: String,
     pub licensing: Json,

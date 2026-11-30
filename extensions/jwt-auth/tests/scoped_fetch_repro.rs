@@ -6,19 +6,19 @@
 
 mod common;
 
-use ankurah::{Model, Node, Ref};
+use ankurah::{Component, Node, Ref};
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_jwt_auth::{JwtAgent, JwtClaims, JwtContext, JwtKeys, PolicyConfig};
 use ankurah_storage_sled::SledStorageEngine;
 use jwt_simple::prelude::Duration;
 use std::sync::Arc;
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScopeTarget {
     pub name: String,
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScopeCred {
     pub user: Ref<ScopeTarget>,
     pub account: Ref<ScopeTarget>,

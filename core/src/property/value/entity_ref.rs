@@ -4,7 +4,7 @@
 //! This enables type-safe entity traversal:
 //!
 //! ```rust,ignore
-//! #[derive(Model)]
+//! #[derive(Component)]
 //! pub struct Album {
 //!     pub name: String,
 //!     pub artist: Ref<Artist>,

@@ -349,10 +349,10 @@ When relation filters or structured filters are used as prefilters, the engine m
 Models:
 
 ```rust
-#[derive(Model)]
+#[derive(Component)]
 pub struct Artist { name: String }
 
-#[derive(Model)]
+#[derive(Component)]
 pub struct Album {
   artist: Ref<Artist>,
   genre: Vec<Ref<Genre>>,
@@ -360,7 +360,7 @@ pub struct Album {
   year: String,
 }
 
-#[derive(Model)]
+#[derive(Component)]
 pub struct Track {
   name: String,
   length: u32,

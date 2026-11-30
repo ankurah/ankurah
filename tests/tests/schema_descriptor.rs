@@ -1,4 +1,4 @@
-//! The compiled schema `#[derive(Model)]` emits: the normative mapping,
+//! The compiled schema `#[derive(Component)]` emits: the normative mapping,
 //! rename hints, and explicit-id bindings. Asserts the
 //! NORMATIVE (backend, value_type) mapping row-by-row, the renamed_from and
 //! explicit-id attributes, ephemeral exclusion, and the RegisterSchema
@@ -17,7 +17,7 @@ mod common;
 use ankurah::property::{Json, Ref};
 use ankurah::proto;
 use ankurah::value::Value;
-use ankurah::Model;
+use ankurah::{Component, Model};
 use common::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -27,13 +27,13 @@ const PROPERTY: &str = "_ankurah_property";
 const MEMBERSHIP: &str = "_ankurah_model_property";
 
 // A referenced model, so Ref<T> has a target.
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 #[model(label = "schema_test_artist")]
 pub struct DescArtist {
     pub name: String,
 }
 
-#[derive(Model, Debug)]
+#[derive(Component, Debug)]
 pub struct DescRef {
     pub artist: Ref<DescArtist>,
 }
@@ -87,7 +87,7 @@ async fn reference_get_binds_target_lazily_and_reuses_the_binding() -> anyhow::R
 /// A model exercising EVERY row of the normative mapping table, plus
 /// the attribute surfaces. Field order is meaningful: the schema preserves
 /// declaration order.
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct DescAllTypes {
     // String (default YrsString) -> ("yrs", "string")
     pub yrs_name: String,
@@ -174,7 +174,7 @@ fn schema_covers_every_normative_row() {
 
 // -- renamed_from attribute --------------------------------------------------
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct DescRenamed {
     // Renamed from "name": the transient rename hint moves the lineage to the
     // new display name (the field name, lowercased) WITHOUT re-keying.
@@ -196,7 +196,7 @@ fn renamed_from_attribute_carries_the_hint() {
 // 32 zero bytes as URL-safe base64 (no padding) = 43 'A's; a valid EntityId.
 const ZERO_ID_B64: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 #[model(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
 pub struct DescBound {
     #[property(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]

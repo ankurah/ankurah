@@ -4,7 +4,7 @@
 //! This enables querying nested JSON fields using dot-path syntax in AnkQL:
 //!
 //! ```rust,ignore
-//! #[derive(Model)]
+//! #[derive(Component)]
 //! pub struct Track {
 //!     pub name: String,
 //!     pub licensing: Json,

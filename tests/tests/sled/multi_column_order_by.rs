@@ -7,14 +7,14 @@
 //! 4. order_by_spill produces correct results when index doesn't fully satisfy ORDER BY
 
 use super::common::*;
-use ankurah::Model;
+use ankurah::Component;
 use serde::{Deserialize, Serialize};
 
 // ============================================================================
 // Test Model with Multiple Sortable Fields
 // ============================================================================
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Product {
     pub category: String,
     pub name: String,

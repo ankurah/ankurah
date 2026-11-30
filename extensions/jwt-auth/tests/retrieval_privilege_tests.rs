@@ -15,7 +15,7 @@ mod common;
 use ankurah_core::{error::RetrievalError, policy::ContextPolicy};
 
 use ankql::ast::Predicate;
-use ankurah::{Model, Node};
+use ankurah::{Component, Node};
 use ankurah_jwt_auth::{JwtAgent, JwtContext, PolicyConfig};
 use ankurah_storage_sled::SledStorageEngine;
 use common::{make_claims, sign_token};
@@ -47,7 +47,7 @@ fn member_ctx(sub: &str) -> JwtContext {
     JwtContext::from_claims(claims, token)
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct User {
     pub name: String,
 }
@@ -55,7 +55,7 @@ pub struct User {
 /// A row-scoped collection (`owner = $jwt.sub`), for pinning that scopes
 /// keep binding by-id reads and that an absent `retrieve` field weakens
 /// nothing.
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Note {
     pub owner: String,
     pub body: String,

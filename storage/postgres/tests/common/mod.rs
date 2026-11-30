@@ -1,6 +1,6 @@
 //! Common utilities for Postgres storage tests
 
-use ankurah::Model;
+use ankurah::Component;
 use ankurah_storage_postgres::Postgres;
 use anyhow::Result;
 use bb8_postgres::PostgresConnectionManager;
@@ -18,7 +18,7 @@ pub use ankurah::proto;
 pub type TestPool = bb8::Pool<PostgresConnectionManager<tokio_postgres::NoTls>>;
 
 /// Album model used by multiple postgres tests
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Album {
     pub name: String,
     pub year: String,

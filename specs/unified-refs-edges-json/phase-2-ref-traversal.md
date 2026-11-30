@@ -190,12 +190,12 @@ fn evaluate_path_expr<I: Filterable>(
 
 ```rust
 // Requires test models with Ref relationships
-#[derive(Model)]
+#[derive(Component)]
 pub struct Artist {
     pub name: String,
 }
 
-#[derive(Model)]
+#[derive(Component)]
 pub struct Album {
     pub name: String,
     pub year: String,

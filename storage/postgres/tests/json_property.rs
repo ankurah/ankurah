@@ -18,7 +18,7 @@
 mod common;
 
 use ankurah::property::Json;
-use ankurah::{policy::DEFAULT_CONTEXT as c, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Component, Node, PermissiveAgent};
 use ankurah_storage_postgres::sql_builder::{split_predicate_for_postgres, SplitPredicate};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -70,7 +70,7 @@ fn assert_fully_pushes_down(query: &str) {
 fn get_predicate_split(query: &str) -> SplitPredicate { split_predicate_for_postgres(&resolve(query)) }
 
 /// A model with a Json property for testing JSON query pushdown
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct Track {
     pub name: String,
     pub licensing: Json,

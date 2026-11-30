@@ -8,7 +8,7 @@
 mod common;
 
 use crate::common::*;
-use ankurah::{Model, Ref};
+use ankurah::{Component, Ref};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use std::sync::Arc;
 // Test Models
 // ============================================================================
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct TestMessage {
     pub room: Ref<TestRoom>,
     pub text: String,
@@ -26,7 +26,7 @@ pub struct TestMessage {
     pub deleted: bool,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct TestRoom {
     pub name: String,
 }
@@ -203,7 +203,7 @@ async fn test_pagination_inter_node() -> Result<()> {
 // ============================================================================
 
 /// Multi-column ORDER BY model for cursor pagination
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct ForumPost {
     pub category: String,
     pub timestamp: i64,

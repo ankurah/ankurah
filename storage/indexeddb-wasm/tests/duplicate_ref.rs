@@ -6,7 +6,7 @@
 mod common;
 
 use ankurah::property::Ref;
-use ankurah::{policy::DEFAULT_CONTEXT, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT, Component, Node, PermissiveAgent};
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use common::setup;
 use serde::{Deserialize, Serialize};
@@ -16,13 +16,13 @@ use wasm_bindgen_test::*;
 wasm_bindgen_test_configure!(run_in_browser);
 
 /// Shared Artist model referenced by both Album and Track
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct SharedArtist {
     pub name: String,
 }
 
 /// Album model with a Ref<SharedArtist> field
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct AlbumWithRef {
     pub name: String,
     pub artist: Ref<SharedArtist>,
@@ -30,7 +30,7 @@ pub struct AlbumWithRef {
 
 /// Track model ALSO with a Ref<SharedArtist> field - same Ref<T> type!
 /// This would cause symbol collision without model-scoped wrapper names.
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct TrackWithRef {
     pub title: String,
     pub artist: Ref<SharedArtist>,

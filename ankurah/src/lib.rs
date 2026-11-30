@@ -72,12 +72,12 @@
 //! # // Skip when uniffi feature is enabled (UniFFI derive requires scaffolding not available in doctests)
 //! # #[cfg(all(feature="derive", not(feature="uniffi")))]
 //! # mod doctest {
-//! # use ankurah::{Node,Model};
+//! # use ankurah::{Node,Component, Model};
 //! # use ankurah_storage_sled::SledStorageEngine;
 //! # use ankurah_connector_local_process::LocalProcessConnection;
 //! # use std::sync::Arc;
 //! # use serde::{Serialize, Deserialize};
-//! #[derive(Model, Debug, Serialize, Deserialize)]
+//! #[derive(Component, Debug, Serialize, Deserialize)]
 //! pub struct Album {
 //!     name: String,
 //!     year: String,

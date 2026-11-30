@@ -63,7 +63,7 @@ use tokio::sync::Notify;
 
 // A small LWW-backed model. LWW so a field set is a single clean event,
 // keeping the per-commit work representative of an ordinary scalar update.
-#[derive(Debug, Clone, Serialize, Deserialize, ankurah::Model)]
+#[derive(Debug, Clone, Serialize, Deserialize, ankurah::Component)]
 pub struct Doc {
     #[active_type(LWW)]
     pub title: String,

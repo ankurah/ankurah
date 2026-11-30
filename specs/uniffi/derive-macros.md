@@ -1,10 +1,10 @@
 # UniFFI Derive Macro Implementation
 
-How Ankurah's `#[derive(Model)]` macro generates UniFFI bindings.
+How Ankurah's `#[derive(Component)]` macro generates UniFFI bindings.
 
 ## Overview
 
-The same `#[derive(Model)]` attribute generates both WASM and UniFFI bindings, controlled by feature flags. When both features are enabled, **wasm takes precedence** (this allows `cargo test --all-features` to work). For UniFFI bindings, enable only the `uniffi` feature without `wasm`.
+The same `#[derive(Component)]` attribute generates both WASM and UniFFI bindings, controlled by feature flags. When both features are enabled, **wasm takes precedence** (this allows `cargo test --all-features` to work). For UniFFI bindings, enable only the `uniffi` feature without `wasm`.
 
 ## Generated Types
 

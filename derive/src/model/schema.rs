@@ -1,4 +1,4 @@
-//! Compiled-schema emission for `#[derive(Model)]`.
+//! Compiled-schema emission for `#[derive(Component)]`.
 
 use ankurah_core_types::SystemProperty;
 use proc_macro2::TokenStream;

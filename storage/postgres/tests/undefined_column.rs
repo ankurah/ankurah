@@ -5,13 +5,13 @@
 
 mod common;
 
-use ankurah::{policy::DEFAULT_CONTEXT as c, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Component, Node, PermissiveAgent};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// Model with status and created fields to test missing column handling
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Task {
     pub name: String,
     pub status: String,

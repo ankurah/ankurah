@@ -11,7 +11,7 @@ use ankurah::core::schema::resolver::{resolve_selection, ModelResolutionError, M
 use ankurah::core::selection::filter::{evaluate_predicate, Filterable};
 use ankurah::core::value::Value;
 use ankurah::property::Json;
-use ankurah::{policy::DEFAULT_CONTEXT, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT, Component, Node, PermissiveAgent};
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use common::setup;
 use serde::{Deserialize, Serialize};
@@ -114,7 +114,7 @@ fn verify_filterable(case: &TestCase) {
 // TEST MODEL
 // =============================================================================
 
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct QueryTest {
     pub label: String,
     pub data: Json,

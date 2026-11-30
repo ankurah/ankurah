@@ -1,6 +1,6 @@
 mod common;
 
-use ankurah::{policy::DEFAULT_CONTEXT as c, Model, Node, PermissiveAgent, Property};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Component, Node, PermissiveAgent, Property};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -12,7 +12,7 @@ pub enum Visibility {
     Private,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Video {
     #[active_type(YrsString)]
     pub title: String,

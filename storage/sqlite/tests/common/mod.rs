@@ -13,7 +13,7 @@ pub use ankurah::{
         broadcast::{BroadcastListener, IntoBroadcastListener},
         subscribe::IntoSubscribeListener,
     },
-    Context, EntityId, LiveQuery, Model, Node, PermissiveAgent,
+    Component, Context, EntityId, LiveQuery, Model, Node, PermissiveAgent,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -23,7 +23,7 @@ use std::{
 };
 use tokio::sync::Notify;
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Album {
     pub name: String,
     pub year: String,

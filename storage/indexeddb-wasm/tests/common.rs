@@ -1,27 +1,27 @@
 use std::sync::Arc;
 
-use ankurah::{error::MutationError, policy::DEFAULT_CONTEXT, Context, Model, Node, PermissiveAgent};
+use ankurah::{error::MutationError, policy::DEFAULT_CONTEXT, Component, Context, Node, PermissiveAgent};
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use serde::{Deserialize, Serialize};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_wasm::{ConsoleConfig, WASMLayerConfigBuilder};
 use wasm_bindgen_test::*;
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Album {
     #[active_type(LWW)]
     pub name: String,
     pub year: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Book {
     #[active_type(LWW)]
     pub name: String,
     pub year: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Event {
     #[active_type(LWW)]
     pub name: String,

@@ -1,6 +1,6 @@
 mod common;
 
-use ankurah::Model;
+use ankurah::Component;
 use ankurah::Node;
 use ankurah_jwt_auth::{JwtAgent, JwtClaims, JwtContext};
 use ankurah_storage_sled::SledStorageEngine;
@@ -8,7 +8,7 @@ use common::{blog_config_path, make_claims};
 use jwt_simple::prelude::Duration;
 use std::sync::Arc;
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Post {
     #[active_type(LWW)]
     pub title: String,

@@ -28,7 +28,7 @@ jwt-simple = { version = "0.12", default-features = false, features = ["pure-rus
 # File watching (optional)
 notify = { version = "7", optional = true }
 
-# UniFFI (optional, needed when Model derive generates uniffi code in workspace context)
+# UniFFI (optional, needed when Component derive generates uniffi code in workspace context)
 uniffi = { version = "0.29", optional = true }
 
 # Core

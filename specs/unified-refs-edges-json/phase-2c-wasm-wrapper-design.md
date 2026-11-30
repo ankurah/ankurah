@@ -16,7 +16,7 @@ export class ConnectionView {
 
 ### Solution: Monomorphized `ModelRef` Wrappers
 
-The Model macro generates a concrete `{Model}Ref` wrapper for each model (e.g., `SessionRef`, `UserRef`). These wrappers:
+The Component macro generates a concrete `{Model}Ref` wrapper for each model (e.g., `SessionRef`, `UserRef`). These wrappers:
 
 - Have no generics (wasm-bindgen compatible)
 - Provide typed methods for WASM consumption

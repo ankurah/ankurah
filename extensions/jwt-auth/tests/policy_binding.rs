@@ -5,26 +5,26 @@ use ankurah_core::policy::ContextPolicy;
 use ankurah::signals::Wait;
 use ankurah::{
     model::{Mutable, View},
-    Model, Node,
+    Component, Node,
 };
 use ankurah_jwt_auth::{Binding, JwtAgent, JwtContext, JwtKeys, ModelPolicyView, PolicyPropertyView, PolicyScopeView};
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 #[model(label = "document")]
 pub struct Document {
     pub owner: String,
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 #[model(label = "document")]
 pub struct DocumentWithEmbargo {
     pub owner: String,
     pub embargo: bool,
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 #[model(label = "document")]
 pub struct InvalidDocument {
     pub owner: String,

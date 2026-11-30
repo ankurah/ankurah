@@ -9,7 +9,7 @@
 
 mod common;
 
-use ankurah::Model;
+use ankurah::Component;
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use common::*;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ wasm_bindgen_test_configure!(run_in_browser);
 // ============================================================================
 
 /// Simple event for testing basic DESC ordering with inequality
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct LogEvent {
     pub category: String,
     pub timestamp: i64,
@@ -30,7 +30,7 @@ pub struct LogEvent {
 }
 
 /// Model for testing multi-column equality prefix with DESC ordering
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Message {
     pub room: String,
     #[active_type(LWW)]

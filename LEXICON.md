@@ -13,8 +13,9 @@ book wins.
 The nouns you will reach for most. These match the README.
 
 - **Component**: an entity-membership set with an associated property schema.
-  An entity can have multiple components. Existing APIs still call this `Model`
-  and identify it with `ModelId`; the code rename is deferred.
+  An entity can have multiple components. The derive is `Component`. Other
+  APIs still call this `Model` and identify it with `ModelId`; that deeper
+  code rename is deferred.
 - **Model struct**: a concrete, typed representation of a component's properties
   for one entity.
 - **Entity**: one canonical identity and state, with a dynamic schema and a set

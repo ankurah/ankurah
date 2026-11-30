@@ -8,7 +8,7 @@ use anyhow::Result;
 use std::sync::Arc;
 use std::time::Duration;
 
-#[derive(ankurah::Model, serde::Serialize, serde::Deserialize)]
+#[derive(ankurah::Component, serde::Serialize, serde::Deserialize)]
 pub struct Pet {
     pub name: String,
 }

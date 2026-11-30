@@ -28,7 +28,7 @@ This plan prioritizes delivering **Json property + structured queries** as the f
 **Deliverable**: Query nested JSON properties with dot syntax
 
 ```rust
-#[derive(Model)]
+#[derive(Component)]
 pub struct Track {
     pub name: String,
     pub licensing: Json,
@@ -108,7 +108,7 @@ See: `phase-1f-index-pushdown.md`
 **Deliverable**: Type-safe entity references with programmatic traversal
 
 ```rust
-#[derive(Model)]
+#[derive(Component)]
 pub struct Album {
     pub name: String,
     pub artist: Ref<Artist>,  // typed reference
@@ -138,7 +138,7 @@ const artist = await ctx.get<ArtistView>(artistId);  // manual lookup
 
 **WASM wrapper generation solution:**
 
-The Model derive macro auto-generates model-scoped wrapper types to avoid symbol
+The Component derive macro auto-generates model-scoped wrapper types to avoid symbol
 collisions when multiple models use the same `Ref<T>` type:
 
 - `Album` with `artist: Ref<Artist>` → generates `Album_LWWRefArtist`

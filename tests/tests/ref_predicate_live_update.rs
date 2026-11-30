@@ -10,19 +10,19 @@
 mod common;
 
 use crate::common::*;
-use ankurah::{Model, Ref};
+use ankurah::{Component, Ref};
 use ankurah_core_types::Value;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct RefPredRoom {
     pub name: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct RefPredMessage {
     pub room: Ref<RefPredRoom>,
     pub text: String,

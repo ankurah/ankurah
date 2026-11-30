@@ -6,18 +6,18 @@ use std::sync::Arc;
 use ankurah::core::storage::StorageEngine;
 use ankurah::model::Mutable;
 use ankurah::policy::PolicyAgent;
-use ankurah::{Model, Node, View};
+use ankurah::{Component, Node, View};
 use ankurah_jwt_auth::{JwtAgent, JwtContext, JwtKeys, PolicyConfig};
 use ankurah_proto as proto;
 use ankurah_storage_sled::SledStorageEngine;
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Document {
     #[active_type(LWW)]
     pub owner: String,
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Attachment {
     pub caption: Option<String>,
 }

@@ -22,28 +22,28 @@ fn schema_registered(node: &TestNode, schema: &'static ankurah::core::schema::Mo
 }
 
 // Distinct models per behavior so the collections never collide.
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Gadget {
     pub name: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Gizmo {
     pub title: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Widget {
     pub label: String,
     pub size: i32,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Doohickey {
     pub tag: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Contraption {
     pub state: String,
 }
@@ -51,7 +51,7 @@ pub struct Contraption {
 mod offline_v1 {
     use super::*;
 
-    #[derive(Model, Debug, Serialize, Deserialize)]
+    #[derive(Component, Debug, Serialize, Deserialize)]
     pub struct Evolving {
         pub label: String,
     }
@@ -60,7 +60,7 @@ mod offline_v1 {
 mod offline_v2 {
     use super::*;
 
-    #[derive(Model, Debug, Serialize, Deserialize)]
+    #[derive(Component, Debug, Serialize, Deserialize)]
     pub struct Evolving {
         pub label: String,
         pub added: i64,
@@ -68,10 +68,10 @@ mod offline_v2 {
 }
 
 mod wrong_explicit_widget {
-    use ankurah::Model;
+    use ankurah::Component;
     use serde::{Deserialize, Serialize};
 
-    #[derive(Model, Debug, Serialize, Deserialize)]
+    #[derive(Component, Debug, Serialize, Deserialize)]
     #[model(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
     pub struct Widget {
         pub label: String,
@@ -844,7 +844,7 @@ impl ankurah::Property for Stars {
     }
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Review {
     pub rating: Stars,
 }
@@ -870,7 +870,7 @@ async fn custom_property_type_declares_its_value_type() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[derive(Model, Debug)]
+#[derive(Component, Debug)]
 pub struct ColdCatalog {
     pub value: String,
 }

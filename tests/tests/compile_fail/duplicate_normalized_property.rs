@@ -1,8 +1,8 @@
-use ankurah::Model;
+use ankurah::Component;
 use serde::{Deserialize, Serialize};
 
 #[allow(non_snake_case)]
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct DuplicateProperty {
     pub name: String,
     pub Name: String,
