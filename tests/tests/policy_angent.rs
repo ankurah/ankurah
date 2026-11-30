@@ -21,13 +21,13 @@
 // mod common;
 // use common::{Album, AlbumView, Pet, PetView};
 
-// #[derive(Debug, Clone, Model)]
+// #[derive(Debug, Clone, Component)]
 // pub struct User {
 //     pub username: String,
 //     pub max_level: u8,
 // }
 
-// #[derive(Debug, Clone, Model)]
+// #[derive(Debug, Clone, Component)]
 // pub struct Doc {
 //     pub title: String,
 //     pub level: u8,

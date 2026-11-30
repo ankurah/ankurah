@@ -6,12 +6,12 @@
 //! model crate in the build UniFFI bindings, which need a scaffolding of their own. Run its tests
 //! with `cargo test -p ankurah-tests-uniffi`.
 
-use ankurah::{EntityId, Model, Ref};
+use ankurah::{Component, EntityId, Ref};
 use serde::{Deserialize, Serialize};
 
 uniffi::setup_scaffolding!();
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Artist {
     pub name: String,
 }
@@ -19,7 +19,7 @@ pub struct Artist {
 /// An album refers to other entities each way a model can: a `Ref` to a model this crate
 /// defines, and a plain `EntityId` for an entity whose model it cannot name, such as one in
 /// another system; each required and optional.
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Album {
     pub name: String,
     pub artist: Ref<Artist>,

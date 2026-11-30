@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 mod before_rename {
     use super::*;
 
-    #[derive(Model, Debug, Serialize, Deserialize)]
+    #[derive(Component, Debug, Serialize, Deserialize)]
     pub struct Ledger {
         pub release_year: String,
     }
@@ -16,7 +16,7 @@ mod before_rename {
 mod after_rename {
     use super::*;
 
-    #[derive(Model, Debug, Serialize, Deserialize)]
+    #[derive(Component, Debug, Serialize, Deserialize)]
     pub struct Ledger {
         #[property(renamed_from = "release_year")]
         pub year: String,

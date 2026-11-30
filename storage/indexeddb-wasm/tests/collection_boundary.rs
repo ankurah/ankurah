@@ -13,7 +13,7 @@ use wasm_bindgen_test::*;
 
 wasm_bindgen_test_configure!(run_in_browser);
 
-#[derive(ankurah::Model, Debug, Serialize, Deserialize)]
+#[derive(ankurah::Component, Debug, Serialize, Deserialize)]
 #[model(no_ffi)]
 pub struct Private {
     name: String,

@@ -1,12 +1,12 @@
 mod common;
 
-use ankurah::Model;
+use ankurah::Component;
 use ankurah::{policy::DEFAULT_CONTEXT as c, Node, PermissiveAgent};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Album {
     #[active_type(YrsString)]
     pub name: String,

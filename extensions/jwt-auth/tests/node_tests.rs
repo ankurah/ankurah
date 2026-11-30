@@ -1,6 +1,6 @@
 mod common;
 
-use ankurah::{Model, Node, Ref};
+use ankurah::{Component, Node, Ref};
 use ankurah_core::model::Mutable;
 use ankurah_core::policy::PolicyAgent;
 use ankurah_jwt_auth::{JwtAgent, JwtClaims, JwtContext, JwtKeys, PolicyConfig};
@@ -9,7 +9,7 @@ use common::{blog_config_path, make_claims, sign_token};
 use jwt_simple::prelude::Duration;
 use std::sync::Arc;
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Post {
     #[active_type(LWW)]
     pub title: String,
@@ -17,12 +17,12 @@ pub struct Post {
     pub body: String,
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Account {
     pub name: String,
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScopedRecord {
     pub account: Ref<Account>,
     pub label: String,

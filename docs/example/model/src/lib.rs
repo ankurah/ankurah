@@ -1,8 +1,8 @@
-use ankurah::Model;
+use ankurah::Component;
 use serde::{Deserialize, Serialize};
 
 // liaison id=model
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Album {
     #[active_type(YrsString)]
     pub name: String,

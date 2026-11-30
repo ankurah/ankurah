@@ -1,4 +1,4 @@
-//! Compile-fail coverage for `#[derive(Model)]` schema validation.
+//! Compile-fail coverage for `#[derive(Component)]` schema validation.
 
 #[test]
 fn derive_model_rejections() {

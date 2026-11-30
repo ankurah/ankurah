@@ -1,6 +1,6 @@
 mod common;
 
-use ankurah::{Model, Node, Ref};
+use ankurah::{Component, Model, Node, Ref};
 use ankurah_core::{
     connector::{PeerSender, SendError},
     error::{MutationError, RetrievalError},
@@ -18,12 +18,12 @@ use tokio::sync::mpsc;
 
 type TestNode = Node<SledStorageEngine, JwtAgent>;
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RegistrationOwner {
     pub name: String,
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RegistrationRecord {
     pub owner: Ref<RegistrationOwner>,
     pub body: String,
@@ -211,7 +211,7 @@ async fn catalog_read_exemption_does_not_cover_a_resident_application_entity() -
     Ok(())
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScopeProbe {
     pub body: String,
 }

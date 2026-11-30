@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ankurah::Model;
+use ankurah::Component;
 use ankurah::{error::MutationError, policy::DEFAULT_CONTEXT, Context, Node, PermissiveAgent};
 
 use ankurah_storage_sled::SledStorageEngine;
@@ -19,14 +19,14 @@ fn init_tracing() {
     }
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Album {
     #[active_type(LWW)]
     pub name: String,
     pub year: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Book {
     #[active_type(LWW)]
     pub name: String,

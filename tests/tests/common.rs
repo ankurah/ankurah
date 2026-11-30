@@ -18,7 +18,7 @@ pub use ankurah::{
         broadcast::{BroadcastListener, IntoBroadcastListener},
         subscribe::IntoSubscribeListener,
     },
-    Context, EntityId, LiveQuery, Model, Node, NodeState, PermissiveAgent,
+    Component, Context, EntityId, LiveQuery, Model, Node, NodeState, PermissiveAgent,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,20 +28,20 @@ use std::{
 };
 use tokio::sync::Notify;
 
-#[derive(Debug, Clone, Model, Serialize, Deserialize)]
+#[derive(Debug, Clone, Component, Serialize, Deserialize)]
 pub struct Pet {
     pub name: String,
     pub age: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Album {
     pub name: String,
     pub year: String,
 }
 
 /// LWW-backed model for testing Last-Write-Wins conflict resolution
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Record {
     #[active_type(LWW)]
     pub title: String,

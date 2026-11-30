@@ -516,7 +516,7 @@ mod tests {
     #[test]
     fn test_resolve_active_type() {
         let mystruct = quote! {
-            #[derive(Model)]
+            #[derive(Component)]
             pub struct Entry {
                 total: i32, // defaults to LWW for numbers
                 #[active_type(LWW)]

@@ -8,7 +8,7 @@ use ankurah::entity::LocalTrxEntity;
 use ankurah::error::{ComponentScopeError, RetrievalError};
 use ankurah::policy::DEFAULT_CONTEXT;
 use ankurah::property::{Json, PropertyError};
-use ankurah::{Context, EntityId, Model, ModelId, Mutable, Node, PermissiveAgent};
+use ankurah::{Component, Context, EntityId, Model, ModelId, Mutable, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use std::sync::Arc;
 /// already holds, so each node is started on storage where a forged Task catalog minted it.
 pub const PROJECT: &str = "W1bfWXTa_DqEotxEr8dFtSdzk0GmEQv_ls3KXyxBujg";
 
-#[derive(Model, Debug, Clone)]
+#[derive(Component, Debug, Clone)]
 pub struct Task {
     pub status: String,
     pub title: String,
@@ -27,7 +27,7 @@ pub struct Task {
     pub note: String,
 }
 
-#[derive(Model, Debug, Clone)]
+#[derive(Component, Debug, Clone)]
 pub struct Assignment {
     pub assignee: String,
     #[active_type(LWW)]
@@ -36,19 +36,19 @@ pub struct Assignment {
     pub note: String,
 }
 
-#[derive(Model, Debug, Clone)]
+#[derive(Component, Debug, Clone)]
 #[model(label = "records.closure")]
 pub struct Closure {
     pub closed_at: i64,
 }
 
 /// A component whose JSON property `pin` shares its name with the label of the `Pin` component.
-#[derive(Model, Debug, Clone)]
+#[derive(Component, Debug, Clone)]
 pub struct Card {
     pub pin: Json,
 }
 
-#[derive(Model, Debug, Clone)]
+#[derive(Component, Debug, Clone)]
 pub struct Pin {
     pub owner: String,
 }

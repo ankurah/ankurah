@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [features]
-# The Model derive puts the bindings' Object derives under the model crate's own `uniffi`
+# The Component derive puts the bindings' Object derives under the model crate's own `uniffi`
 # feature, as an app's model crate declares it; this crate always builds the bindings.
 default = ["uniffi"]
 uniffi  = ["ankurah/uniffi"]

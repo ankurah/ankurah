@@ -177,7 +177,7 @@ where SE: StorageEngine + Send + Sync + 'static
             }
         }
 
-        // TODO - see if we can use the Model derive macro for a SysCatalogItem model rather than doing this manually
+        // TODO - see if we can use the Component derive macro for a SysCatalogItem model rather than doing this manually
         let storage = self.0.storage.clone();
 
         // The root genesis alone has no parent system to bind.

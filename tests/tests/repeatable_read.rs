@@ -1,4 +1,4 @@
-use ankurah::Model;
+use ankurah::Component;
 use ankurah::{policy::DEFAULT_CONTEXT as c, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
@@ -7,11 +7,11 @@ mod common;
 
 use std::sync::Arc;
 
-#[derive(Model, Debug, Serialize, Deserialize)] // This line now uses the Model derive macro
+#[derive(Component, Debug, Serialize, Deserialize)] // This line now uses the Component derive macro
 pub struct Album {
     // DECISION: The model always contains projected types, which will initally be just the native types.
     // We will leave the door open to backend specific projected newtypes in the future, but we will not have the active value types in the model.
-    // Implication: we will still need to have a native type to active type lookup in the Model macro for now.
+    // Implication: we will still need to have a native type to active type lookup in the Component macro for now.
     // We have the option of adding override attributes to switch backends in the future.
     // We will initially only use Model structs for initial construction of the entity (or a property group thereof) but we may later consider
     // using them for per-property group retrieval binding, but preferably only via an immutable borrow.

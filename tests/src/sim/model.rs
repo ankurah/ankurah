@@ -15,7 +15,7 @@
 use ankurah::core::property::backend::{lww::LWWBackend, PropertyBackend};
 use ankurah::core::value::Value;
 use ankurah::proto::{self, Attested};
-use ankurah::Model;
+use ankurah::Component;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 /// fields let a scenario produce genuinely concurrent, commuting writes
 /// (different fields) as well as conflicting writes (same field) so the LWW
 /// tiebreak is exercised.
-#[derive(Debug, Clone, Serialize, Deserialize, Model)]
+#[derive(Debug, Clone, Serialize, Deserialize, Component)]
 pub struct SimRecord {
     #[active_type(LWW)]
     pub title: String,

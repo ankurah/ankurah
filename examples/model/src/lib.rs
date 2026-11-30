@@ -1,8 +1,8 @@
-use ankurah::Model;
+use ankurah::Component;
 use serde::{Deserialize, Serialize};
 
 // Control log generation on the server
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Flags {
     pub name: String,
     pub value: bool,
@@ -32,7 +32,7 @@ pub enum Payload {
 }
 
 // Log entry structure
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct LogEntry {
     #[active_type(LWW)]
     pub timestamp: String, // ISO8601 timestamp

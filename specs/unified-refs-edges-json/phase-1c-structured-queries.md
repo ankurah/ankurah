@@ -155,7 +155,7 @@ The query still works — it just can't be pushed down to the index.
 ### Tests
 
 ```rust
-#[derive(Model)]
+#[derive(Component)]
 pub struct Track {
     pub name: String,
     pub licensing: Json,

@@ -21,7 +21,7 @@
 mod common;
 
 use crate::common::*;
-use ankurah::{Model, Ref};
+use ankurah::{Component, Ref};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 /// Message model with composite index: [room ASC, deleted ASC, timestamp DESC]
 /// This matches the real-world pagination scenario from the React Native app.
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct TestMessage {
     pub room: Ref<TestRoom>,
     pub text: String,
@@ -41,14 +41,14 @@ pub struct TestMessage {
     pub deleted: bool,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct TestRoom {
     pub name: String,
 }
 
 /// Simple model for testing with no equality prefix (eq_prefix_len = 0)
 /// Index: [timestamp DESC]
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct SimpleEvent {
     pub timestamp: i64,
     pub data: String,
@@ -56,7 +56,7 @@ pub struct SimpleEvent {
 
 /// Model for testing single equality prefix (eq_prefix_len = 1)
 /// Index: [category ASC, score DESC]
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct ScoredItem {
     pub category: String,
     pub score: i64,
@@ -65,7 +65,7 @@ pub struct ScoredItem {
 
 /// Model for testing three equality columns (eq_prefix_len = 3)
 /// Index: [org ASC, team ASC, project ASC, priority DESC]
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Task {
     pub org: String,
     pub team: String,

@@ -1,13 +1,13 @@
 mod common;
 
-use ankurah::Model;
+use ankurah::Component;
 use ankurah::Node;
 use ankurah_jwt_auth::{JwtAgent, JwtContext};
 use ankurah_storage_sled::SledStorageEngine;
 use common::{blog_config_path, load_blog_config, make_claims, sign_token};
 use std::sync::Arc;
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Post {
     #[active_type(LWW)]
     pub title: String,

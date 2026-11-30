@@ -9,18 +9,18 @@
 mod common;
 
 use crate::common::*;
-use ankurah::{Model, Ref};
+use ankurah::{Component, Ref};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct ScopeTarget {
     pub name: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct ScopeCred {
     pub user: Ref<ScopeTarget>,
     pub account: Ref<ScopeTarget>,

@@ -12,7 +12,7 @@
 
 mod common;
 
-use ankurah::Model;
+use ankurah::Component;
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use common::*;
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ wasm_bindgen_test_configure!(run_in_browser);
 // Test Model with Multiple Sortable Fields
 // ============================================================================
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Product {
     pub category: String,
     pub name: String,

@@ -2,11 +2,11 @@
 //! is refused at derive time. The collection id is the lowercased struct name, so this struct
 //! claims `_ankurah_evil`.
 
-use ankurah::Model;
+use ankurah::Component;
 use serde::{Deserialize, Serialize};
 
 #[allow(non_camel_case_types)]
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct _ankurah_evil {
     pub name: String,
 }

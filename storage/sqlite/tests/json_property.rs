@@ -14,7 +14,7 @@
 
 use ankurah::core::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
 use ankurah::property::Json;
-use ankurah::{policy::DEFAULT_CONTEXT as c, EntityId, Model, ModelId, Node, PermissiveAgent, PropertyId, ValueType};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Component, EntityId, ModelId, Node, PermissiveAgent, PropertyId, ValueType};
 use ankurah_storage_sqlite::sql_builder::{split_predicate_for_sqlite, SplitPredicate};
 use ankurah_storage_sqlite::SqliteStorageEngine;
 use anyhow::Result;
@@ -61,7 +61,7 @@ fn assert_fully_pushes_down(query: &str) {
 fn get_predicate_split(query: &str) -> SplitPredicate { split_predicate_for_sqlite(&resolve(query).predicate) }
 
 /// A model with a Json property for testing JSON query pushdown
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct Track {
     pub name: String,
     pub licensing: Json,

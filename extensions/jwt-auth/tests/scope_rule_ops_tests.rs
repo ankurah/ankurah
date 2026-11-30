@@ -5,14 +5,14 @@
 
 mod common;
 
-use ankurah::{Model, Node};
+use ankurah::{Component, Node};
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_jwt_auth::{JwtAgent, JwtContext, PolicyAuthoringError, PolicyConfig, ScopeRuleOp};
 use ankurah_storage_sled::SledStorageEngine;
 use common::{make_claims, sign_token};
 use std::sync::Arc;
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Assignment {
     #[active_type(LWW)]
     pub role_key: String,

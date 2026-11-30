@@ -12,7 +12,7 @@
 mod common;
 
 use ankurah::property::Json;
-use ankurah::{error::MutationError, policy::DEFAULT_CONTEXT, Context, Model, Node, PermissiveAgent};
+use ankurah::{error::MutationError, policy::DEFAULT_CONTEXT, Component, Context, Node, PermissiveAgent};
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use common::setup;
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ wasm_bindgen_test_configure!(run_in_browser);
 
 /// A model with a Json property for testing JSON queries.
 /// The licensing field is stored as binary JSON data (Value::Json).
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct Track {
     #[active_type(LWW)]
     pub name: String,

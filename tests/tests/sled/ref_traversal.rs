@@ -3,20 +3,20 @@
 //! Verifies that typed entity references work correctly for fetching related entities.
 
 use ankurah::property::Ref;
-use ankurah::{policy::DEFAULT_CONTEXT, EntityId, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT, Component, EntityId, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 // Use unique names to avoid collision with common.rs models
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct RefTestArtist {
     pub name: String,
 }
 
 // Note: No #[active_type(LWW)] needed - Ref<T> defaults to LWW backend
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct RefTestAlbum {
     pub name: String,
     pub artist: Ref<RefTestArtist>, // LWW backend selected automatically

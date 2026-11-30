@@ -8,7 +8,7 @@ Introduce `ankurah::Json` as a first-class property type that can be used in mod
 
 ```rust
 // Usage in models
-#[derive(Model)]
+#[derive(Component)]
 pub struct Track {
     pub name: String,
     pub licensing: Json,  // stores arbitrary JSON
@@ -114,7 +114,7 @@ Use LWW backend for Json properties (simplest, last-write-wins semantics):
 
 Or explicit in model:
 ```rust
-#[derive(Model)]
+#[derive(Component)]
 pub struct Track {
     #[active_type(LWW)]
     pub licensing: Json,

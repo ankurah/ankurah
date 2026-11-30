@@ -17,4 +17,4 @@ Each configuration specifies:
 - Namespace resolution for both internal and external use
 - Field type inference rules
 
-This enables the `#[derive(Model)]` macro to automatically generate properly-typed accessor methods for property fields based on their backend type, including proper wasm-bindgen exports when targeting WebAssembly.
+This enables the `#[derive(Component)]` macro to automatically generate properly-typed accessor methods for property fields based on their backend type, including proper wasm-bindgen exports when targeting WebAssembly.

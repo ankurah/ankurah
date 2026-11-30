@@ -9,14 +9,14 @@
 //! have native JSON indexing. These tests verify the filtering logic works correctly.
 
 use ankurah::property::Json;
-use ankurah::{policy::DEFAULT_CONTEXT as c, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Component, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// A model with a Json property for testing JSON queries
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct Track {
     pub name: String,
     pub licensing: Json,

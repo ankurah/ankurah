@@ -8,7 +8,7 @@ use component_fixture::*;
 use ankurah::error::{ComponentScopeError, RetrievalError};
 use ankurah::policy::DEFAULT_CONTEXT;
 use ankurah::property::Json;
-use ankurah::{Context, Model, Mutable, Node, PermissiveAgent, View};
+use ankurah::{Component, Context, Mutable, Node, PermissiveAgent, View};
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
@@ -112,7 +112,7 @@ async fn a_qualified_property_of_a_component_outside_the_tuple_reads_absent_wher
 }
 
 /// A second struct of the Task component, declaring one property that `Task` does not.
-#[derive(Model, Debug, Clone)]
+#[derive(Component, Debug, Clone)]
 #[model(label = "task")]
 pub struct TaskEstimate {
     pub status: String,

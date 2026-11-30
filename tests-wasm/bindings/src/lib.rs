@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use ankurah::{policy::DEFAULT_CONTEXT, property::Json, Context, Model, Node, PermissiveAgent, Ref};
+use ankurah::{policy::DEFAULT_CONTEXT, property::Json, Component, Context, Node, PermissiveAgent, Ref};
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -21,18 +21,18 @@ pub fn init() { console_error_panic_hook::set_once(); }
 // Test Models
 // ============================================================================
 
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct TestUser {
     pub name: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct TestRoom {
     pub name: String,
 }
 
 /// Message with Ref<T> fields - the main test subject
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct TestMessage {
     #[active_type(LWW)]
     pub user: Ref<TestUser>,
@@ -42,7 +42,7 @@ pub struct TestMessage {
 }
 
 /// Entity with Json field - tests Json serialization to JS
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct TestConfig {
     pub name: String,
     pub settings: Json,

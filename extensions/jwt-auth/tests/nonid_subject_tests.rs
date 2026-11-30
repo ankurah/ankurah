@@ -20,7 +20,7 @@
 mod common;
 
 use ankql::ast::Predicate;
-use ankurah::{Model, Node, Ref};
+use ankurah::{Component, Node, Ref};
 use ankurah_core::{
     error::RetrievalError,
     policy::{AccessDenied, ContextPolicy},
@@ -185,12 +185,12 @@ fn test_or_composed_scope_with_a_non_id_subject_is_a_type_error() {
 // Both access paths, end to end
 // ---------------------------------------------------------------------------
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Person {
     pub name: String,
 }
 
-#[derive(Model, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Doc {
     pub owner: Ref<Person>,
     pub body: String,

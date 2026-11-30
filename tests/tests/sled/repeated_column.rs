@@ -1,18 +1,18 @@
 //! Repeated-column conditions must be enforced by either index bounds or residual filtering.
 
 use ankurah::property::Ref;
-use ankurah::{policy::DEFAULT_CONTEXT, selection, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT, selection, Component, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct DupUser {
     pub name: String,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize, Clone)]
+#[derive(Component, Debug, Serialize, Deserialize, Clone)]
 pub struct DupNote {
     #[active_type(LWW)]
     pub title: String,

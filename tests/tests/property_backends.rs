@@ -1,5 +1,5 @@
 mod common;
-use ankurah::{policy::DEFAULT_CONTEXT as c, Model, Node, PermissiveAgent, Property};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Component, Node, PermissiveAgent, Property};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
 
@@ -15,7 +15,7 @@ pub enum Visibility {
     Private,
 }
 
-#[derive(Model, Debug, Serialize, Deserialize)]
+#[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Video {
     #[active_type(YrsString)]
     pub title: String,

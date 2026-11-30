@@ -334,13 +334,13 @@ mod tests {
     };
     use std::{sync::Arc, time::Duration};
 
-    #[derive(ankurah_derive::Model, Debug)]
+    #[derive(ankurah_derive::Component, Debug)]
     #[model(base = "crate", no_ffi)]
     pub struct PublicationModel {
         pub title: String,
     }
 
-    #[derive(ankurah_derive::Model, Debug)]
+    #[derive(ankurah_derive::Component, Debug)]
     #[model(base = "crate", no_ffi)]
     pub struct MissingPublicationModel {
         pub title: String,
