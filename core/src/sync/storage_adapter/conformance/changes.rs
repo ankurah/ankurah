@@ -10,7 +10,7 @@ use futures::future::try_join_all;
 use super::fixtures::{assert_holds, by_number, cause, commit, created, entity, item, poll_once, stores, Item, Tree};
 use super::TestDatabase;
 use crate::error::RetrievalError;
-use crate::storage::{TransactionError, StorageEngine, StorageTransaction};
+use crate::storage::{StorageEngine, StorageTransaction, TransactionError};
 use crate::sync::{Error, TreeChange, TreeId};
 
 /// A tree created in a storage transaction exists once it commits: it opens

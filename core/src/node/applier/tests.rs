@@ -383,8 +383,11 @@ async fn assert_failed_snapshot_keeps_resident(ingress: SnapshotIngress) -> anyh
 
     release.send(()).unwrap();
     let error = applying.await.unwrap_err();
-    assert!(matches!(&error, MutationError::Storage(crate::storage::TransactionError::Other(cause))
-        if cause.to_string() == "test storage commit failed"), "{error}");
+    assert!(
+        matches!(&error, MutationError::Storage(crate::storage::TransactionError::Other(cause))
+        if cause.to_string() == "test storage commit failed"),
+        "{error}"
+    );
     assert_eq!(retained.to_state()?, before);
     assert_eq!(retained.values()?, before_values);
     assert!(matches!(observed.try_recv(), Err(mpsc::TryRecvError::Empty)));

@@ -4,7 +4,7 @@ use ankql::ast::PropertyId;
 use ankurah::core::{
     property::backend::{lww::LWWBackend, PropertyBackend},
     schema::CatalogResolver,
-    storage::{TransactionError, StorageEngine, StorageTransaction},
+    storage::{StorageEngine, StorageTransaction, TransactionError},
     value::Value,
 };
 use ankurah::proto::{Attested, Clock, EntityId, EntityState, ModelId, State, StateBuffers};

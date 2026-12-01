@@ -12,8 +12,8 @@ use std::sync::Arc;
 use ankurah_core::error::{MutationError, RetrievalError};
 use ankurah_core::schema::CatalogResolver;
 use ankurah_core::storage::{
-    transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError, StorageEngine,
-    StorageTransaction,
+    transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitResult, StorageEngine, StorageTransaction,
+    TransactionError,
 };
 use ankurah_proto::{Attested, Clock, EntityId, EntityState, Event, EventBody, EventId, State, StateBuffers, PROTOCOL_VERSION};
 use ankurah_proto::{ModelId, SystemModel};

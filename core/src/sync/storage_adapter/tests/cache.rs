@@ -12,7 +12,7 @@ use ankurah_digest_tree::{DigestGroup, Encode, ReadTrx, RowKey, Span, Store};
 use super::{pause, Tree};
 use ankurah_proto::Clock;
 
-use crate::storage::{MapRead, TransactionError, StorageEngine, StorageTransaction};
+use crate::storage::{MapRead, StorageEngine, StorageTransaction, TransactionError};
 use crate::sync::conformance::fixtures::{
     assert_holds, cached, commit, created, entity, item, poll_once, rows_now, stores, uncached_stores, Item,
 };

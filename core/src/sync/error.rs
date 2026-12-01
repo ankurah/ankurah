@@ -187,7 +187,10 @@ mod tests {
         let failed = transaction_store_failure(TransactionError::Other("the engine failed".into()));
         assert!(!failed.is_retryable());
         let taken_back = change_failure(DigestTreeError::Store(failed));
-        assert!(matches!(&taken_back, MutationError::Storage(TransactionError::Other(error)) if error.to_string() == "the engine failed"), "{taken_back:?}");
+        assert!(
+            matches!(&taken_back, MutationError::Storage(TransactionError::Other(error)) if error.to_string() == "the engine failed"),
+            "{taken_back:?}"
+        );
     }
 
     /// A snapshot's error comes back the same way: one that found its state

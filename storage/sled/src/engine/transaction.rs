@@ -4,8 +4,8 @@ use crate::index::Index;
 use ankurah_core::{
     property::backend::backend_from_string,
     storage::{
-        transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError,
-        StorageTransaction,
+        transaction_call, CommittedEntityWrite, LockName, MapRead, MapRows, MapWrite, StorageCommitResult, StorageTransaction,
+        TransactionError,
     },
     value::Value,
 };
@@ -151,7 +151,10 @@ impl StorageTransaction for SledTransaction<'_> {
 
     async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), TransactionError> {
         let (maps, engine) = (&mut self.maps, self.engine);
-        transaction_call(&mut self.poisoned, &mut self.last_lock, &[], async move { Ok::<_, TransactionError>(maps.write(engine, writes).await) }).await
+        transaction_call(&mut self.poisoned, &mut self.last_lock, &[], async move {
+            Ok::<_, TransactionError>(maps.write(engine, writes).await)
+        })
+        .await
     }
 
     fn poison(&mut self) { self.poisoned = true; }
@@ -208,107 +211,110 @@ fn commit_staged(
         trees.push(database.maps_tree.clone());
         (trees.len() - 1, entries)
     });
-    let attempt: Result<StorageCommitResult, sled::transaction::TransactionError<SledCommitAbort>> = trees.as_slice().transaction(|transactional| {
-        let canonical = &transactional[0];
-        let associations = &transactional[1];
-        let mut observed = BTreeMap::new();
-        let mut conflict = false;
-        for prepared in &entities {
-            let entity_id = prepared.entity_id;
-            let key = entity_id.to_bytes();
-            let current = canonical
-                .get(key)?
-                .map(|bytes| {
-                    bincode::deserialize::<StateFragment>(bytes.as_ref())
-                        .map(|fragment| Attested::<EntityState>::from_parts(entity_id, fragment))
-                        .map_err(sled_abort)
-                })
-                .transpose()?;
-            let current_head = current.as_ref().map(|state| state.payload.state.head.clone()).unwrap_or_default();
-            if current_head != prepared.expected_head {
-                conflict = true;
-            }
-            observed.insert(entity_id, current);
-        }
-        if conflict {
-            return Err(ConflictableTransactionError::Abort(SledCommitAbort::Conflict(observed)));
-        }
-
-        for (key, value) in &events {
-            if transactional[2].get(key)?.is_none() {
-                transactional[2].insert(key.clone(), value.clone())?;
-            }
-        }
-        let mut results = Vec::with_capacity(entities.len());
-        for prepared in &entities {
-            let entity_id = prepared.entity_id;
-            let key = entity_id.to_bytes().to_vec();
-            let previous_models: BTreeSet<ModelId> = associations
-                .get(&key)?
-                .map(|bytes| bincode::deserialize(bytes.as_ref()).map_err(sled_abort))
-                .transpose()?
-                .unwrap_or_default();
-            let models = &prepared.memberships;
-            if !previous_models.is_subset(models) {
-                return Err(ConflictableTransactionError::Abort(SledCommitAbort::Invalid(format!(
-                    "canonical state for entity {entity_id} would remove durable memberships; membership removal is not supported"
-                ))));
-            }
-            associations.insert(key.clone(), prepared.encoded_memberships.clone())?;
-            canonical.insert(key.clone(), prepared.encoded_state.clone())?;
-
-            for materialization in &prepared.materializations {
-                let model_position = *tree_positions
-                    .get(materialization.tree.name().as_ref())
-                    .ok_or_else(|| sled_abort("prepared sled materialization tree is absent from transaction"))?;
-                let model_tree = &transactional[model_position];
-                let old_values = model_tree
-                    .get(&key)?
-                    .map(|bytes| bincode::deserialize::<Vec<(u32, ankurah_core::value::Value)>>(bytes.as_ref()).map_err(sled_abort))
+    let attempt: Result<StorageCommitResult, sled::transaction::TransactionError<SledCommitAbort>> =
+        trees.as_slice().transaction(|transactional| {
+            let canonical = &transactional[0];
+            let associations = &transactional[1];
+            let mut observed = BTreeMap::new();
+            let mut conflict = false;
+            for prepared in &entities {
+                let entity_id = prepared.entity_id;
+                let key = entity_id.to_bytes();
+                let current = canonical
+                    .get(key)?
+                    .map(|bytes| {
+                        bincode::deserialize::<StateFragment>(bytes.as_ref())
+                            .map(|fragment| Attested::<EntityState>::from_parts(entity_id, fragment))
+                            .map_err(sled_abort)
+                    })
                     .transpose()?;
-                model_tree.insert(key.clone(), materialization.encoded.clone())?;
+                let current_head = current.as_ref().map(|state| state.payload.state.head.clone()).unwrap_or_default();
+                if current_head != prepared.expected_head {
+                    conflict = true;
+                }
+                observed.insert(entity_id, current);
+            }
+            if conflict {
+                return Err(ConflictableTransactionError::Abort(SledCommitAbort::Conflict(observed)));
+            }
 
-                for index in &index_snapshot {
-                    let old_key = old_values
-                        .as_deref()
-                        .map(|values| index.build_key(&entity_id, &materialization.model, values))
-                        .transpose()
-                        .map_err(sled_abort)?
-                        .flatten();
-                    let new_key = index.build_key(&entity_id, &materialization.model, &materialization.values).map_err(sled_abort)?;
-                    if old_key == new_key {
-                        continue;
-                    }
-                    let index_position = *tree_positions
-                        .get(index.tree().name().as_ref())
-                        .ok_or_else(|| sled_abort("prepared sled index tree is absent from transaction"))?;
-                    let index_tree = &transactional[index_position];
-                    if let Some(old_key) = old_key {
-                        index_tree.remove(old_key)?;
-                    }
-                    if let Some(new_key) = new_key {
-                        index_tree.insert(new_key, Vec::new())?;
-                    }
+            for (key, value) in &events {
+                if transactional[2].get(key)?.is_none() {
+                    transactional[2].insert(key.clone(), value.clone())?;
                 }
             }
+            let mut results = Vec::with_capacity(entities.len());
+            for prepared in &entities {
+                let entity_id = prepared.entity_id;
+                let key = entity_id.to_bytes().to_vec();
+                let previous_models: BTreeSet<ModelId> = associations
+                    .get(&key)?
+                    .map(|bytes| bincode::deserialize(bytes.as_ref()).map_err(sled_abort))
+                    .transpose()?
+                    .unwrap_or_default();
+                let models = &prepared.memberships;
+                if !previous_models.is_subset(models) {
+                    return Err(ConflictableTransactionError::Abort(SledCommitAbort::Invalid(format!(
+                        "canonical state for entity {entity_id} would remove durable memberships; membership removal is not supported"
+                    ))));
+                }
+                associations.insert(key.clone(), prepared.encoded_memberships.clone())?;
+                canonical.insert(key.clone(), prepared.encoded_state.clone())?;
 
-            results.push((
-                prepared.original_index,
-                CommittedEntityWrite { entity_id, canonical_changed: prepared.expected_head != prepared.head },
-            ));
-        }
-        if let Some((position, entries)) = &maps {
-            entries.land(&transactional[*position])?;
-        }
-        results.sort_by_key(|(index, _)| *index);
-        let entities = results.into_iter().map(|(_, result)| result).collect();
-        Ok(StorageCommitResult { entities })
-    });
+                for materialization in &prepared.materializations {
+                    let model_position = *tree_positions
+                        .get(materialization.tree.name().as_ref())
+                        .ok_or_else(|| sled_abort("prepared sled materialization tree is absent from transaction"))?;
+                    let model_tree = &transactional[model_position];
+                    let old_values = model_tree
+                        .get(&key)?
+                        .map(|bytes| bincode::deserialize::<Vec<(u32, ankurah_core::value::Value)>>(bytes.as_ref()).map_err(sled_abort))
+                        .transpose()?;
+                    model_tree.insert(key.clone(), materialization.encoded.clone())?;
+
+                    for index in &index_snapshot {
+                        let old_key = old_values
+                            .as_deref()
+                            .map(|values| index.build_key(&entity_id, &materialization.model, values))
+                            .transpose()
+                            .map_err(sled_abort)?
+                            .flatten();
+                        let new_key = index.build_key(&entity_id, &materialization.model, &materialization.values).map_err(sled_abort)?;
+                        if old_key == new_key {
+                            continue;
+                        }
+                        let index_position = *tree_positions
+                            .get(index.tree().name().as_ref())
+                            .ok_or_else(|| sled_abort("prepared sled index tree is absent from transaction"))?;
+                        let index_tree = &transactional[index_position];
+                        if let Some(old_key) = old_key {
+                            index_tree.remove(old_key)?;
+                        }
+                        if let Some(new_key) = new_key {
+                            index_tree.insert(new_key, Vec::new())?;
+                        }
+                    }
+                }
+
+                results.push((
+                    prepared.original_index,
+                    CommittedEntityWrite { entity_id, canonical_changed: prepared.expected_head != prepared.head },
+                ));
+            }
+            if let Some((position, entries)) = &maps {
+                entries.land(&transactional[*position])?;
+            }
+            results.sort_by_key(|(index, _)| *index);
+            let entities = results.into_iter().map(|(_, result)| result).collect();
+            Ok(StorageCommitResult { entities })
+        });
     drop(index_guard);
 
     match attempt {
         Ok(result) => Ok(result),
-        Err(sled::transaction::TransactionError::Abort(SledCommitAbort::Conflict(observed))) => Err(TransactionError::Conflict { observed }),
+        Err(sled::transaction::TransactionError::Abort(SledCommitAbort::Conflict(observed))) => {
+            Err(TransactionError::Conflict { observed })
+        }
         Err(sled::transaction::TransactionError::Abort(SledCommitAbort::Invalid(message))) => Err(TransactionError::Other(message.into())),
         Err(sled::transaction::TransactionError::Storage(error)) => Err(TransactionError::Other(Box::new(error))),
     }

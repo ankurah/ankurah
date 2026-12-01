@@ -79,7 +79,10 @@ async fn a_tree_write_the_engine_fails_leaves_an_apply_with_the_engines_error<G:
     engine.fail_next_map_write();
     let applied = trees.apply(&mut trx, vec![TreeChange::Changes(changes)]).await.map(|_| ());
 
-    assert!(matches!(&applied, Err(MutationError::Storage(crate::storage::TransactionError::Other(error))) if error.to_string() == "test storage map write failed"), "{applied:?}");
+    assert!(
+        matches!(&applied, Err(MutationError::Storage(crate::storage::TransactionError::Other(error))) if error.to_string() == "test storage map write failed"),
+        "{applied:?}"
+    );
     assert!(matches!(trx.commit().await, Err(crate::storage::TransactionError::Poisoned)));
     Ok(())
 }

@@ -13,7 +13,7 @@ use tokio::sync::Notify;
 use crate::entity::WeakEntitySet;
 use crate::property::{Property, PropertyError};
 use crate::retrieval::{LocalEventGetter, LocalStateGetter};
-use crate::storage::{TransactionError, StorageTransaction};
+use crate::storage::{StorageTransaction, TransactionError};
 use crate::{property::backend::LWWBackend, value::Value};
 pub const SYSTEM_COLLECTION_ID: &str = "_ankurah_system";
 pub const PROTECTED_COLLECTIONS: &[&str] = &[SYSTEM_COLLECTION_ID];

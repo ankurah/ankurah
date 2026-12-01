@@ -14,7 +14,7 @@ use super::fixtures::{
 };
 use super::TestDatabase;
 use crate::error::MutationError;
-use crate::storage::{MapRead, MapRows, MapSnapshot, MapWrite, ScanDirection, TransactionError, StorageEngine, StorageTransaction};
+use crate::storage::{MapRead, MapRows, MapSnapshot, MapWrite, ScanDirection, StorageEngine, StorageTransaction, TransactionError};
 use crate::sync::storage_adapter::layout::{entry, log, names::trees_map};
 use crate::sync::{Error, TreeChange, TreeId, TreePart};
 

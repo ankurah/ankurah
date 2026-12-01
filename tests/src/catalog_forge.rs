@@ -66,7 +66,7 @@ pub fn forge_catalog(label: &str, display: &str, properties: &[(&str, &str, &str
 
 pub async fn plant<SE>(engine: &SE, forged: &ForgedCatalog) -> anyhow::Result<()>
 where SE: StorageEngine + Send + Sync + 'static {
-    use ankurah::core::storage::{TransactionError, StorageTransaction};
+    use ankurah::core::storage::{StorageTransaction, TransactionError};
     let mut transaction = engine.transaction();
     for (state, event) in &forged.rows {
         transaction.set_state(&Default::default(), state).await?;

@@ -196,7 +196,11 @@ impl StorageTransaction for SqliteTransaction<'_> {
 /// Write the entity rows and events through `tx`, a connection whose native
 /// transaction holds the database's write lock, once every entity's expected
 /// head has been compared: the outcome to commit, or a conflict to roll back.
-fn write_entity_rows(entities: &[EntityRow], events: &[EventRow], tx: &Connection) -> Result<Result<StorageCommitResult, TransactionError>, SqliteError> {
+fn write_entity_rows(
+    entities: &[EntityRow],
+    events: &[EventRow],
+    tx: &Connection,
+) -> Result<Result<StorageCommitResult, TransactionError>, SqliteError> {
     let mut ordered: Vec<(usize, &EntityRow)> = entities.iter().enumerate().collect();
     ordered.sort_by_key(|(_, write)| write.entity_id);
 

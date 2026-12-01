@@ -272,10 +272,7 @@ mod tests {
         assert!(matches!(transaction_call(&mut poisoned, &mut last_lock, &[], failed(&mut calls)).await, Err(TransactionError::Other(_))));
 
         assert!(poisoned);
-        assert!(matches!(
-            transaction_call(&mut poisoned, &mut last_lock, &[], ran(&mut calls)).await,
-            Err(TransactionError::Poisoned)
-        ));
+        assert!(matches!(transaction_call(&mut poisoned, &mut last_lock, &[], ran(&mut calls)).await, Err(TransactionError::Poisoned)));
         assert_eq!(calls, 2);
     }
 

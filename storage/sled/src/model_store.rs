@@ -284,7 +284,7 @@ mod tests {
     use super::*;
     use ankurah_core::{
         property::backend::{lww::LWWBackend, PropertyBackend},
-        storage::{TransactionError, StorageEngine, StorageTransaction},
+        storage::{StorageEngine, StorageTransaction, TransactionError},
         value::Value,
     };
     use ankurah_proto::{Attested, Clock, EntityId, EventId, PropertyId, State, StateBuffers};

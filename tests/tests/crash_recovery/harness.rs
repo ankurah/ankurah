@@ -33,7 +33,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use ankurah::core::error::{MutationError, RetrievalError};
-use ankurah::core::storage::{LockName, MapRead, MapRows, MapWrite, StorageCommitResult, TransactionError, StorageEngine, StorageTransaction};
+use ankurah::core::storage::{
+    LockName, MapRead, MapRows, MapWrite, StorageCommitResult, StorageEngine, StorageTransaction, TransactionError,
+};
 use ankurah::proto::{self, Attested, EntityId, EntityState, Event, EventId};
 use ankurah::ModelId;
 use ankurah_storage_sled::SledStorageEngine;

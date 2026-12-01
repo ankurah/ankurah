@@ -90,7 +90,7 @@ mod tests {
     use ankql::ast::{ComparisonOperator, Expr, OrderByItem, OrderDirection, PropertyPath};
     use ankurah_core::{
         property::backend::{LWWBackend, PropertyBackend},
-        storage::{StorageTransaction},
+        storage::StorageTransaction,
         value::Value,
     };
     use ankurah_proto::{Clock, ModelId, State, StateBuffers};

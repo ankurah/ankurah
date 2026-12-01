@@ -10,7 +10,7 @@ use ankurah_proto::Clock;
 
 use super::fixtures::{commit, committed, entity, entries, everything, found, get, lock, only, poll_once, put, ranged};
 use crate::error::RetrievalError;
-use crate::storage::{CommittedEntityWrite, TransactionError, StorageEngine, StorageTransaction};
+use crate::storage::{CommittedEntityWrite, StorageEngine, StorageTransaction, TransactionError};
 
 /// A transaction's map writes land with its entity records when it commits,
 /// all together, and a commit that conflicts on an entity lands nothing: not
