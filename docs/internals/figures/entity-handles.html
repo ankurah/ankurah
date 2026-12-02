@@ -53,6 +53,7 @@
         <path class="edge" d="M552 92 H680"/>
         <path class="edge" d="M440 128 V200"/>
         <path class="edge" d="M440 272 V344"/>
+        <path class="edge" d="M552 248 H800 V344"/>
         <path class="edge" d="M232 380 H328"/>
 
         <rect class="mask" x="252" y="68" width="56" height="16" rx="4"/>
@@ -97,8 +98,8 @@
         <text class="name" x="800" y="376" text-anchor="middle">RemoteTrxEntity</text>
         <text class="detail" x="800" y="404" text-anchor="middle">events → working state</text>
 
-        <text class="detail" x="40" y="480">Each transaction entity contains its own TrxEntityData:</text>
-        <text class="detail" x="40" y="508">its working state and its retained events.</text>
+        <text class="detail" x="40" y="480">Each transaction entity contains its own TrxEntity:</text>
+        <text class="detail" x="40" y="508">identity, upstream, current base, working state, retained events, and views.</text>
         <line x1="40" y1="544" x2="920" y2="544" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
         <text class="detail" x="40" y="572">Arrows show handle relationships. Commit redirects a proxy to its resident entity.</text>
       </svg>

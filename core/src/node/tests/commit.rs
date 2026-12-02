@@ -5,7 +5,6 @@ use crate::{
     node::Node,
     policy::{AccessDenied, DefaultContext, PolicyAgent, DEFAULT_CONTEXT},
     property::backend::{LWWBackend, PropertyBackend},
-    reactor::ChangeNotification,
     retrieval::{LocalEventGetter, LocalStateGetter, SuspenseEvents},
     selection::filter::Filterable,
     storage::{StorageEngine, StorageTransaction},
@@ -23,10 +22,11 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 pub(super) struct OwnerOnlyAgent {
     pub(super) owner: PropertyId,
-    /// The owner in the entity before each event the agent judged.
+    /// The owner in the entity before each proposed write.
     pub(super) checked_owners: Arc<Mutex<Vec<Option<Value>>>>,
-    /// The head of the entity before each event the agent judged.
+    /// The head of the entity before each proposed write.
     pub(super) checked_befores: Arc<Mutex<Vec<Option<proto::Clock>>>>,
+    pub(super) checked_afters: Arc<Mutex<Vec<proto::Clock>>>,
 }
 
 #[async_trait::async_trait]
@@ -39,20 +39,19 @@ impl PolicyAgent for OwnerOnlyAgent {
         _: &Self::ContextData,
         before: Option<EntityStateRef<'_>>,
         after: EntityStateRef<'_>,
-        event: &Event,
-    ) -> Result<Option<proto::Attestation>, AccessDenied> {
+    ) -> Result<(), AccessDenied> {
         if let Some(before) = before {
-            assert_eq!(before.id(), event.entity_id);
+            assert_eq!(before.id(), after.id());
         }
-        assert_eq!(after.id(), event.entity_id);
-        assert!(after.head().contains(&event.id()), "the policy must see the event applied to the working fork");
+        assert!(!after.head().is_empty(), "the proposed write must contain minted or received events");
+        self.checked_afters.lock().unwrap().push(after.head());
         let owner = before.and_then(|before| before.value(&self.owner));
         self.checked_owners.lock().unwrap().push(owner.clone());
         self.checked_befores.lock().unwrap().push(before.map(|before| before.head()));
         if owner != Some(Value::String("Alice".into())) {
             return Err(AccessDenied::ByPolicy("Alice no longer owns this entity"));
         }
-        Ok(None)
+        Ok(())
     }
 
     fn sign_request<SE: StorageEngine, C: Iterable<Self::ContextData>>(
@@ -130,7 +129,8 @@ async fn local_creation_commits_after_its_events_arrive_remotely() -> anyhow::Re
         let id = entity.id();
         entity.add_membership(b)?;
         let view = entity.read();
-        let events = entity.finalize_events()?;
+        entity.mint_event()?;
+        let events = entity.data().events();
 
         // A subscription can deliver some or all of our events before our local commit finishes.
         commit_transaction(&node, &DEFAULT_CONTEXT, proto::TransactionId::new(), events[..echoed].to_vec()).await?;
@@ -239,12 +239,12 @@ async fn fork_commit_publishes_to_resident() -> anyhow::Result<()> {
 
     let entities = crate::entity::WeakEntitySet::new(crate::schema::SystemEpoch::allocate());
     let fork = RemoteTrxEntity::new(&genesis, entities.system_epoch())?;
-    assert!(fork.before().is_none(), "nothing comes before a creation");
-    fork.apply_events(&getter, std::slice::from_mut(&mut Attested::from(genesis.clone())), |_| Ok(None)).await?;
+    assert!(fork.data().upstream().is_none(), "nothing comes before a creation");
+    fork.apply_events(&getter, std::slice::from_ref(&Attested::from(genesis.clone()))).await?;
 
     let update =
         Event::update(genesis.entity_id, proto::Clock::singleton(&genesis), AuthorId::Unknown, OperationSet(vec![set(property, "Bob")?]));
-    fork.apply_events(&getter, std::slice::from_mut(&mut Attested::from(update.clone())), |_| Ok(None)).await?;
+    fork.apply_events(&getter, std::slice::from_ref(&Attested::from(update.clone()))).await?;
     let branch_property = PropertyId::EntityId(EntityId::from_bytes([2; 32]));
     let branch = Event::update(
         genesis.entity_id,
@@ -252,34 +252,41 @@ async fn fork_commit_publishes_to_resident() -> anyhow::Result<()> {
         AuthorId::Unknown,
         OperationSet(vec![set(branch_property, "branch")?]),
     );
-    let mut branch = Attested::opt(branch, Some(proto::Attestation(vec![1, 2, 3])));
+    let branch = Attested::opt(branch, Some(proto::Attestation(vec![1, 2, 3])));
     // Divergence must find the earlier fork events without storage or explicit staging.
-    fork.apply_events(&getter, std::slice::from_mut(&mut branch), |event| {
-        assert_eq!(event.entity_id, fork.id());
-        assert_eq!(fork.after().value(&branch_property), Some(Value::String("branch".into())));
-        Ok(Some(proto::Attestation(vec![4, 5, 6])))
-    })
-    .await?;
-    assert_eq!(*branch.attestations, vec![proto::Attestation(vec![1, 2, 3]), proto::Attestation(vec![4, 5, 6])]);
+    fork.apply_events(&getter, std::slice::from_ref(&branch)).await?;
+    assert_eq!(fork.read().value(&branch_property), Some(Value::String("branch".into())));
+    assert_eq!(fork.data().events().last(), Some(&branch), "received attestations are retained unchanged");
     // Redelivered events must not appear twice in the published change.
-    fork.apply_events(&getter, std::slice::from_mut(&mut Attested::from(genesis.clone())), |_| Ok(None)).await?;
+    fork.apply_events(&getter, std::slice::from_ref(&Attested::from(genesis.clone()))).await?;
     assert!(entities.get(&genesis.entity_id).is_none());
 
     let expected_events = vec![genesis.clone().into(), update.clone().into(), branch.clone()];
+    let announcement = fork.data().events_since_base(&getter).await?;
     let mut transaction = storage.transaction();
     transaction.add_events(&expected_events).await?;
+    let state = EntityState { entity_id: fork.id(), state: fork.to_state()? };
+    transaction.set_state(&fork.data().base_head(), &Attested::from(state)).await?;
     transaction.commit().await?;
-    let (resident, events) = fork.commit(&entities, &getter, false).await?.into_parts();
+    let (resident, events) = fork.commit(&entities, announcement)?.expect("creation").into_parts();
     assert_eq!(entities.get(&genesis.entity_id), Some(resident.clone()));
     assert_eq!(events, expected_events);
     assert_eq!(resident.head(), proto::Clock::from_events([&update, &branch.payload]));
     assert_eq!(resident.value(&property), Some(Value::String("Bob".into())));
     assert_eq!(resident.value(&branch_property), Some(Value::String("branch".into())));
+    assert_eq!(storage.get_state(resident.id()).await?.payload.state, resident.to_state()?);
 
     let retry = RemoteTrxEntity::edit(&resident)?;
-    retry.apply_events(&getter, std::slice::from_mut(&mut Attested::from(update.clone())), |_| Ok(None)).await?;
-    assert!(retry.commit(&entities, &getter, false).await?.events().is_empty(), "already-published events do not notify again");
+    retry.apply_events(&getter, std::slice::from_ref(&Attested::from(update.clone()))).await?;
+    let announcement = retry.data().events_since_base(&getter).await?;
+    let mut transaction = storage.transaction();
+    transaction.add_events(&retry.data().events()).await?;
+    let state = EntityState { entity_id: retry.id(), state: retry.to_state()? };
+    transaction.set_state(&retry.data().base_head(), &Attested::from(state)).await?;
+    transaction.commit().await?;
+    assert!(retry.commit(&entities, announcement)?.is_none(), "already-published events do not notify again");
     assert_eq!(resident.head(), proto::Clock::from_events([&update, &branch.payload]));
+    assert_eq!(storage.get_state(resident.id()).await?.payload.state, resident.to_state()?);
     Ok(())
 }
 
@@ -287,7 +294,7 @@ async fn fork_commit_publishes_to_resident() -> anyhow::Result<()> {
 async fn conflict_rechecks_policy_against_the_winning_state() -> anyhow::Result<()> {
     let owner = PropertyId::EntityId(EntityId::from_bytes([1; 32]));
     let title = PropertyId::EntityId(EntityId::from_bytes([2; 32]));
-    let agent = OwnerOnlyAgent { owner, checked_owners: Arc::default(), checked_befores: Arc::default() };
+    let agent = OwnerOnlyAgent { owner, checked_owners: Arc::default(), checked_befores: Arc::default(), checked_afters: Arc::default() };
     let storage = Arc::new(TestStorage::default());
     let node = Node::new_durable(storage.clone(), agent.clone());
     node.system.create().await?;
@@ -300,13 +307,14 @@ async fn conflict_rechecks_policy_against_the_winning_state() -> anyhow::Result<
     );
     events.stage_event(genesis.clone());
     let candidate = RemoteTrxEntity::new(&genesis, node.entities.system_epoch())?;
-    candidate.apply_events(&events, std::slice::from_mut(&mut Attested::from(genesis.clone())), |_| Ok(None)).await?;
+    candidate.apply_events(&events, std::slice::from_ref(&Attested::from(genesis.clone()))).await?;
+    let announcement = candidate.data().events_since_base(&events).await?;
     let mut transaction = storage.transaction();
     let created = EntityState { entity_id: candidate.id(), state: candidate.to_state()? };
     transaction.set_state(&proto::Clock::default(), &Attested::opt(created, None)).await?;
     transaction.add_events(&[Attested::opt(genesis.clone(), None)]).await?;
     transaction.commit().await?;
-    let (entity, _) = candidate.commit(&node.entities, &events, false).await?.into_parts();
+    let (entity, _) = candidate.commit(&node.entities, announcement)?.expect("creation").into_parts();
 
     let edit =
         Event::update(entity.id(), proto::Clock::singleton(&genesis), AuthorId::Unknown, OperationSet(vec![set(title, "Alice's edit")?]));
@@ -323,13 +331,14 @@ async fn conflict_rechecks_policy_against_the_winning_state() -> anyhow::Result<
     let transfer = Event::update(entity.id(), proto::Clock::singleton(&genesis), AuthorId::Unknown, OperationSet(vec![set(owner, "Bob")?]));
     events.stage_event(transfer.clone());
     let candidate = RemoteTrxEntity::edit(&entity)?;
-    candidate.apply_events(&events, std::slice::from_mut(&mut Attested::from(transfer.clone())), |_| Ok(None)).await?;
+    candidate.apply_events(&events, std::slice::from_ref(&Attested::from(transfer.clone()))).await?;
+    let announcement = candidate.data().events_since_base(&events).await?;
     let mut transaction = storage.transaction();
     let transferred = EntityState { entity_id: candidate.id(), state: candidate.to_state()? };
     transaction.set_state(&entity.head(), &Attested::opt(transferred, None)).await?;
     transaction.add_events(&[Attested::opt(transfer.clone(), None)]).await?;
     transaction.commit().await?;
-    candidate.commit(&node.entities, &events, false).await?;
+    candidate.commit(&node.entities, announcement)?;
     release.send(()).unwrap();
     assert!(matches!(
         pending.await.unwrap_err().downcast_ref::<TransactionError>(),

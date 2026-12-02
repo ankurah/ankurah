@@ -1,6 +1,6 @@
 //! Event layers: the forward, apply-phase view of an accumulated DAG.
 //!
-//! `EventLayers` owns the fully loaded layers and their per-input boundaries.
+//! `EventLayers` owns the fully loaded causal layers.
 //! Each `EventLayer` supplies concurrent events and their causal context to
 //! property backends.
 //! The backward, comparison-phase machinery lives in `accumulator`.
@@ -23,15 +23,9 @@ pub(crate) enum CausalRelation {
     Concurrent,
 }
 
-/// Fully loaded layers grouped by input event, ready to apply without history reads.
-///
-/// With local history `R -> H`, receiving A from `R -> X -> A` first loads X.
-/// Apply X's layer, then A's, then check A's policy before the next input.
+/// Fully loaded causal layers, ready to apply together without history reads.
 pub(crate) struct EventLayers {
     layers: SmallVec<[EventLayer; 1]>,
-    /// Separates each input event's layers so its policy check sees the state
-    /// after that event applies, before later inputs change it.
-    boundaries: SmallVec<[usize; 2]>,
 }
 
 impl EventLayers {
@@ -87,12 +81,12 @@ impl EventLayers {
             subject.join(event);
         }
         if subject.is_empty() {
-            return Ok(Self::empty(event_count));
+            return Ok(Self::empty());
         }
         // Supplied events should not consume the allowance for additional history.
         let budget = DEFAULT_BUDGET.saturating_add(event_count);
         let Some(traversal) = LayerTraversal::between(getter, &subject, head, budget).await? else {
-            return Ok(Self::empty(event_count));
+            return Ok(Self::empty());
         };
         Self::load(traversal, events).await
     }
@@ -120,7 +114,7 @@ impl EventLayers {
         base: &Clock,
     ) -> Result<Vec<EventLayer>, MutationError> {
         let mut layers = Vec::new();
-        if let Some(mut traversal) = LayerTraversal::from_comparison(comparison, target, base).await? {
+        if let Some(mut traversal) = LayerTraversal::from_comparison(comparison, target, base, DEFAULT_BUDGET).await? {
             while let Some(layer) = traversal.next().await? {
                 layers.push(layer);
             }
@@ -128,9 +122,9 @@ impl EventLayers {
         Ok(layers)
     }
 
-    fn empty(event_count: usize) -> Self { Self { layers: SmallVec::new(), boundaries: smallvec::smallvec![0; event_count + 1] } }
+    fn empty() -> Self { Self { layers: SmallVec::new() } }
 
-    /// Load the traversal's layers, grouped by the supplied event each belongs to.
+    /// Check that every input shares the entity's history, then load its causal layers.
     pub(super) async fn load<E: GetEvents>(mut source: LayerTraversal<E>, events: &[impl AsRef<Event>]) -> Result<Self, MutationError> {
         let event_count = events.len();
         // A common ancestor for the combined clock does not connect every input.
@@ -154,70 +148,14 @@ impl EventLayers {
                 return Err(LineageError::Disjoint.into());
             }
         }
-        let mut prepared = Self::empty(event_count);
-        if event_count == 1 {
-            while let Some(layer) = source.next().await? {
-                prepared.layers.push(layer);
-            }
-            prepared.boundaries[1] = prepared.layers.len();
-            return Ok(prepared);
-        }
-
-        // Assign each new event, including fetched ancestors, to the first input that needs it.
-        let dag = source.accumulator.dag();
-        let mut pending: BTreeSet<_> =
-            dag.keys().filter(|id| !source.current_head_ancestry.contains(*id) && !source.processed.contains(*id)).cloned().collect();
-        let mut owner = BTreeMap::new();
-        for (i, event) in events.iter().enumerate() {
-            let mut remaining = vec![event.as_ref().id()];
-            while let Some(id) = remaining.pop() {
-                if pending.remove(&id) {
-                    remaining.extend(dag[&id].ids().cloned());
-                    owner.insert(id, i);
-                }
-            }
-        }
-        if !pending.is_empty() {
-            return Err(MutationError::InvalidEvent);
-        }
-
-        let mut ordered = Vec::new();
+        let mut prepared = Self::empty();
         while let Some(layer) = source.next().await? {
-            let mut groups: BTreeMap<usize, Vec<Event>> = BTreeMap::new();
-            for event in layer.to_apply {
-                groups.entry(owner[&event.id()]).or_default().push(event);
-            }
-            let mut already_applied = layer.already_applied;
-            for (i, to_apply) in groups {
-                ordered.push((
-                    i,
-                    EventLayer {
-                        already_applied: already_applied.clone(),
-                        to_apply: to_apply.clone(),
-                        dag_from_meet: Arc::clone(&layer.dag_from_meet),
-                    },
-                ));
-                already_applied.extend(to_apply);
-            }
-        }
-        // Keep causal order within each input while placing its layers before its policy check.
-        ordered.sort_by_key(|(i, _)| *i);
-        for (i, layer) in ordered {
             prepared.layers.push(layer);
-            prepared.boundaries[i + 1] += 1;
-        }
-        for i in 1..prepared.boundaries.len() {
-            prepared.boundaries[i] += prepared.boundaries[i - 1];
         }
         Ok(prepared)
     }
 
     pub(crate) fn layers(&self) -> &[EventLayer] { &self.layers }
-
-    /// One slice per supplied event, including empty slices for already-applied events.
-    pub(crate) fn per_event(&self) -> impl ExactSizeIterator<Item = &[EventLayer]> {
-        self.boundaries.windows(2).map(|range| &self.layers[range[0]..range[1]])
-    }
 }
 
 /// Walk the accumulated graph in causal order while loading event payloads.
@@ -274,13 +212,14 @@ impl<E: GetEvents> LayerTraversal<E> {
 
     /// Compare `subject` with `head` and open a traversal of the events `head` lacks; `None` when it lacks none.
     async fn between(getter: E, subject: &Clock, head: &Clock, budget: usize) -> Result<Option<Self>, MutationError> {
-        Self::from_comparison(compare(getter, subject, head, budget).await?, subject, head).await
+        Self::from_comparison(compare(getter, subject, head, budget).await?, subject, head, budget).await
     }
 
     async fn from_comparison(
         comparison: ComparisonResult<E>,
         subject: &Clock,
         head: &Clock,
+        budget: usize,
     ) -> Result<Option<Self>, MutationError> {
         let ComparisonResult { relation, mut accumulator } = comparison;
         let meet = match relation {
@@ -376,7 +315,7 @@ impl<E: GetEvents> LayerTraversal<E> {
 // ---- EventLayer with DAG structure ----
 
 /// Events ready to apply together, with history supplied by their comparison.
-/// Production layers are prepared against the entity head by `EventLayers::prepare`.
+/// Layers are prepared against the entity head from an event batch or another head.
 ///
 /// All layers from one comparison share the same parent-link map, including
 /// events in earlier and later layers. Causal lookup uses that map; the event

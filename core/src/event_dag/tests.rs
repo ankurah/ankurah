@@ -1903,7 +1903,7 @@ mod phase4_duplicate_creation {
 
         let result = entity.apply_events(&retriever, &[&creation_event_1]).await;
         assert!(result.is_ok(), "First creation event should succeed");
-        assert_eq!(result.unwrap(), vec![true], "First creation event should apply");
+        assert!(result.unwrap(), "First creation event should apply");
 
         // Entity head should now be non-empty
         assert!(!entity.head().is_empty(), "Entity head should be non-empty after creation");
@@ -1930,13 +1930,13 @@ mod phase4_duplicate_creation {
         retriever.add_event(creation_event.clone());
 
         let result = entity.apply_events(&retriever, &[&creation_event.clone()]).await;
-        assert_eq!(result.unwrap(), vec![true], "First apply should succeed");
+        assert!(result.unwrap(), "First apply should succeed");
 
         // Re-deliver the SAME creation event (same content, same id)
         // Since event_stored returns false but event is at head, comparison returns Equal -> no-op
         let result = entity.apply_events(&retriever, &[&creation_event]).await;
         assert!(result.is_ok(), "Re-delivery of same creation event should not error");
-        assert_eq!(result.unwrap(), vec![false], "Re-delivery should be a no-op");
+        assert!(!result.unwrap(), "Re-delivery should be a no-op");
     }
 }
 
@@ -2714,7 +2714,7 @@ mod strict_descends_gap_jump {
         retriever.add_event(ev_b.clone());
 
         // Establish local head = {A}.
-        assert_eq!(entity.apply_events(&retriever, &[&ev_a]).await.unwrap(), vec![true], "A should apply");
+        assert!(entity.apply_events(&retriever, &[&ev_a]).await.unwrap(), "A should apply");
         assert_eq!(entity.head(), retriever.clock(&[id_a.clone()]));
         assert_eq!(read_lww(&entity, "p0"), Some(Value::String("genesis".into())));
 
@@ -2725,7 +2725,7 @@ mod strict_descends_gap_jump {
         assert_eq!(sorted_ids, vec![id_x.clone(), id_b.clone()], "sort must place parent X before child B");
 
         for event in &sorted {
-            assert_eq!(entity.apply_events(&retriever, &[&event.payload]).await.unwrap(), vec![true], "each event applies in causal order");
+            assert!(entity.apply_events(&retriever, &[&event.payload]).await.unwrap(), "each event applies in causal order");
         }
 
         assert_eq!(entity.head(), retriever.clock(&[id_b.clone()]), "head advanced to B");
@@ -3019,7 +3019,7 @@ mod lww_delivery_order {
         for order in [[&g, &x1, &x2, &y], [&g, &x1, &y, &x2], [&g, &y, &x1, &x2]] {
             let entity = EntityState::empty();
             for event in order {
-                assert_eq!(entity.apply_events(&retriever, &[event]).await.unwrap(), vec![true]);
+                assert!(entity.apply_events(&retriever, &[event]).await.unwrap());
             }
             assert_eq!(entity.head(), Clock::from_events([&x2, &y]));
             states.push(entity.to_state().unwrap().state_buffers);
@@ -3050,7 +3050,7 @@ mod lww_delivery_order {
                 order.insert(position, &y);
                 let entity = EntityState::empty();
                 for event in &order {
-                    assert_eq!(entity.apply_events(&retriever, &[event]).await.unwrap(), vec![true]);
+                    assert!(entity.apply_events(&retriever, &[event]).await.unwrap());
                 }
                 // Every batch boundary must yield the same head and backend state as single-event delivery.
                 for split in 0..=order.len() {
@@ -3244,7 +3244,7 @@ mod generation_comparison {
         assert_eq!(backend.get(&prop("x")), Some(Value::String("stored".into())));
     }
     #[tokio::test]
-    async fn skips_applied_frontiers_without_losing_later_events_or_policy_boundaries() {
+    async fn skips_applied_frontiers_without_losing_later_events() {
         // R -> H (resident), R -> first -> last. The incoming clock keeps H too.
         // Exhaustive history includes R below the compared head; traverse it
         // without an application step before reaching the new branch.
@@ -3258,7 +3258,6 @@ mod generation_comparison {
         }
         let traversal = crate::event_dag::layers::LayerTraversal::new(accumulator, vec![head.id()], vec![head.id()]);
         let layers = EventLayers::load(traversal, &[&head, &first, &last]).await.unwrap();
-        assert_eq!(layers.per_event().map(|layers| layers.len()).collect::<Vec<_>>(), vec![0, 1, 1]);
         let [first_layer, last_layer] = layers.layers() else { panic!("expected the two new writes") };
         assert_eq!(first_layer.to_apply, vec![first.clone()]);
         assert_eq!(last_layer.to_apply, vec![last.clone()]);
@@ -3268,16 +3267,34 @@ mod generation_comparison {
     }
 
     #[tokio::test]
+    async fn concurrent_inputs_share_one_causal_layer_in_either_batch_order() {
+        let root = make_test_event_over(1, &[]);
+        let left = make_test_event_over(2, &[&root]);
+        let right = make_test_event_over(3, &[&root]);
+        let mut retriever = MockRetriever::new();
+        for event in [&root, &left, &right] {
+            retriever.add_event(event.clone());
+        }
+        for inputs in [[&left, &right], [&right, &left]] {
+            let prepared = EventLayers::prepare(&retriever, &inputs, &Clock::singleton(&root)).await.unwrap();
+            let [layer] = prepared.layers() else { panic!("concurrent events belong to one causal layer") };
+            assert_eq!(
+                layer.to_apply.iter().map(Event::id).collect::<std::collections::BTreeSet<_>>(),
+                [left.id(), right.id()].into_iter().collect()
+            );
+            assert_eq!(layer.compare(&left.id(), &right.id()), CausalRelation::Concurrent);
+        }
+    }
+
+    #[tokio::test]
     async fn already_applied_comparisons_have_no_layers() {
         let (retriever, history) = linear_history(2);
         let current = Clock::singleton(&history[1]);
         let layers = EventLayers::prepare(&retriever, &[&history[1], &history[1]], &current).await.unwrap();
         assert!(layers.layers().is_empty());
-        assert_eq!(layers.per_event().map(|layers| layers.len()).collect::<Vec<_>>(), vec![0, 0]);
 
         let layers = EventLayers::prepare(&retriever, &[&history[0]], &current).await.unwrap();
         assert!(layers.layers().is_empty());
-        assert_eq!(layers.per_event().map(|layers| layers.len()).collect::<Vec<_>>(), vec![0]);
     }
 
     #[tokio::test]

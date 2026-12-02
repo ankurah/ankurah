@@ -15,13 +15,13 @@ use super::{
     Entity, EntityStateRef, WeakEntitySet,
 };
 use crate::{
-    error::{MutationError, RetrievalError, StateError},
+    error::{LineageError, MutationError, RetrievalError, StateError},
     retrieval::GetEvents,
     schema::SystemEpoch,
 };
 use ankurah_proto::{Attested, Clock, EntityId, Event, EventId, State};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 
@@ -91,9 +91,7 @@ impl TrxEntity {
     pub(crate) fn upstream(&self) -> Option<&Arc<EntityInner>> { self.upstream.get() }
 
     /// Recovery supplies the registered resident for this identity after another delivery stored its creation.
-    pub(crate) fn attach_upstream(&self, upstream: Arc<EntityInner>) -> &Arc<EntityInner> {
-        self.upstream.get_or_init(|| upstream)
-    }
+    pub(crate) fn attach_upstream(&self, upstream: Arc<EntityInner>) -> &Arc<EntityInner> { self.upstream.get_or_init(|| upstream) }
 
     fn read(&self, target: ProxyTarget, rolled_back: impl FnOnce() -> RolledBackCreation) -> Entity {
         match &mut *self.view.lock().unwrap() {
@@ -173,62 +171,84 @@ impl TrxEntity {
         Ok(advanced)
     }
 
-    // TODO: Review publication and event selection together now that the current base advances.
-    /// Publish into upstream once storage has accepted the write, or register a resident for a creation.
-    /// Redirect existing and future views to that resident. Return it and the events for the enclosing transaction
-    /// to announce to the reactor, whether or not this entity had a view.
-    ///
-    /// With `nothing_else_published`, every event is announced even if the resident already holds it: a read may
-    /// have loaded the committed state without telling the reactor, and dropped, the event would reach no live
-    /// query. A durable node passes it, as its reads tell the reactor nothing; an event another writer stored first
-    /// may then be announced twice, which does no harm. Without it, only the events this merge applied are announced,
-    /// since whoever applied the others announced them: an ephemeral node may hear its own commit back from its durable
-    /// peer first.
-    async fn commit<G>(
+    /// Select the retained events absent from the current base, before attempting storage.
+    /// A silent read can load the committed state before publication, so resident mutation cannot determine this.
+    /// All retained payloads still go to storage, including those whose effects the base already contains.
+    pub(crate) async fn events_since_base<G>(&self, getter: &G) -> Result<Vec<Attested<Event>>, MutationError>
+    where G: GetEvents + Send + Sync {
+        use crate::event_dag::{compare, AbstractCausalRelation, DEFAULT_BUDGET};
+        let base = self.base_head();
+        let getter = self.event_getter(getter);
+        let mut seen = BTreeSet::new();
+        let mut new_events = Vec::new();
+        for event in self.events() {
+            let id = event.payload.id();
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            // The base names this event directly; other tips may have no locally retained payloads.
+            if let Some(known) = base.generation_of(&id) {
+                let claimed = event.payload.generation();
+                if claimed != known {
+                    return Err(ankurah_proto::EventStructureError::GenerationMismatch { event: id, claimed, known }.into());
+                }
+                continue;
+            }
+            // A newer generation cannot already belong to the base, including when the base is empty.
+            if event.payload.generation() > base.max_generation().unwrap_or(0) {
+                new_events.push(event);
+                continue;
+            }
+            match compare(&getter, &Clock::singleton(&event.payload), &base, DEFAULT_BUDGET).await?.relation {
+                AbstractCausalRelation::Equal | AbstractCausalRelation::StrictAscends => {}
+                AbstractCausalRelation::StrictDescends { .. } | AbstractCausalRelation::DivergedSince { .. } => new_events.push(event),
+                AbstractCausalRelation::Disjoint { .. } => return Err(LineageError::Disjoint.into()),
+                AbstractCausalRelation::BudgetExceeded { subject, other } => {
+                    return Err(LineageError::BudgetExceeded {
+                        original_budget: DEFAULT_BUDGET,
+                        subject_frontier: subject,
+                        other_frontier: other,
+                    }
+                    .into());
+                }
+            }
+        }
+        Ok(new_events)
+    }
+
+    /// Publish after storage accepts, then redirect existing and future views to the resident.
+    /// `events` was selected against this attempt's base before storage. A state change needs reactor notification
+    /// even without events, and even if a read already loaded it into the resident.
+    fn commit(
         &self,
         entities: &WeakEntitySet,
-        getter: &G,
-        nothing_else_published: bool,
-    ) -> Result<(Arc<EntityInner>, Vec<Attested<Event>>), MutationError>
-    where
-        G: GetEvents + Send + Sync,
-    {
-        let events = std::mem::take(&mut *self.events.lock().unwrap());
-
-        let (resident, installed) = match self.upstream() {
-            Some(upstream) => {
-                let installed = !events.is_empty() && upstream.state.replace_if_head_matches(&self.base_head(), &self.state);
-                (upstream.clone(), installed)
-            }
+        events: Vec<Attested<Event>>,
+    ) -> Result<Option<(Arc<EntityInner>, Vec<Attested<Event>>)>, MutationError> {
+        let base = self.base_head();
+        let changed = self.head() != base;
+        let resident = match self.upstream() {
+            Some(upstream) => upstream.clone(),
             None => {
-                // Keep resident backends independent of mutable handles retained from local editing.
-                let (existed, resident) = entities.publish_new(self.id(), &self.state.fork())?;
-                (resident, !existed)
+                // Local editing handles may outlive the transaction; resident backends must be independent.
+                entities.publish_new(self.id(), &self.state.fork())?.1
             }
         };
-
-        let published = if installed {
-            events
-        } else {
-            // A reader may have loaded committed state while this transaction was publishing.
-            let applied = resident.state.apply_events(getter, &events).await?;
-            if nothing_else_published {
-                events
-            } else {
-                events.into_iter().zip(applied).filter_map(|(event, applied)| applied.then_some(event)).collect()
-            }
-        };
-
+        // Storage accepted this write from `base`. Residents only load committed state, so a resident
+        // beyond that base already contains our write. Publication needs no history reads or validation.
+        if changed {
+            resident.state.replace_if_head_matches(&base, &self.state);
+        }
         self.committed(resident.clone());
-        Ok((resident, published))
+        Ok(changed.then_some((resident, events)))
     }
 }
 
 /// Search transaction events before falling back to stored or remote history.
 /// Later events can depend on earlier events in the same uncommitted transaction.
 pub(crate) struct TransactionEventGetter<'a, G> {
-    // Do we need both events AND batch? I don't understand why
+    /// Events retained from earlier applications or local minting.
     events: &'a Mutex<Vec<Attested<Event>>>,
+    /// The incoming batch being prepared, before it joins the retained events.
     batch: BTreeMap<EventId, &'a Event>,
     fallback: &'a G,
 }

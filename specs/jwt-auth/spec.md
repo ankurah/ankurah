@@ -265,13 +265,16 @@ selection or where core evaluates the predicate. Query grants require a named
 #### `check_write_event` / `check_write`
 
 The row-level half of write scoping: `check_write` gates a local create or edit against
-the current state (core calls it from `Transaction::create`, `get`, and `edit`). After each
-event is applied, `check_write_event` receives the event, the entity before the write,
-and the resulting entity state; a creation has no entity before it. Core calls it in local
-commits and in transactions received from peers. An existing membership must authorize both
-states, so a newly added membership cannot authorize its own addition. JWT adds no
-event-specific check or attestation; other agents may do so in the same hook. Any event or
-state rejection rolls back the storage transaction.
+the current state (core calls it from `Transaction::create`, `get`, and `edit`). Before
+persistence, `check_write_event` receives the resident before the write and the complete
+proposed entity state; a creation has no resident before it. Core calls it for locally
+minted writes and authenticated transactions received from peers, and checks pending writes
+again after a rebase. Intermediate states between retained events are part of the same
+pending write. For an existing entity, a membership from the committed before state must
+authorize both states, so a newly added membership cannot authorize its own addition.
+A creation is checked against its final proposed memberships and state. This hook grants or refuses the write;
+received-event validation and state attestation have separate policy hooks. A refusal
+aborts the pending transaction without persisting its writes.
 
 - `Root` context: always allowed.
 - Until the stored policy has loaded: refused (`policy has not loaded`).
@@ -386,7 +389,7 @@ One `JwtVerificationKey` record carries the public PEM every node uses to verify
 
 1. **Fail-closed** -- An empty config denies all access. Unconfigured, unbound, and partially arrived rules deny rather than grant. A missing claim removes a credential's read grant and refuses its write. Until the stored policy loads, only policy records are readable.
 2. **Root never crosses the wire** -- `JwtContext::Root` cannot be serialized into `AuthData`. It exists only within a local node process.
-3. **Write-checked everywhere** -- `check_write` runs before every local create or edit, and `check_write_event` runs on every applied event, in local commits and in transactions received from peers.
+3. **Write-checked everywhere** -- `check_write` runs before every local create or edit, and `check_write_event` checks each proposed entity state before persistence and after rebase, in local commits and authenticated transactions received from peers.
 4. **Injection prevention** -- Claim values are populated into the stored predicate's placeholders as literal expressions, never spliced into query text. Metacharacters in claim values (quotes, operators) are inert and cannot alter the filter's structure.
 5. **Token expiry** -- JWT expiration is enforced by the `jwt_simple` library during verification.
 6. **Atomic policy updates** -- One refresh installs the bound policy, its config, and the verification key in a single state update, and refreshes are serialized so an older snapshot cannot replace a newer one.

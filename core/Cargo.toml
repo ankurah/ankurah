@@ -18,10 +18,11 @@ wasm = [
     "ankql/wasm",
     "ankurah-core-types/wasm",
     "ankurah-proto/wasm",
+    "ankurah-signals/jsvalue",
     "ankurah-derive/wasm",
     "futures-timer/wasm-bindgen",
 ]
-uniffi = ["dep:uniffi", "ankurah-proto/uniffi"]
+uniffi = ["dep:uniffi", "ankurah-proto/uniffi", "ankurah-signals/uniffi"]
 default = []
 instrument = []
 # Adversarial test helpers and shared map/storage-adapter conformance suites.

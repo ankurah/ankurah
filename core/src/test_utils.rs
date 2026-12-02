@@ -35,6 +35,7 @@ pub(crate) struct TestStorage {
     pub hold_map_call: Mutex<Option<(usize, Pause)>>,
     pub reject_state_read: Mutex<Option<EntityId>>,
     fail_next_commit: AtomicBool,
+    conflict_next_commit: AtomicBool,
     /// How many commits storage refused because it held another head than a write expected.
     refused_commits: AtomicUsize,
     fail_next_map_write: AtomicBool,
@@ -73,6 +74,9 @@ impl TestStorage {
 
     pub fn fail_next_commit(&self) { self.fail_next_commit.store(true, Ordering::SeqCst); }
 
+    /// Refuse the next commit without any observed entity states, as a lock conflict can.
+    pub fn conflict_next_commit(&self) { self.conflict_next_commit.store(true, Ordering::SeqCst); }
+
     pub fn refused_commits(&self) -> usize { self.refused_commits.load(Ordering::SeqCst) }
 
     /// Fail the next map write part way, after the first of its writes.
@@ -100,9 +104,9 @@ pub(crate) async fn store_ahead_of_resident(
     events: &[Event],
 ) -> anyhow::Result<ankurah_proto::State> {
     let sibling = crate::entity::RemoteTrxEntity::edit(resident)?;
-    let mut events: Vec<_> = events.iter().cloned().map(Attested::from).collect();
+    let events: Vec<_> = events.iter().cloned().map(Attested::from).collect();
     let getter = crate::retrieval::LocalEventGetter::new(storage.clone(), false);
-    sibling.apply_events(&getter, &mut events, |_| Ok(None)).await?;
+    sibling.apply_events(&getter, &events).await?;
     let state = sibling.to_state()?;
 
     let mut transaction = storage.transaction();
@@ -172,6 +176,10 @@ impl StorageTransaction for TestStorageTransaction<'_> {
         }
         if self.storage.fail_next_commit.swap(false, Ordering::SeqCst) {
             return Err(TransactionError::Other("test storage commit failed".into()));
+        }
+        if self.storage.conflict_next_commit.swap(false, Ordering::SeqCst) {
+            self.storage.refused_commits.fetch_add(1, Ordering::SeqCst);
+            return Err(TransactionError::Conflict { observed: BTreeMap::new() });
         }
         let storage = self.storage;
         let result = self.commit_to_storage()?;

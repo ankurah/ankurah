@@ -18,7 +18,7 @@ use std::sync::{
 ///
 /// Core asks it every access question rather than calling the agent directly: which entities a query
 /// may return (`filter_predicate`), whether a fetched or received entity or event may be read
-/// (`check_read`, `check_read_event`), and whether a write or an admitted event is allowed
+/// (`check_read`, `check_read_event`), and whether a proposed entity write is allowed
 /// (`check_write`, `check_write_event`).
 ///
 /// A sessions-backed context answers with its sessions' current credentials; a privileged context
@@ -214,18 +214,17 @@ impl<'a, PA: PolicyAgent, C: Signal + Peek<Vec<PA::ContextData>>> ContextPolicy<
         }
     }
 
-    /// Authorize an event together with the original and resulting entity states.
+    /// Authorize the proposed entity state against its upstream under this context's authority.
     pub(crate) fn check_write_event<SE: StorageEngine>(
         &self,
         node: &Node<SE, PA>,
         before: Option<EntityStateRef<'_>>,
         after: EntityStateRef<'_>,
-        event: &Event,
-    ) -> Result<Option<Attestation>, MutationError> {
+    ) -> Result<(), MutationError> {
         self.check_models(after.memberships())?;
         match &self.auth {
-            ContextAuth::Sessions(_) => Ok(self.agent.check_write_event(node, &self.write_credential()?, before, after, event)?),
-            ContextAuth::Privileged => Ok(None),
+            ContextAuth::Sessions(_) => Ok(self.agent.check_write_event(node, &self.write_credential()?, before, after)?),
+            ContextAuth::Privileged => Ok(()),
         }
     }
 

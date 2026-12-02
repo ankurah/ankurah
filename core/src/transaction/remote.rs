@@ -3,7 +3,6 @@ use crate::entity::RemoteTrxEntity;
 use crate::internal::prelude::*;
 use crate::node::event_admissibility::check_genesis_membership;
 use crate::policy::ContextPolicy;
-use crate::reactor::ChangeNotification;
 use crate::retrieval::{LocalEventGetter, LocalStateGetter};
 use crate::storage::{self, StorageTransaction};
 use crate::util::retry::retry_on;
@@ -23,14 +22,7 @@ pub(crate) struct RemoteTransaction<'a, SE: StorageEngine + 'static, PA: PolicyA
 
 /// Keep each entity's working fork alive until the transaction finishes or is dropped.
 struct TransactionEntities {
-    entries: IndexMap<EntityId, TransactionEntity>,
-}
-
-struct TransactionEntity {
-    fork: RemoteTrxEntity,
-    /// Every event this transaction received for the entity, as policy attested it. All of them are stored, one the
-    /// fork already held included.
-    events: Vec<Attested<Event>>,
+    entries: IndexMap<EntityId, RemoteTrxEntity>,
 }
 
 impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::ContextData>>> RemoteTransaction<'a, SE, PA, C> {
@@ -51,14 +43,14 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         let entity = match self.entities.entries.entry(event.entity_id) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let fork = RemoteTrxEntity::for_event(&self.node.entities, &self.state_getter, &self.event_getter, event).await?;
-                entry.insert(TransactionEntity { fork, events: Vec::new() })
+                let entity = RemoteTrxEntity::for_event(&self.node.entities, &self.state_getter, &self.event_getter, event).await?;
+                entry.insert(entity)
             }
         };
-        Ok(entity.fork.clone())
+        Ok(entity.clone())
     }
 
-    /// Apply and authorize one borrowed event and its resulting state.
+    /// Validate, apply, and retain one borrowed event. Commit checks the complete write against this node's policy.
     /// Failure or cancellation poisons the transaction, preventing further additions or commit.
     pub(crate) async fn add_event(&mut self, event: &Attested<Event>) -> Result<(), TransactionError> {
         if self.failed {
@@ -70,34 +62,33 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         check_genesis_membership(&event.payload)?;
         let entity = self.get_entity(&event.payload).await?;
 
-        let mut event = event.clone();
-        let before = entity.before();
-        let after = entity.after();
-        entity
-            .apply_events(&self.event_getter, std::slice::from_mut(&mut event), |event| {
-                self.policy.check_write_event(self.node, before, after, event)
-            })
-            .await?;
-        self.entities.entries[&entity.id()].events.push(event);
+        entity.apply_events(&self.event_getter, std::slice::from_ref(event)).await?;
         self.failed = false;
         Ok(())
     }
 
     /// Commit storage, then publish the events and notify the reactor.
     /// Any failure before storage commits drops the transaction without publishing its writes.
-    pub(crate) async fn commit(mut self) -> Result<(), TransactionError> {
+    pub(crate) async fn commit(self) -> Result<(), TransactionError> {
         if self.failed {
             return Err(MutationError::TransactionFailed.into());
         }
         let (node, policy) = (self.node, self.policy);
+        for entity in self.entities.entries.values() {
+            entity.data().rebase(node, policy, &self.event_getter).await?;
+        }
 
         retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
+            let mut announcements = Vec::new();
+            for entity in self.entities.entries.values() {
+                announcements.push(entity.data().events_since_base(&self.event_getter).await?);
+            }
             let mut storage = node.storage.transaction();
             for entity in self.entities.entries.values() {
-                storage.add_events(&entity.events).await?;
-                let state = EntityState { entity_id: entity.fork.id(), state: entity.fork.to_state()? };
+                storage.add_events(&entity.data().events()).await?;
+                let state = EntityState { entity_id: entity.id(), state: entity.to_state()? };
                 let attestation = policy.attest_state(node, &state);
-                storage.set_state(&entity.fork.expected_head(), &Attested::opt(state, attestation)).await?;
+                storage.set_state(&entity.data().base_head(), &Attested::opt(state, attestation)).await?;
             }
 
             let publication = node.commit_publication_lock.lock().await;
@@ -109,9 +100,8 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
                 tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
             }
             let mut changes = Vec::new();
-            for (_, entity) in self.entities.entries.drain(..) {
-                let change = entity.fork.commit(&node.entities, &self.event_getter, node.durable).await?;
-                if !change.events().is_empty() {
+            for (entity, events) in self.entities.entries.values().zip(announcements) {
+                if let Some(change) = entity.commit(&node.entities, events)? {
                     changes.push(change);
                 }
             }
@@ -121,7 +111,7 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         }, recover {
             update_resident_and_rebase(
                 &observed,
-                |id| self.entities.entries.get(id).map(|entity| &entity.fork),
+                |id| self.entities.entries.get(id).map(RemoteTrxEntity::data),
                 node,
                 policy,
                 &self.event_getter,
@@ -134,7 +124,7 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
 impl Drop for TransactionEntities {
     fn drop(&mut self) {
         for entity in self.entries.values() {
-            entity.fork.rollback();
+            entity.rollback();
         }
     }
 }

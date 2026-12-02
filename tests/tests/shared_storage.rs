@@ -104,6 +104,8 @@ async fn a_second_subscriber_observes_updates_already_committed_to_shared_storag
 /// stored beside the update, and the query hears the edit.
 #[tokio::test]
 async fn a_node_behind_shared_storage_commits_its_own_edit() -> anyhow::Result<()> {
+    use tokio::time::{timeout, Duration};
+    let wait = Duration::from_secs(10);
     let durable = durable_sled_setup().await?;
     let context = durable.context_async(DEFAULT_CONTEXT).await?;
     let transaction = context.begin();
@@ -141,8 +143,8 @@ async fn a_node_behind_shared_storage_commits_its_own_edit() -> anyhow::Result<(
     let transaction = context.begin();
     transaction.get::<Record>(&id).await?.title()?.set(&"theirs".to_owned())?;
     transaction.commit().await?;
-    assert_eq!(first_changes.recv().await.as_deref(), Some("theirs"));
-    arrivals.recv().await.expect("update delivery stopped");
+    assert_eq!(timeout(wait, first_changes.recv()).await?.as_deref(), Some("theirs"));
+    timeout(wait, arrivals.recv()).await?.expect("update delivery stopped");
     assert_eq!(shared.get_state(id).await?.payload.state.head, first_query.peek()[0].entity().head(), "the first node stored the update");
     assert_eq!(second_query.peek()[0].title()?, "initial", "the second node has not heard it");
 
@@ -158,8 +160,16 @@ async fn a_node_behind_shared_storage_commits_its_own_edit() -> anyhow::Result<(
     transaction.edit::<Record>(second_query.peek()[0].entity())?.artist()?.set(&"mine".to_owned())?;
     transaction.commit().await?;
 
-    assert_eq!(second_changes.recv().await, Some(("theirs".to_owned(), "artist".to_owned())), "the query hears what storage held");
-    assert_eq!(second_changes.recv().await, Some(("theirs".to_owned(), "mine".to_owned())), "then the query hears its own edit");
+    assert_eq!(
+        timeout(wait, second_changes.recv()).await?,
+        Some(("theirs".to_owned(), "artist".to_owned())),
+        "the query hears what storage held"
+    );
+    assert_eq!(
+        timeout(wait, second_changes.recv()).await?,
+        Some(("theirs".to_owned(), "mine".to_owned())),
+        "then the query hears its own edit"
+    );
     let record = second_query.peek()[0].clone();
     assert_eq!(record.artist()?, "mine");
     assert_eq!(record.title()?, "theirs");

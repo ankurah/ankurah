@@ -1,7 +1,6 @@
 use crate::entity::RemoteTrxEntity;
 use crate::error::{ApplyError, ApplyErrorItem};
 use crate::internal::prelude::*;
-use crate::reactor::ChangeNotification;
 use crate::retrieval::{CachedEventGetter, LocalStateGetter, SuspenseEvents};
 use crate::storage::{self, StorageTransaction};
 use crate::transaction::TransactionError;
@@ -117,7 +116,7 @@ impl NodeApplier {
                 let attested_events = Self::validate_and_stage(node, from_peer_id, entity_id, event_fragments, event_getter)?;
                 // Batch preparation requires parents before their children; wire order is untrusted.
                 let attested_events = crate::event_dag::ordering::topo_sort_events(attested_events)?;
-                Self::apply_and_commit_events(node, &attested_events, event_getter).await
+                Self::apply_and_commit_events(node, from_peer_id, &attested_events, event_getter).await
             }
 
             proto::UpdateContent::StateAndEvent(state_fragment, event_fragments) => {
@@ -125,10 +124,12 @@ impl NodeApplier {
                 // Batch preparation requires parents before their children.
                 let attested_events = crate::event_dag::ordering::topo_sort_events(attested_events)?;
 
-                let state: Attested<proto::EntityState> = (entity_id, state_fragment.clone()).into();
+                let state: Attested<proto::EntityState> = (entity_id, state_fragment).into();
                 node.policy_agent.validate_received_state(node, from_peer_id, &state)?;
 
-                if let Some(entity) = Self::save_new_entity(node, &state.payload, &attested_events, event_getter, state_getter).await? {
+                if let Some(entity) =
+                    Self::save_new_entity(node, from_peer_id, &state, &attested_events, event_getter, state_getter).await?
+                {
                     return Ok(Some(EntityChange::new(entity, attested_events)));
                 }
                 let entity = node
@@ -136,7 +137,7 @@ impl NodeApplier {
                     .get_or_retrieve(state_getter, event_getter, &entity_id)
                     .await?
                     .ok_or(RetrievalError::EntityNotFound(entity_id))?;
-                Self::apply_and_commit_state(node, &entity, &state.payload, &attested_events, event_getter).await
+                Self::apply_and_commit_state(node, from_peer_id, &entity, &state, &attested_events, event_getter).await
             }
         }
     }
@@ -193,10 +194,12 @@ impl NodeApplier {
         Ok(())
     }
 
-    /// Persist a first snapshot before constructing its resident. Existing entities use the forked update path.
+    /// Persist an already-validated first snapshot before constructing its resident. Existing entities use the forked
+    /// update path; a creation conflict checks the original received input again after catching up.
     async fn save_new_entity<SE, PA, E, S>(
         node: &Node<SE, PA>,
-        state: &proto::EntityState,
+        from_peer_id: &proto::EntityId,
+        received: &Attested<proto::EntityState>,
         events: &[Attested<proto::Event>],
         event_getter: &E,
         state_getter: &S,
@@ -207,34 +210,46 @@ impl NodeApplier {
         E: SuspenseEvents + Send + Sync,
         S: crate::retrieval::GetState + Send + Sync,
     {
-        if node.entities.get_or_retrieve(state_getter, event_getter, &state.entity_id).await?.is_some() {
-            return Ok(None);
+        let state = &received.payload;
+        if state.state.head.is_empty() {
+            return Err(MutationError::PhantomEntity(state.entity_id));
         }
-        // Reject undecodable snapshots before persisting them or attaching a resident.
-        crate::entity::TemporaryEntity::new(state.entity_id, &state.state)?;
-        Self::check_snapshot_events(node, state, &proto::Clock::default(), events, event_getter).await?;
-        let attestation = node.policy_agent.attest_state(node, state);
-        let mut storage_trx = node.storage.transaction();
-        storage_trx.set_state(&proto::Clock::default(), &Attested::opt(state.clone(), attestation)).await?;
-        storage_trx.add_events(events).await?;
-        let _publication = node.commit_publication_lock.lock().await;
-        match storage_trx.commit().await {
-            Err(storage::TransactionError::Conflict { .. }) => return Ok(None),
-            Err(error) => return Err(error.into()),
-            Ok(_) => {}
-        }
-        let (_, entity) = node.entities.with_state(state_getter, event_getter, state.entity_id, state.state.clone()).await?;
-        Ok(Some(entity))
+        let prepared = crate::entity::state::EntityState::from_state(&state.state)?;
+        crate::util::retry::retry_on!(MutationError::Storage(storage::TransactionError::Conflict { observed }), {
+            if node.entities.get_or_retrieve(state_getter, event_getter, &state.entity_id).await?.is_some() {
+                return Ok(None);
+            }
+            Self::check_snapshot_events(node, state, &proto::Clock::default(), events, event_getter).await?;
+            let attestation = node.policy_agent.attest_state(node, state);
+            let mut storage_trx = node.storage.transaction();
+            storage_trx.set_state(&proto::Clock::default(), &Attested::opt(state.clone(), attestation)).await?;
+            storage_trx.add_events(events).await?;
+            let _publication = node.commit_publication_lock.lock().await;
+            storage_trx.commit().await?;
+            // A reader may already have registered this commit or a later one. Keep that resident intact.
+            let (_, resident) = node.entities.publish_new(state.entity_id, &prepared)?;
+            Ok(Some(Entity::from_resident(resident)))
+        }, recover {
+            if let Some(Some(stored)) = observed.get(&state.entity_id) {
+                let resident = node.entities.update_resident(event_getter, &stored.payload).await?;
+                node.reactor.notify_change(vec![EntityChange::new(Entity::from_resident(resident), Vec::new())]).await;
+            }
+            for event in events {
+                node.policy_agent.validate_received_event(node, from_peer_id, event)?;
+            }
+            node.policy_agent.validate_received_state(node, from_peer_id, received)?;
+        })
     }
 
     /// Adopt an extending snapshot, or merge its accompanying events. Persist both before publishing.
     /// Each attempt decides from a fresh fork of the resident, which takes in what storage holds when storage refuses
-    /// the write; already-applied events do not notify again.
+    /// the write. Recheck the original sender's events and snapshot after catching up, before retrying persistence.
     /// A concurrent snapshot without accompanying events leaves the resident unchanged.
     async fn apply_and_commit_state<SE, PA, E>(
         node: &Node<SE, PA>,
+        from_peer_id: &proto::EntityId,
         entity: &crate::entity::Entity,
-        snapshot: &proto::EntityState,
+        snapshot: &Attested<proto::EntityState>,
         events: &[Attested<proto::Event>],
         event_getter: &E,
     ) -> Result<Option<EntityChange>, MutationError>
@@ -243,20 +258,19 @@ impl NodeApplier {
         PA: PolicyAgent + Send + Sync + 'static,
         E: SuspenseEvents + Send + Sync,
     {
-        let state_getter = LocalStateGetter::new(node.storage.clone());
         Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
             let candidate = RemoteTrxEntity::edit(entity)?;
             let expected_head = candidate.head();
-            let adopted = candidate.apply_state(event_getter, &snapshot.state).await?;
+            let adopted = candidate.apply_state(event_getter, &snapshot.payload.state, events).await?;
             if !adopted && events.is_empty() {
                 return Ok(None);
             }
-            let mut events = events.to_vec();
             if adopted {
-                Self::check_snapshot_events(node, snapshot, &expected_head, &events, event_getter).await?;
+                Self::check_snapshot_events(node, &snapshot.payload, &expected_head, &events, event_getter).await?;
             } else {
-                candidate.apply_events(event_getter, &mut events, |_| Ok(None)).await?;
+                candidate.apply_events(event_getter, events).await?;
             }
+            let new_events = candidate.data().events_since_base(event_getter).await?;
             let state = proto::EntityState { entity_id: entity.id(), state: candidate.to_state()? };
             let attestation = node.policy_agent.attest_state(node, &state);
             let state = Attested::opt(state, attestation);
@@ -265,16 +279,7 @@ impl NodeApplier {
             storage_trx.add_events(&events).await?;
             let _publication = node.commit_publication_lock.lock().await;
             storage_trx.commit().await?;
-            if adopted {
-                let (_, entity) = node
-                    .entities
-                    .with_state(&LocalStateGetter::new(node.storage.clone()), event_getter, entity.id(), state.payload.state)
-                    .await?;
-                Ok(Some(EntityChange::new(entity, events)))
-            } else {
-                let change = candidate.commit(&node.entities, event_getter, false).await?;
-                Ok((!change.events().is_empty()).then_some(change))
-            }
+            Ok(candidate.commit(&node.entities, new_events)?)
         }, recover {
             // Storage reports what it holds for the entity it refused; a lock conflict reports nothing.
             if let Some(stored) = observed.get(&entity.id()) {
@@ -282,17 +287,22 @@ impl NodeApplier {
                 let stored = stored.as_ref().ok_or(RetrievalError::EntityNotFound(entity.id()))?;
                 // The resident takes in what storage holds, and its readers are told even if it held that already, so
                 // nothing a silent read loaded goes unheard. The next attempt forks it from there.
-                let (_, resident) = node.entities.with_state(&state_getter, event_getter, entity.id(), stored.payload.state.clone()).await?;
-                node.reactor.notify_change(vec![EntityChange::new(resident, Vec::new())]).await;
+                let resident = node.entities.update_resident(event_getter, &stored.payload).await?;
+                node.reactor.notify_change(vec![EntityChange::new(Entity::from_resident(resident), Vec::new())]).await;
             }
+            for event in events {
+                node.policy_agent.validate_received_event(node, from_peer_id, event)?;
+            }
+            node.policy_agent.validate_received_state(node, from_peer_id, snapshot)?;
         })?)
     }
 
     /// Apply and persist the whole batch before publishing. Any application failure discards the fork.
     /// Each attempt applies the batch to a fresh fork of the resident, which takes in what storage holds when storage
-    /// refuses the write.
+    /// refuses the write. The caller validated the received input; recovery repeats that check before retrying.
     async fn apply_and_commit_events<SE, PA, E>(
         node: &Node<SE, PA>,
+        from_peer_id: &proto::EntityId,
         events: &[Attested<proto::Event>],
         event_getter: &E,
     ) -> Result<Option<EntityChange>, MutationError>
@@ -307,8 +317,8 @@ impl NodeApplier {
         Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
             let candidate = RemoteTrxEntity::for_event(&node.entities, &state_getter, event_getter, &first.payload).await?;
             let expected_head = candidate.head();
-            let mut events = events.to_vec();
-            candidate.apply_events(event_getter, &mut events, |_| Ok(None)).await?;
+            candidate.apply_events(event_getter, events).await?;
+            let new_events = candidate.data().events_since_base(event_getter).await?;
             let state = proto::EntityState { entity_id, state: candidate.to_state()? };
             let attestation = node.policy_agent.attest_state(node, &state);
             let mut storage_trx = node.storage.transaction();
@@ -316,8 +326,7 @@ impl NodeApplier {
             storage_trx.add_events(&events).await?;
             let _publication = node.commit_publication_lock.lock().await;
             storage_trx.commit().await?;
-            let change = candidate.commit(&node.entities, event_getter, false).await?;
-            Ok((!change.events().is_empty()).then_some(change))
+            Ok(candidate.commit(&node.entities, new_events)?)
         }, recover {
             // Storage reports what it holds for the entity it refused; a lock conflict reports nothing.
             if let Some(stored) = observed.get(&entity_id) {
@@ -325,8 +334,11 @@ impl NodeApplier {
                 let stored = stored.as_ref().ok_or(RetrievalError::EntityNotFound(entity_id))?;
                 // The resident takes in what storage holds, and its readers are told even if it held that already, so
                 // nothing a silent read loaded goes unheard. The next attempt forks it from there.
-                let (_, resident) = node.entities.with_state(&state_getter, event_getter, entity_id, stored.payload.state.clone()).await?;
-                node.reactor.notify_change(vec![EntityChange::new(resident, Vec::new())]).await;
+                let resident = node.entities.update_resident(event_getter, &stored.payload).await?;
+                node.reactor.notify_change(vec![EntityChange::new(Entity::from_resident(resident), Vec::new())]).await;
+            }
+            for event in events {
+                node.policy_agent.validate_received_event(node, from_peer_id, event)?;
             }
         })?)
     }
@@ -406,7 +418,7 @@ impl NodeApplier {
                 let attested_state: Attested<proto::EntityState> = (delta.entity_id, state).into();
                 node.policy_agent.validate_received_state(node, from_peer_id, &attested_state)?;
 
-                if let Some(entity) = Self::save_new_entity(node, &attested_state.payload, &[], event_getter, state_getter).await? {
+                if let Some(entity) = Self::save_new_entity(node, from_peer_id, &attested_state, &[], event_getter, state_getter).await? {
                     return Ok(Some(EntityChange::new(entity, Vec::new())));
                 }
                 let entity = node
@@ -414,7 +426,7 @@ impl NodeApplier {
                     .get_or_retrieve(state_getter, event_getter, &delta.entity_id)
                     .await?
                     .ok_or(RetrievalError::EntityNotFound(delta.entity_id))?;
-                Self::apply_and_commit_state(node, &entity, &attested_state.payload, &[], event_getter).await
+                Self::apply_and_commit_state(node, from_peer_id, &entity, &attested_state, &[], event_getter).await
             }
 
             proto::DeltaContent::EventBridge { events } => {
@@ -424,7 +436,7 @@ impl NodeApplier {
 
                 // Batch preparation requires parents before their children; wire order is untrusted.
                 let attested_events = crate::event_dag::ordering::topo_sort_events(attested_events)?;
-                let change = Self::apply_and_commit_events(node, &attested_events, event_getter).await?;
+                let change = Self::apply_and_commit_events(node, from_peer_id, &attested_events, event_getter).await?;
 
                 // An already-applied bridge changes nothing. Avoid emitting an empty
                 // Update to subscriptions that already hold this entity.

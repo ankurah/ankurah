@@ -566,31 +566,29 @@ where
         }
     }
 
-    pub(crate) async fn relay_to_required_peers(
+    /// Synchronize events already committed and published locally with connected durable peers.
+    /// Every selected peer gets an attempt; report the first failure after trying the others.
+    /// A failure here cannot undo the local write.
+    pub(crate) async fn relay_committed_events(
         &self,
         cdata: &PA::ContextData,
         id: proto::TransactionId,
         events: &[Attested<proto::Event>],
     ) -> Result<(), MutationError> {
-        // TODO determine how many durable peers need to respond before we can proceed. The others should continue in the background.
-        // as of this writing, we only have one durable peer, so we can just await the response from "all" of them
+        let mut first_error = None;
         for peer_id in self.get_durable_peers() {
-            match self.request(peer_id, cdata, proto::NodeRequestBody::CommitTransaction { id: id.clone(), events: events.to_vec() }).await
-            {
-                Ok(proto::NodeResponseBody::CommitComplete { .. }) => (),
-                Err(error) => return Err(RetrievalError::from(error).into()),
+            let request = proto::NodeRequestBody::CommitTransaction { id: id.clone(), events: events.to_vec() };
+            let error = match self.request(peer_id, cdata, request).await {
+                Ok(proto::NodeResponseBody::CommitComplete { .. }) => continue,
+                Err(error) => RetrievalError::from(error).into(),
                 Ok(proto::NodeResponseBody::Error(e)) => {
-                    return Err(MutationError::General(Box::new(std::io::Error::other(format!("Peer {} rejected: {}", peer_id, e)))));
+                    MutationError::General(Box::new(std::io::Error::other(format!("Peer {} rejected: {}", peer_id, e))))
                 }
-                _ => {
-                    return Err(MutationError::General(Box::new(std::io::Error::other(format!(
-                        "Peer {} returned unexpected response",
-                        peer_id
-                    )))));
-                }
-            }
+                _ => MutationError::General(Box::new(std::io::Error::other(format!("Peer {} returned unexpected response", peer_id)))),
+            };
+            first_error.get_or_insert(error);
         }
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 
     /// Generate EntityDelta for an entity state, using known_matches to decide between StateSnapshot and EventBridge

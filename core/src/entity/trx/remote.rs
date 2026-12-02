@@ -70,9 +70,14 @@ impl RemoteTrxEntity {
 
     pub fn read(&self) -> Entity { self.0.data.read(ProxyTarget::Remote(self.0.clone()), || RolledBackCreation::Remote(self.id())) }
 
-    pub(crate) async fn apply_state<G>(&self, getter: &G, state: &State) -> Result<bool, MutationError>
+    /// Take an extending snapshot and retain its accompanying payloads, already checked against that snapshot.
+    pub(crate) async fn apply_state<G>(&self, getter: &G, state: &State, events: &[Attested<Event>]) -> Result<bool, MutationError>
     where G: GetEvents + Send + Sync {
-        self.0.data.state.apply_state(getter, state).await
+        let applied = self.0.data.state.apply_state(getter, state).await?;
+        if applied {
+            self.0.data.events.lock().unwrap().extend_from_slice(events);
+        }
+        Ok(applied)
     }
 
     pub(crate) fn data(&self) -> &TrxEntity { &self.0.data }
@@ -80,9 +85,7 @@ impl RemoteTrxEntity {
     /// Apply received events to the working state and retain their payloads for storage.
     /// Then call the shared `rebase` with this node's policy before persisting. On failure, discard the transaction.
     pub(crate) async fn apply_events<G>(&self, getter: &G, events: &[Attested<Event>]) -> Result<(), MutationError>
-    where
-        G: GetEvents + Send + Sync,
-    {
+    where G: GetEvents + Send + Sync {
         if events.is_empty() {
             return Ok(());
         }
@@ -100,17 +103,8 @@ impl RemoteTrxEntity {
     }
 
     /// Merge into upstream after storage has accepted the write.
-    pub(crate) async fn commit<G>(
-        self,
-        entities: &WeakEntitySet,
-        getter: &G,
-        nothing_else_published: bool,
-    ) -> Result<EntityChange, MutationError>
-    where
-        G: GetEvents + Send + Sync,
-    {
-        let (resident, events) = self.0.data.commit(entities, getter, nothing_else_published).await?;
-        Ok(EntityChange::new(Entity::from_resident(resident), events))
+    pub(crate) fn commit(&self, entities: &WeakEntitySet, events: Vec<Attested<Event>>) -> Result<Option<EntityChange>, MutationError> {
+        Ok(self.0.data.commit(entities, events)?.map(|(resident, events)| EntityChange::new(Entity::from_resident(resident), events)))
     }
 
     pub(crate) fn rollback(&self) { self.0.data.rollback(RolledBackCreation::Remote(self.id())); }

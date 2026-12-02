@@ -55,10 +55,10 @@ async fn a_remote_transaction_recovers_when_storage_already_holds_its_event() ->
 }
 
 /// A received commit carries two chained edits to one entity, and storage is ahead of the resident by another node's
-/// update, so storage refuses the write once. Each edit is judged again, shown the resident once it has taken in that
-/// update, and the commit goes through.
+/// update, so storage refuses the write once. Policy checks the complete write initially and again against the
+/// updated resident after rebase, and the commit goes through.
 #[tokio::test]
-async fn a_received_commit_with_two_events_is_judged_again_event_by_event() -> anyhow::Result<()> {
+async fn a_received_commit_with_two_events_is_checked_as_one_write_after_rebase() -> anyhow::Result<()> {
     let fixture = AliceOwns::new().await?;
     let id = fixture.resident.id();
     let [title, artist] = [3, 4].map(|byte| PropertyId::EntityId(EntityId::from_bytes([byte; 32])));
@@ -68,12 +68,21 @@ async fn a_received_commit_with_two_events_is_judged_again_event_by_event() -> a
     let first = Event::update(id, original.clone(), AuthorId::Unknown, OperationSet(vec![set(title, "first")?]));
     let second = Event::update(id, Clock::singleton(&first), AuthorId::Unknown, OperationSet(vec![set(title, "second")?]));
 
-    commit_transaction(&fixture.node, &DEFAULT_CONTEXT, proto::TransactionId::new(), vec![first.into(), second.into()]).await?;
+    commit_transaction(&fixture.node, &DEFAULT_CONTEXT, proto::TransactionId::new(), vec![first.into(), second.clone().into()]).await?;
 
     assert_eq!(fixture.storage.refused_commits(), 1, "storage refused the first write");
-    assert_eq!(*fixture.agent.checked_owners.lock().unwrap(), vec![Some(Value::String("Alice".into())); 4], "each edit judged twice");
+    assert_eq!(
+        *fixture.agent.checked_owners.lock().unwrap(),
+        vec![Some(Value::String("Alice".into())); 2],
+        "the complete write is checked twice"
+    );
     let befores = fixture.agent.checked_befores.lock().unwrap().clone();
-    assert_eq!(befores, vec![Some(original.clone()), Some(original), Some(stored.head.clone()), Some(stored.head)]);
+    assert_eq!(befores, vec![Some(original), Some(stored.head.clone())]);
+    assert_eq!(
+        *fixture.agent.checked_afters.lock().unwrap(),
+        vec![Clock::singleton(&second), fixture.resident.head()],
+        "policy sees the final event both times, with upstream history incorporated on retry"
+    );
     assert_eq!(fixture.resident.value(&title), Some(Value::String("second".into())));
     assert_eq!(fixture.resident.value(&artist), Some(Value::String("theirs".into())));
     assert_eq!(fixture.storage.get_state(id).await?.payload.state, fixture.resident.to_state()?);
@@ -94,6 +103,7 @@ impl AliceOwns {
             owner: PropertyId::EntityId(EntityId::from_bytes([1; 32])),
             checked_owners: Arc::default(),
             checked_befores: Arc::default(),
+            checked_afters: Arc::default(),
         };
         let storage = Arc::new(TestStorage::default());
         let node = Node::new_durable(storage.clone(), agent.clone());
@@ -284,7 +294,8 @@ async fn an_event_of_ours_that_storage_already_holds_is_not_judged_again() -> an
     let trx = fixture.node.context(DEFAULT_CONTEXT)?.begin();
     let handover = trx.add_entity(LocalTrxEntity::edit(&fixture.resident, AuthorId::Unknown, trx.alive.clone())?);
     handover.get_backend::<LWWBackend>()?.set(fixture.agent.owner, Some(Value::String("Bob".into())));
-    let events = handover.finalize_events()?;
+    handover.mint_event()?;
+    let events = handover.data().events();
     let stored = store_ahead_of_resident(&fixture.storage, &fixture.resident, std::slice::from_ref(&events[0].payload)).await?;
 
     trx.commit().await?;
@@ -305,7 +316,8 @@ async fn an_event_under_the_head_storage_reports_is_not_judged_again_without_its
     let trx = fixture.node.context(DEFAULT_CONTEXT)?.begin();
     let handover = trx.add_entity(LocalTrxEntity::edit(&fixture.resident, AuthorId::Unknown, trx.alive.clone())?);
     handover.get_backend::<LWWBackend>()?.set(fixture.agent.owner, Some(Value::String("Bob".into())));
-    let events = handover.finalize_events()?;
+    handover.mint_event()?;
+    let events = handover.data().events();
     fixture.storage.set_state(Attested::from(handover.read().to_entity_state()?));
 
     trx.commit().await?;
@@ -327,7 +339,7 @@ async fn a_received_event_under_the_head_storage_reports_is_not_judged_again_wit
     let edit = Event::update(id, fixture.resident.head(), AuthorId::Unknown, OperationSet(vec![set(title, "theirs")?]));
     let fork = RemoteTrxEntity::edit(&fixture.resident)?;
     let getter = LocalEventGetter::new(fixture.storage.clone(), true);
-    fork.apply_events(&getter, &mut [edit.clone().into()], |_| Ok(None)).await?;
+    fork.apply_events(&getter, &[edit.clone().into()]).await?;
     fixture.storage.set_state(Attested::from(proto::EntityState { entity_id: id, state: fork.to_state()? }));
 
     commit_transaction(&fixture.node, &DEFAULT_CONTEXT, proto::TransactionId::new(), vec![edit.clone().into()]).await?;
@@ -354,7 +366,8 @@ async fn a_stored_copy_of_our_event_outside_the_head_storage_reports_is_judged_a
     let title = PropertyId::EntityId(EntityId::from_bytes([3; 32]));
     edit.get_backend::<LWWBackend>()?.set(title, Some(Value::String("Alice's edit".into())));
     let mut fetched = fixture.storage.transaction();
-    fetched.add_events(&edit.finalize_events()?).await?;
+    edit.mint_event()?;
+    fetched.add_events(&edit.data().events()).await?;
     fetched.commit().await?;
     let error = trx.commit().await.expect_err("Bob owns the entity in storage");
 
@@ -433,7 +446,8 @@ async fn a_refused_local_commit_announces_its_event_though_a_read_loaded_it_firs
     let trx = fixture.node.context(DEFAULT_CONTEXT)?.begin();
     let edit = trx.add_entity(LocalTrxEntity::edit(&fixture.resident, AuthorId::Unknown, trx.alive.clone())?);
     edit.get_backend::<LWWBackend>()?.set(title, Some(Value::String("mine".into())));
-    let ours = edit.finalize_events()?;
+    edit.mint_event()?;
+    let ours = edit.data().events();
     let (entered, entered_rx) = tokio::sync::oneshot::channel();
     let (release, release_rx) = tokio::sync::oneshot::channel();
     *fixture.storage.hold_after_commit.lock().unwrap() = Some((entered, release_rx));

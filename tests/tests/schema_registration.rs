@@ -685,9 +685,8 @@ impl ankurah::policy::PolicyAgent for ProbeAgent {
         _cdata: &Self::ContextData,
         _entity_before: Option<ankurah::core::entity::EntityStateRef<'_>>,
         _entity_after: ankurah::core::entity::EntityStateRef<'_>,
-        _event: &proto::Event,
-    ) -> Result<Option<proto::Attestation>, ankurah::policy::AccessDenied> {
-        Ok(None)
+    ) -> Result<(), ankurah::policy::AccessDenied> {
+        Ok(())
     }
 
     fn check_schema_registration<SE: ankurah::core::storage::StorageEngine>(

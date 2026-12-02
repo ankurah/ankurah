@@ -104,6 +104,9 @@ impl EntityState {
     /// A state with no history: an entity before its genesis applies.
     pub(crate) fn empty() -> Self { Self::new(EntityInnerState::empty()) }
 
+    /// Decode a supplied snapshot before it can be persisted or published.
+    pub(crate) fn from_state(state: &State) -> Result<Self, RetrievalError> { Ok(Self::new(EntityInnerState::from_state(state)?)) }
+
     pub(crate) fn head(&self) -> Clock { self.inner.read().unwrap().head.clone() }
 
     pub(crate) fn to_state(&self) -> Result<State, StateError> { self.inner.read().unwrap().to_state() }
@@ -201,19 +204,19 @@ impl EntityState {
     }
 
     /// Apply an already-admitted batch to a resident, retrying if its head moves during preparation.
-    pub(crate) async fn apply_events<E>(&self, getter: &E, events: &[impl AsRef<Event>]) -> Result<Vec<bool>, MutationError>
+    #[cfg(test)]
+    pub(crate) async fn apply_events<E>(&self, getter: &E, events: &[impl AsRef<Event>]) -> Result<bool, MutationError>
     where E: GetEvents + Send + Sync {
         let mut head = self.head();
         const MAX_RETRIES: usize = 5;
         for _ in 0..MAX_RETRIES {
             let prepared = EventLayers::prepare(getter, events, &head).await?;
-            let applied: Vec<_> = prepared.per_event().map(|layers| !layers.is_empty()).collect();
-            if !applied.iter().any(|applied| *applied) {
-                return Ok(applied);
+            if prepared.layers().is_empty() {
+                return Ok(false);
             }
             if self.try_mutate(&mut head, |state| state.apply_layers(prepared.layers()))? {
                 self.broadcast.send(());
-                return Ok(applied);
+                return Ok(true);
             }
         }
 
@@ -293,11 +296,7 @@ impl EntityState {
                     return Ok(false);
                 }
                 AbstractCausalRelation::DivergedSince { meet, .. } => {
-                    // State snapshots cannot be merged without the underlying events.
-                    // The caller should either:
-                    // 1. Request the full event history and use apply_events()
-                    // 2. Accept this state via policy if the attestation is trusted
-                    // 3. Reject and resync from a known-good state
+                    // Concurrent snapshots need their underlying events; merge_state handles that fallback.
                     warn!(
                         "apply_state - new head {new_head} diverged from {head}, meet: {meet:?}. \
                         State not applied; events required for proper merge."
@@ -336,9 +335,7 @@ impl EntityState {
             match &comparison.relation {
                 AbstractCausalRelation::Equal | AbstractCausalRelation::StrictAscends => return Ok(false),
                 AbstractCausalRelation::StrictDescends { .. } => {
-                    if self.replace_if_head_matches(&head, prepared) {
-                        return Ok(true);
-                    }
+                    return self.merge_state_from_base(getter, &head, prepared).await;
                 }
                 _ => {
                     let layers = EventLayers::from_comparison(comparison, &target, &head).await?;
@@ -354,12 +351,7 @@ impl EntityState {
 
     /// Merge a state prepared on `base`: copy it while we still hold that base; otherwise apply its missing history.
     /// The caller must establish that `prepared` contains all of `base` and keep it unchanged during the merge.
-    pub(super) async fn merge_state_from_base<E>(
-        &self,
-        getter: &E,
-        base: &Clock,
-        prepared: &EntityState,
-    ) -> Result<bool, MutationError>
+    pub(super) async fn merge_state_from_base<E>(&self, getter: &E, base: &Clock, prepared: &EntityState) -> Result<bool, MutationError>
     where E: GetEvents + Send + Sync {
         let target = prepared.head();
         if self.head() == target {

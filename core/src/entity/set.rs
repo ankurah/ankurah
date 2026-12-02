@@ -69,7 +69,7 @@ impl WeakEntitySet {
 
     /// Register a persisted creation, transferring its prepared state without decoding it again.
     /// Returns whether the resident entity already existed; only a new one takes the prepared state.
-    pub(super) fn publish_new(&self, id: EntityId, state: &EntityState) -> Result<(bool, Arc<EntityInner>), MutationError> {
+    pub(crate) fn publish_new(&self, id: EntityId, state: &EntityState) -> Result<(bool, Arc<EntityInner>), MutationError> {
         if state.head().is_empty() {
             return Err(MutationError::PhantomEntity(id));
         }
@@ -91,6 +91,24 @@ impl WeakEntitySet {
         let entity = Arc::new(EntityInner { id, state, registry: Registration(self.clone()) });
         entities.insert(id, Arc::downgrade(&entity));
         Ok((false, entity))
+    }
+
+    /// Bring a resident up to a state local storage already accepted, registering it when absent.
+    /// An existing resident keeps its identity and incorporates any missing history, including concurrent events.
+    pub(crate) async fn update_resident<G>(
+        &self,
+        getter: &G,
+        stored: &ankurah_proto::EntityState,
+    ) -> Result<Arc<EntityInner>, MutationError>
+    where
+        G: GetEvents + Send + Sync,
+    {
+        let (existed, resident) = self.get_or_insert_state(stored.entity_id, &stored.state)?;
+        if existed && resident.state.head() != stored.state.head {
+            let prepared = EntityState::new(EntityInnerState::from_state(&stored.state)?);
+            resident.state.merge_state(getter, &prepared).await?;
+        }
+        Ok(resident)
     }
 
     /// Reconstitute or merge committed state without replacing a retained resident entity.

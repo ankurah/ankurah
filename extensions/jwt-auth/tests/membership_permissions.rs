@@ -23,7 +23,7 @@ pub struct Attachment {
 }
 
 #[tokio::test]
-async fn event_state_checks_and_late_denial_roll_back_the_transaction() -> anyhow::Result<()> {
+async fn complete_write_checks_and_final_denial_roll_back_the_transaction() -> anyhow::Result<()> {
     use ankurah_core::{
         property::backend::{LWWBackend, PropertyBackend},
         schema::resolver::ModelResolver,
@@ -77,7 +77,8 @@ async fn event_state_checks_and_late_denial_roll_back_the_transaction() -> anyho
             proto::OperationSet(vec![proto::Operation::Membership(proto::Membership::Add(model)), set_owner(value)?]),
         ))
     };
-    let genesis = create("alice")?;
+    // A received creation is admitted as a complete write. Its intermediate, uncommitted state is not a policy boundary.
+    let genesis = create("bob")?;
     let remote_id = genesis.entity_id;
     let completion = proto::Event::update(
         remote_id,
@@ -89,21 +90,24 @@ async fn event_state_checks_and_late_denial_roll_back_the_transaction() -> anyho
     assert_eq!(context.get::<DocumentView>(remote_id).await?.owner()?, "alice");
     assert_eq!(storage.dump_entity_events(remote_id).await?.len(), 2);
 
-    let genesis = create("bob")?;
-    let denied_id = genesis.entity_id;
-    let completion = proto::Event::update(
-        denied_id,
-        proto::Clock::singleton(&genesis),
+    // Once a state is committed, it is the before state: an allowed result cannot authorize editing someone else's entity.
+    let trx = root.begin();
+    let foreign_id = trx.create(&Document { owner: "bob".into() }).await?.id();
+    trx.commit().await?;
+    let foreign_before = storage.get_state(foreign_id).await?;
+    let foreign_events = storage.dump_entity_events(foreign_id).await?;
+    let take_ownership = proto::Event::update(
+        foreign_id,
+        foreign_before.payload.state.head.clone(),
         proto::AuthorId::Unknown,
         proto::OperationSet(vec![set_owner("alice")?]),
     );
     assert!(
-        commit_transaction(&node, &credential("alice"), proto::TransactionId::new(), vec![genesis.into(), completion.into()],)
-            .await
-            .is_err(),
-        "a later event cannot rescue an unauthorized earlier state"
+        commit_transaction(&node, &credential("alice"), proto::TransactionId::new(), vec![take_ownership.into()],).await.is_err(),
+        "an authorized final state cannot bypass authorization of the committed before state"
     );
-    assert!(storage.dump_entity_events(denied_id).await?.is_empty());
+    assert_eq!(storage.get_state(foreign_id).await?, foreign_before);
+    assert_eq!(storage.dump_entity_events(foreign_id).await?, foreign_events);
 
     let allowed = create("alice")?;
     let denied = create("alice")?;

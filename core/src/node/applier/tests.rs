@@ -4,6 +4,7 @@ use crate::{
     error::LineageError,
     policy::PermissiveAgent,
     property::backend::{lww::LWWBackend, PropertyBackend},
+    reactor::ChangeNotification,
     retrieval::LocalEventGetter,
     test_utils::{store_ahead_of_resident, TestStorage},
     value::Value,
@@ -45,13 +46,17 @@ impl Fixture {
         );
         events.stage_event(genesis.clone());
         let (entity, _) =
-            NodeApplier::apply_and_commit_events(&node, &[Attested::opt(genesis.clone(), None)], &events).await?.unwrap().into_parts();
+            NodeApplier::apply_and_commit_events(&node, &EntityId::from_bytes([5; 32]), &[Attested::opt(genesis.clone(), None)], &events)
+                .await?
+                .unwrap()
+                .into_parts();
         Ok(Self { node, storage, events, genesis, entity })
     }
 
     async fn commit_event(&self, event: Event) -> anyhow::Result<()> {
         self.events.stage_event(event.clone());
-        NodeApplier::apply_and_commit_events(&self.node, &[Attested::opt(event, None)], &self.events).await?;
+        NodeApplier::apply_and_commit_events(&self.node, &EntityId::from_bytes([5; 32]), &[Attested::opt(event, None)], &self.events)
+            .await?;
         Ok(())
     }
 
@@ -155,6 +160,74 @@ async fn first_snapshot_initializes_an_entity_without_its_events() -> anyhow::Re
     assert_eq!(entity.to_state()?, state);
     assert_eq!(storage.get_state(entity.id()).await?.payload.state, state);
     assert_eq!(node.entities.get(&entity.id()), Some(entity));
+    Ok(())
+}
+
+#[tokio::test]
+async fn first_snapshot_retries_a_commit_conflict_without_observed_entity_states() -> anyhow::Result<()> {
+    let source = Fixture::new().await?;
+    let storage = Arc::new(TestStorage::default());
+    let node = Node::new(storage.clone(), PermissiveAgent::new());
+    node.system.wait_loaded().await?;
+    let state = source.entity.to_state()?;
+    let delta = proto::EntityDelta {
+        entity_id: source.entity.id(),
+        content: proto::DeltaContent::StateSnapshot {
+            state: proto::StateFragment { state: state.clone(), attestations: Default::default() },
+        },
+    };
+    storage.conflict_next_commit();
+    let change =
+        NodeApplier::apply_delta(&node, &EntityId::from_bytes([5; 32]), delta, &NoEventReads, &LocalStateGetter::new(storage.clone()))
+            .await?
+            .expect("the retried snapshot creates the entity");
+    assert_eq!(storage.refused_commits(), 1);
+    assert_eq!(change.entity().to_state()?, state);
+    assert_eq!(storage.get_state(source.entity.id()).await?.payload.state, state);
+    Ok(())
+}
+
+#[tokio::test]
+async fn first_snapshot_publication_keeps_a_readers_later_snapshot_without_history_reads() -> anyhow::Result<()> {
+    let source = Fixture::new().await?;
+    let id = source.entity.id();
+    let first = source.entity.to_state()?;
+    let later = Event::update(id, first.head.clone(), AuthorId::Unknown, OperationSet(vec![value_operation("later")?]));
+    source.commit_event(later.clone()).await?;
+    let latest = source.entity.to_state()?;
+    let storage = Arc::new(TestStorage::default());
+    let node = Node::new(storage.clone(), PermissiveAgent::new());
+    node.system.wait_loaded().await?;
+    let states = LocalStateGetter::new(storage.clone());
+    let delta = proto::EntityDelta {
+        entity_id: id,
+        content: proto::DeltaContent::StateSnapshot {
+            state: proto::StateFragment { state: first.clone(), attestations: Default::default() },
+        },
+    };
+    let (entered, entered_rx) = tokio::sync::oneshot::channel();
+    let (release, release_rx) = tokio::sync::oneshot::channel();
+    *storage.hold_after_commit.lock().unwrap() = Some((entered, release_rx));
+    let peer = EntityId::from_bytes([5; 32]);
+    let pending = NodeApplier::apply_delta(&node, &peer, delta, &NoEventReads, &states);
+    let read = async {
+        entered_rx.await?;
+        let mut transaction = storage.transaction();
+        transaction.set_state(&first.head, &Attested::from(proto::EntityState { entity_id: id, state: latest.clone() })).await?;
+        transaction.commit().await?;
+        let (_, resident) = node.entities.with_state(&states, &NoEventReads, id, latest.clone()).await?;
+        *storage.reject_state_read.lock().unwrap() = Some(id);
+        release.send(()).unwrap();
+        anyhow::Ok(resident)
+    };
+    let (published, resident) = tokio::join!(pending, read);
+    let resident = resident?;
+    let change = published?.expect("the original creation still needs notification");
+    *storage.reject_state_read.lock().unwrap() = None;
+    assert_eq!(change.entity(), &resident);
+    assert_eq!(resident.to_state()?, latest);
+    assert_eq!(storage.get_state(id).await?.payload.state, latest);
+    assert!(storage.get_events(vec![later.id()]).await?.is_empty(), "the newer tip's payload is not available");
     Ok(())
 }
 
@@ -278,7 +351,8 @@ async fn snapshot_event_consistency_is_checked_before_persistence_and_publicatio
         let resident = if existing {
             NodeApplier::save_new_entity(
                 &node,
-                &proto::EntityState { entity_id: source.entity.id(), state: initial.clone() },
+                &EntityId::from_bytes([5; 32]),
+                &Attested::from(proto::EntityState { entity_id: source.entity.id(), state: initial.clone() }),
                 &[],
                 &events,
                 &states,
@@ -357,7 +431,7 @@ async fn assert_failed_snapshot_keeps_resident(ingress: SnapshotIngress) -> anyh
     );
     fixture.events.stage_event(incoming.clone());
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    candidate.apply_events(&fixture.events, std::slice::from_mut(&mut Attested::from(incoming.clone())), |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, std::slice::from_ref(&Attested::from(incoming.clone()))).await?;
     let snapshot = candidate.to_state()?;
     if matches!(ingress, SnapshotIngress::DivergedStateAndEvent) {
         let local = Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet::default());
@@ -428,9 +502,9 @@ async fn snapshot_retry_merges_the_carried_chain_after_a_concurrent_commit() -> 
     let second = Event::update(fixture.entity.id(), Clock::singleton(&first), AuthorId::Unknown, OperationSet::default());
     let last =
         Event::update(fixture.entity.id(), Clock::singleton(&second), AuthorId::Unknown, OperationSet(vec![value_operation("incoming")?]));
-    let mut events = vec![Attested::from(first), Attested::from(second), Attested::from(last.clone())];
+    let events = vec![Attested::from(first), Attested::from(second), Attested::from(last.clone())];
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    candidate.apply_events(&fixture.events, &mut events, |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, &events).await?;
     let update = proto::SubscriptionUpdateItem {
         entity_id: fixture.entity.id(),
         content: proto::UpdateContent::StateAndEvent(
@@ -487,7 +561,7 @@ async fn snapshot_retry_does_not_notify_for_events_a_concurrent_commit_already_a
     let incoming =
         Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("incoming")?]));
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    candidate.apply_events(&fixture.events, &mut [incoming.clone().into()], |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, &[incoming.clone().into()]).await?;
     let snapshot = candidate.to_state()?;
     let update = proto::SubscriptionUpdateItem {
         entity_id: fixture.entity.id(),
@@ -532,7 +606,7 @@ async fn snapshot_retry_without_events_keeps_the_divergent_resident() -> anyhow:
         Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("incoming")?]));
     fixture.events.stage_event(incoming.clone());
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    candidate.apply_events(&fixture.events, &mut [incoming.clone().into()], |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, &[incoming.clone().into()]).await?;
     let delta = proto::EntityDelta {
         entity_id: fixture.entity.id(),
         content: proto::DeltaContent::StateSnapshot {
@@ -660,7 +734,7 @@ async fn a_bare_snapshot_storage_holds_all_of_brings_a_resident_behind_storage_u
     let first = Event::update(id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("first")?]));
     let second = Event::update(id, Clock::singleton(&first), AuthorId::Unknown, OperationSet(vec![value_operation("second")?]));
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    candidate.apply_events(&fixture.events, &mut [first.clone().into()], |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, &[first.clone().into()]).await?;
     let snapshot = candidate.to_state()?;
     let stored = store_ahead_of_resident(&fixture.storage, &fixture.entity, &[first, second]).await?;
     let subscription = fixture.node.reactor.subscribe();
@@ -692,7 +766,7 @@ async fn a_bare_snapshot_a_read_loaded_before_its_publication_is_still_announced
     let incoming = Event::update(id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("incoming")?]));
     fixture.events.stage_event(incoming.clone());
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    candidate.apply_events(&fixture.events, &mut [incoming.into()], |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, &[incoming.into()]).await?;
     let snapshot = candidate.to_state()?;
 
     let (entered, entered_rx) = tokio::sync::oneshot::channel();
@@ -727,7 +801,7 @@ async fn unchanged_bare_snapshots_do_not_write_storage() -> anyhow::Result<()> {
         Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("incoming")?]));
     fixture.events.stage_event(incoming.clone());
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    candidate.apply_events(&fixture.events, &mut [incoming.into()], |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, &[incoming.into()]).await?;
     let concurrent = candidate.to_state()?;
     let local = Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("local")?]));
     fixture.commit_event(local).await?;
@@ -764,7 +838,7 @@ async fn state_and_event_persists_payloads_for_an_already_adopted_snapshot() -> 
         Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("incoming")?]));
     fixture.events.stage_event(incoming.clone());
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    candidate.apply_events(&fixture.events, &mut [incoming.clone().into()], |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, &[incoming.clone().into()]).await?;
     let snapshot = candidate.to_state()?;
     fixture.apply_snapshot(SnapshotIngress::Snapshot, snapshot.clone(), incoming.clone()).await?;
     assert!(fixture.storage.get_events(vec![incoming.id()]).await?.is_empty());
@@ -804,12 +878,9 @@ async fn event_ingresses_reject_a_disjoint_input_in_a_connected_batch() -> anyho
         assert!(!fixture.storage.list_materializations().await?.contains(&model_b()), "{ingress:?}");
         assert!(matches!(observed.try_recv(), Err(mpsc::TryRecvError::Empty)), "{ingress:?}");
 
-        for mut events in [vec![valid.clone().into(), disjoint.clone().into()], vec![disjoint.into(), valid.into()]] {
+        for events in [vec![valid.clone().into(), disjoint.clone().into()], vec![disjoint.into(), valid.into()]] {
             let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-            let error = candidate
-                .apply_events(&fixture.events, &mut events, |_| panic!("disjoint batch must be rejected before policy checks"))
-                .await
-                .unwrap_err();
+            let error = candidate.apply_events(&fixture.events, &events).await.unwrap_err();
             assert!(matches!(error, MutationError::LineageError(LineageError::Disjoint)));
             assert_eq!(candidate.to_state()?, before);
         }
@@ -1039,11 +1110,12 @@ async fn unchanged_resident_publishes_prepared_state_and_all_applied_events_with
         AuthorId::Unknown,
         OperationSet(vec![value_operation("last")?]),
     );
-    let mut applied = vec![Attested::from(first), Attested::from(intermediate), Attested::from(last)];
-    for event in &mut applied {
-        candidate.apply_events(&fixture.events, std::slice::from_mut(event), |_| Ok(None)).await?;
+    let applied = vec![Attested::from(first), Attested::from(intermediate), Attested::from(last)];
+    for event in &applied {
+        candidate.apply_events(&fixture.events, std::slice::from_ref(event)).await?;
     }
     let prepared = candidate.to_state()?;
+    let announcement = candidate.data().events_since_base(&fixture.events).await?;
     let mut transaction = fixture.storage.transaction();
     transaction
         .set_state(&before.head, &Attested::from(proto::EntityState { entity_id: fixture.entity.id(), state: prepared.clone() }))
@@ -1054,7 +1126,7 @@ async fn unchanged_resident_publishes_prepared_state_and_all_applied_events_with
 
     let (notifications, received) = mpsc::channel();
     let _listener = fixture.entity.broadcast().reference().listen(notifications);
-    let change = candidate.commit(&fixture.node.entities, &NoEventReads, false).await?;
+    let change = candidate.commit(&fixture.node.entities, announcement)?.expect("the write advances storage");
     // Every applied event is published; no notification may be lost.
     assert_eq!(change.events(), applied);
     assert_eq!(change.entity(), &fixture.entity);
@@ -1067,7 +1139,7 @@ async fn unchanged_resident_publishes_prepared_state_and_all_applied_events_with
 }
 
 #[tokio::test]
-async fn publication_keeps_a_resident_advanced_by_a_reader() -> anyhow::Result<()> {
+async fn publication_after_a_later_snapshot_needs_no_history() -> anyhow::Result<()> {
     let fixture = Fixture::new().await?;
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
     let incoming = Event::update(
@@ -1076,8 +1148,9 @@ async fn publication_keeps_a_resident_advanced_by_a_reader() -> anyhow::Result<(
         AuthorId::Unknown,
         OperationSet(vec![value_operation("incoming")?]),
     );
-    candidate.apply_events(&fixture.events, std::slice::from_mut(&mut Attested::from(incoming.clone())), |_| Ok(None)).await?;
+    candidate.apply_events(&fixture.events, std::slice::from_ref(&Attested::from(incoming.clone()))).await?;
     let prepared = candidate.to_state()?;
+    let announcement = candidate.data().events_since_base(&fixture.events).await?;
     let mut transaction = fixture.storage.transaction();
     transaction
         .set_state(&fixture.entity.head(), &Attested::from(proto::EntityState { entity_id: fixture.entity.id(), state: prepared.clone() }))
@@ -1090,12 +1163,24 @@ async fn publication_keeps_a_resident_advanced_by_a_reader() -> anyhow::Result<(
     fixture.node.entities.with_state(&states, &fixture.events, fixture.entity.id(), prepared).await?;
     let later =
         Event::update(fixture.entity.id(), Clock::singleton(&incoming), AuthorId::Unknown, OperationSet(vec![value_operation("later")?]));
-    fixture.commit_event(later).await?;
-    let latest = fixture.entity.to_state()?;
+    let newer = RemoteTrxEntity::edit(&fixture.entity)?;
+    newer.apply_events(&fixture.events, &[later.clone().into()]).await?;
+    let latest = newer.to_state()?;
+    let mut transaction = fixture.storage.transaction();
+    transaction
+        .set_state(&fixture.entity.head(), &Attested::from(proto::EntityState { entity_id: fixture.entity.id(), state: latest.clone() }))
+        .await?;
+    transaction.commit().await?;
+    // A snapshot can advance storage and the resident without retaining its tip's event row.
+    let reader_events = LocalEventGetter::new(fixture.storage.clone(), false);
+    reader_events.stage_event(later.clone());
+    fixture.node.entities.with_state(&states, &reader_events, fixture.entity.id(), latest.clone()).await?;
+    drop(reader_events);
+    assert!(fixture.storage.get_events(vec![later.id()]).await?.is_empty());
     let (notifications, received) = mpsc::channel();
     let _listener = fixture.entity.broadcast().reference().listen(notifications);
-    let change = candidate.commit(&fixture.node.entities, &fixture.events, false).await?;
-    assert!(change.events().is_empty(), "the reader's newer state already includes this event");
+    let change = candidate.commit(&fixture.node.entities, announcement)?.expect("the write advances storage");
+    assert_eq!(change.events(), &[incoming.into()], "the read did not discharge the commit's reactor notification");
     assert_eq!(fixture.entity.to_state()?, latest);
     assert_eq!(fixture.storage.get_state(fixture.entity.id()).await?.payload.state, latest);
     assert!(matches!(received.try_recv(), Err(mpsc::TryRecvError::Empty)));
@@ -1140,14 +1225,14 @@ async fn a_parent_arriving_before_persistence_causes_generation_to_be_rechecked(
 
     // An unpublished fork admits the update while its parent is unavailable.
     let candidate = RemoteTrxEntity::edit(&entity)?;
-    let mut admitted = Attested::opt(update.clone(), None);
-    candidate.apply_events(&events, std::slice::from_mut(&mut admitted), |_| Ok(None)).await?;
+    let admitted = Attested::opt(update.clone(), None);
+    candidate.apply_events(&events, std::slice::from_ref(&admitted)).await?;
     assert_eq!(candidate.head(), admitted_head);
 
     // The parent arrives before a fresh application attempt.
     cache(&storage, &[&parent]).await?;
     let before = entity.to_state()?;
-    let error = NodeApplier::apply_and_commit_events(&node, &[admitted], &events).await.unwrap_err();
+    let error = NodeApplier::apply_and_commit_events(&node, &peer, &[admitted], &events).await.unwrap_err();
     assert!(
         matches!(error, MutationError::EventStructure(EventStructureError::GenerationMismatch { claimed: 1, known: 2, .. })),
         "{error}"
@@ -1199,7 +1284,7 @@ async fn a_false_parent_generation_is_refused_once_a_refused_write_makes_the_par
         let fragments = vec![Attested::from(update.clone()).into()];
         let content = if carries_snapshot {
             let candidate = RemoteTrxEntity::edit(&entity)?;
-            candidate.apply_events(&events, &mut [update.clone().into()], |_| Ok(None)).await?;
+            candidate.apply_events(&events, &[update.clone().into()]).await?;
             let state = proto::StateFragment { state: candidate.to_state()?, attestations: Default::default() };
             proto::UpdateContent::StateAndEvent(state, fragments)
         } else {
@@ -1270,9 +1355,10 @@ async fn a_parent_arriving_after_storage_commit_does_not_prevent_publication() -
         let admitted_head = Clock::from_events([&tip, &update]);
 
         let candidate = RemoteTrxEntity::edit(&entity)?;
-        let mut admitted = Attested::from(update.clone());
-        candidate.apply_events(&events, std::slice::from_mut(&mut admitted), |_| Ok(None)).await?;
+        let admitted = Attested::from(update.clone());
+        candidate.apply_events(&events, std::slice::from_ref(&admitted)).await?;
         let prepared = candidate.to_state()?;
+        let announcement = candidate.data().events_since_base(&events).await?;
         let mut transaction = storage.transaction();
         transaction
             .set_state(&entity.head(), &Attested::from(proto::EntityState { entity_id: entity.id(), state: prepared.clone() }))
@@ -1284,16 +1370,9 @@ async fn a_parent_arriving_after_storage_commit_does_not_prevent_publication() -
         if reader_loads_snapshot {
             node.entities.with_state(&states, &events, entity.id(), prepared.clone()).await?;
         }
-        let change = if reader_loads_snapshot {
-            candidate.commit(&node.entities, &events, false).await?
-        } else {
-            candidate.commit(&node.entities, &NoEventReads, false).await?
-        };
-        if reader_loads_snapshot {
-            assert!(change.events().is_empty(), "the committed event is already resident");
-        } else {
-            assert_eq!(change.events(), &[admitted]);
-        }
+        let change =
+            candidate.commit(&node.entities, announcement)?.expect("the write advances storage even when a read loads its state first");
+        assert_eq!(change.events(), &[admitted]);
         assert_eq!(entity.head(), admitted_head);
         assert_eq!(entity.to_state()?, prepared);
         assert_eq!(storage.get_state(entity.id()).await?.payload.state, prepared);
@@ -1325,60 +1404,44 @@ impl SuspenseEvents for CountedHistory<'_> {
 }
 
 #[tokio::test]
-async fn batch_policy_checks_intermediate_states_and_stops_at_first_failure() -> anyhow::Result<()> {
+async fn batch_prepares_the_complete_write_without_publishing_it() -> anyhow::Result<()> {
     let fixture = Fixture::new().await?;
     let resident = Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet::default());
     fixture.commit_event(resident.clone()).await?;
-    let accepted = Event::update(
+    let first = Event::update(
         fixture.entity.id(),
         Clock::singleton(&fixture.genesis),
         AuthorId::Unknown,
-        OperationSet(vec![value_operation("allowed")?]),
+        OperationSet(vec![value_operation("first")?]),
     );
-    let denied = Event::update(
+    let intermediate = Event::update(
         fixture.entity.id(),
-        Clock::singleton(&accepted),
+        Clock::singleton(&first),
         AuthorId::Unknown,
-        OperationSet(vec![value_operation("forbidden")?]),
+        OperationSet(vec![value_operation("intermediate")?]),
     );
-    let later = Event::update(
+    let last = Event::update(
         fixture.entity.id(),
-        Clock::singleton(&denied),
+        Clock::singleton(&intermediate),
         AuthorId::Unknown,
-        OperationSet(vec![value_operation("allowed again")?]),
+        OperationSet(vec![value_operation("last")?]),
     );
     let getter = CountedHistory { inner: &fixture.events, tip: resident.id(), tip_reads: 0.into() };
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    let mut events: Vec<_> = [&accepted, &denied, &later].into_iter().cloned().map(Attested::from).collect();
-    let mut checked = Vec::new();
-    let error = candidate
-        .apply_events(&getter, &mut events, |event| {
-            let value = candidate.after().property_value(&property());
-            checked.push((event.id(), value.clone()));
-            if value == Some(Value::String("forbidden".into())) {
-                return Err(MutationError::InvalidUpdate("policy denied intermediate state"));
-            }
-            Ok(Some(proto::Attestation(vec![7])))
-        })
-        .await
-        .unwrap_err();
-    assert!(matches!(error, MutationError::InvalidUpdate("policy denied intermediate state")));
-    assert_eq!(
-        checked,
-        vec![(accepted.id(), Some(Value::String("allowed".into()))), (denied.id(), Some(Value::String("forbidden".into()))),]
-    );
-    assert_eq!(events[0], Attested::opt(accepted.clone(), Some(proto::Attestation(vec![7]))));
-    assert!(events[1].attestations.is_empty());
-    assert!(events[2].attestations.is_empty());
+    let events: Vec<_> = [&first, &intermediate, &last].into_iter().cloned().map(Attested::from).collect();
+    candidate.apply_events(&getter, &events).await?;
+    assert_eq!(candidate.read().property_value(&property())?, Some(Value::String("last".into())));
+    assert_eq!(candidate.head(), Clock::from_events([&resident, &last]));
+    assert_eq!(candidate.data().events(), events, "the whole batch is retained for admission and storage");
     assert_eq!(getter.tip_reads.load(std::sync::atomic::Ordering::Relaxed), 1, "the batch uses one comparison");
-    assert_eq!(fixture.entity.head(), Clock::singleton(&resident), "the failed fork was not published");
+    assert_eq!(fixture.entity.head(), Clock::singleton(&resident), "preparing the write does not publish it");
     assert_eq!(fixture.storage.get_state(fixture.entity.id()).await?.payload.state, fixture.entity.to_state()?);
-    assert!(fixture.storage.get_events(vec![accepted.id(), denied.id(), later.id()]).await?.is_empty());
+    assert!(fixture.storage.get_events(vec![first.id(), intermediate.id(), last.id()]).await?.is_empty());
     Ok(())
 }
 
 #[tokio::test]
-async fn unsorted_batch_is_rejected_before_application_or_policy_checks() -> anyhow::Result<()> {
+async fn unsorted_batch_is_rejected_before_application() -> anyhow::Result<()> {
     let fixture = Fixture::new().await?;
     let parent =
         Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("parent")?]));
@@ -1386,17 +1449,16 @@ async fn unsorted_batch_is_rejected_before_application_or_policy_checks() -> any
         Event::update(fixture.entity.id(), Clock::singleton(&parent), AuthorId::Unknown, OperationSet(vec![value_operation("child")?]));
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
     let before = candidate.to_state()?;
-    let mut events = vec![Attested::from(child), Attested::from(parent)];
-    let error =
-        candidate.apply_events(&NoEventReads, &mut events, |_| panic!("an unsorted batch must not reach policy checks")).await.unwrap_err();
+    let events = vec![Attested::from(child), Attested::from(parent)];
+    let error = candidate.apply_events(&NoEventReads, &events).await.unwrap_err();
     assert!(matches!(error, MutationError::InvalidUpdate("event batch must be in causal order")));
     assert_eq!(candidate.to_state()?, before);
-    assert!(events.iter().all(|event| event.attestations.is_empty()));
+    assert!(candidate.data().events().is_empty(), "failed preparation retains no events for storage");
     Ok(())
 }
 
 #[tokio::test]
-async fn batch_preparation_failure_changes_nothing_and_runs_no_policy_checks() -> anyhow::Result<()> {
+async fn batch_preparation_failure_changes_nothing() -> anyhow::Result<()> {
     let fixture = Fixture::new().await?;
     let accepted =
         Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("first")?]));
@@ -1409,17 +1471,16 @@ async fn batch_preparation_failure_changes_nothing_and_runs_no_policy_checks() -
     );
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
     let before = candidate.to_state()?;
-    let mut events = vec![Attested::from(accepted), Attested::from(failed)];
-    let error =
-        candidate.apply_events(&fixture.events, &mut events, |_| panic!("preparation must finish before policy checks")).await.unwrap_err();
+    let events = vec![Attested::from(accepted), Attested::from(failed)];
+    let error = candidate.apply_events(&fixture.events, &events).await.unwrap_err();
     assert!(matches!(error, MutationError::RetrievalError(RetrievalError::EventNotFound(id)) if id == missing));
     assert_eq!(candidate.to_state()?, before);
-    assert!(events.iter().all(|event| event.attestations.is_empty()));
+    assert!(candidate.data().events().is_empty(), "failed preparation retains no events for storage");
     Ok(())
 }
 
 #[tokio::test]
-async fn one_comparison_prepares_and_persists_a_concurrent_batch() -> anyhow::Result<()> {
+async fn a_concurrent_batch_is_compared_for_preparation_and_for_notification() -> anyhow::Result<()> {
     let fixture = Fixture::new().await?;
     let resident = Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet::default());
     fixture.commit_event(resident.clone()).await?;
@@ -1445,7 +1506,11 @@ async fn one_comparison_prepares_and_persists_a_concurrent_batch() -> anyhow::Re
     )
     .await?
     .expect("the batch applied");
-    assert_eq!(getter.tip_reads.load(std::sync::atomic::Ordering::Relaxed), 1, "persistence must use the prepared fork");
+    assert_eq!(
+        getter.tip_reads.load(std::sync::atomic::Ordering::Relaxed),
+        2,
+        "one comparison prepares the write; another determines which retained events to announce"
+    );
     assert_eq!(fixture.entity.head(), Clock::from_events([&resident, &b]));
     assert_eq!(fixture.entity.property_value(&property())?, Some(Value::String("second".into())));
     assert_eq!(change.into_parts().1, vec![Attested::from(a), Attested::from(b)]);
@@ -1453,7 +1518,7 @@ async fn one_comparison_prepares_and_persists_a_concurrent_batch() -> anyhow::Re
 }
 
 #[tokio::test]
-async fn batch_checks_concurrent_events_before_later_operations_in_the_same_layer() -> anyhow::Result<()> {
+async fn batch_combines_concurrent_memberships_and_retains_old_and_duplicate_payloads() -> anyhow::Result<()> {
     let fixture = Fixture::new().await?;
     let ancestor = Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet::default());
     fixture.commit_event(ancestor.clone()).await?;
@@ -1473,8 +1538,8 @@ async fn batch_checks_concurrent_events_before_later_operations_in_the_same_laye
         OperationSet(vec![Operation::Membership(Membership::Add(third_model))]),
     );
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    // Old inputs below the loaded history and duplicates still get policy checks without shifting the next event's layers.
-    let mut events = vec![
+    // Old and duplicate inputs remain available for storage without disturbing the new events' layers.
+    let events = vec![
         Attested::from(fixture.genesis.clone()),
         Attested::from(ancestor.clone()),
         Attested::from(resident.clone()),
@@ -1482,24 +1547,9 @@ async fn batch_checks_concurrent_events_before_later_operations_in_the_same_laye
         Attested::from(a.clone()),
         Attested::from(b.clone()),
     ];
-    let mut checked = Vec::new();
-    candidate
-        .apply_events(&fixture.events, &mut events, |event| {
-            checked.push((event.id(), candidate.after().memberships()));
-            Ok(None)
-        })
-        .await?;
-    assert_eq!(
-        checked,
-        vec![
-            (fixture.genesis.id(), std::collections::BTreeSet::from([model_a()])),
-            (ancestor.id(), std::collections::BTreeSet::from([model_a()])),
-            (resident.id(), std::collections::BTreeSet::from([model_a()])),
-            (a.id(), std::collections::BTreeSet::from([model_a(), model_b()])),
-            (a.id(), std::collections::BTreeSet::from([model_a(), model_b()])),
-            (b.id(), std::collections::BTreeSet::from([model_a(), model_b(), third_model])),
-        ]
-    );
+    candidate.apply_events(&fixture.events, &events).await?;
+    assert_eq!(candidate.read().memberships(), std::collections::BTreeSet::from([model_a(), model_b(), third_model]));
+    assert_eq!(candidate.data().events(), events);
     assert_eq!(candidate.head(), Clock::from_events([&a, &b]));
     Ok(())
 }
@@ -1511,9 +1561,9 @@ async fn batch_extension_does_not_fetch_the_existing_head() -> anyhow::Result<()
     let second = Event::update(fixture.entity.id(), Clock::singleton(&first), AuthorId::Unknown, OperationSet::default());
     let expected_head = Clock::singleton(&second);
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    let mut events = vec![Attested::from(first), Attested::from(second)];
+    let events = vec![Attested::from(first), Attested::from(second)];
     // An ephemeral node may have adopted this state without storing its head event.
-    candidate.apply_events(&NoEventReads, &mut events, |_| Ok(None)).await?;
+    candidate.apply_events(&NoEventReads, &events).await?;
     assert_eq!(candidate.head(), expected_head);
     Ok(())
 }
@@ -1529,15 +1579,162 @@ async fn supplied_batch_can_exceed_the_single_event_history_budget() -> anyhow::
         events.push(Attested::from(event));
     }
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    let count = events.len();
-    let mut checks = 0;
-    candidate
-        .apply_events(&fixture.events, &mut events, |_| {
-            checks += 1;
-            Ok(None)
-        })
-        .await?;
-    assert_eq!(checks, count);
+    candidate.apply_events(&fixture.events, &events).await?;
+    assert_eq!(candidate.data().events(), events);
     assert_eq!(candidate.head(), head);
+    Ok(())
+}
+
+/// Admission depends on the resident's current value, so catch-up can revoke permission for a pending delivery.
+#[derive(Clone, Default)]
+struct RejectAfterRefresh {
+    checks: Arc<std::sync::Mutex<Vec<(EntityId, Vec<proto::Attestation>, Option<Value>)>>>,
+}
+
+impl RejectAfterRefresh {
+    fn check<SE: StorageEngine>(
+        &self,
+        node: &Node<SE, Self>,
+        peer: EntityId,
+        entity_id: EntityId,
+        attestations: &[proto::Attestation],
+    ) -> Result<(), crate::policy::AccessDenied> {
+        let value = node.entities.get(&entity_id).and_then(|entity| entity.property_value(&property()).ok().flatten());
+        self.checks.lock().unwrap().push((peer, attestations.to_vec(), value.clone()));
+        if value == Some(Value::String("blocked".into())) {
+            return Err(crate::policy::AccessDenied::ByPolicy("delivery revoked after catch-up"));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl PolicyAgent for RejectAfterRefresh {
+    type ContextData = &'static crate::policy::DefaultContext;
+
+    fn sign_request<SE: StorageEngine, C: crate::util::Iterable<Self::ContextData>>(
+        &self,
+        _: &crate::node::NodeInner<SE, Self>,
+        _: &C,
+        _: &proto::NodeRequest,
+    ) -> Result<Vec<proto::AuthData>, crate::policy::AccessDenied> {
+        Ok(Vec::new())
+    }
+
+    async fn check_request<SE: StorageEngine, A: crate::util::Iterable<proto::AuthData> + Send + Sync>(
+        &self,
+        _: &Node<SE, Self>,
+        _: &A,
+        _: &proto::NodeRequest,
+    ) -> Result<Vec<Self::ContextData>, crate::error::ValidationError> {
+        Ok(Vec::new())
+    }
+
+    fn check_write_event<SE: StorageEngine>(
+        &self,
+        _: &Node<SE, Self>,
+        _: &Self::ContextData,
+        _: Option<crate::entity::EntityStateRef<'_>>,
+        _: crate::entity::EntityStateRef<'_>,
+    ) -> Result<(), crate::policy::AccessDenied> {
+        panic!("a subscription delivery has no writer credentials")
+    }
+
+    fn validate_received_event<SE: StorageEngine>(
+        &self,
+        node: &Node<SE, Self>,
+        peer: &EntityId,
+        event: &Attested<Event>,
+    ) -> Result<(), crate::policy::AccessDenied> {
+        self.check(node, *peer, event.payload.entity_id, &event.attestations)
+    }
+
+    fn validate_received_state<SE: StorageEngine>(
+        &self,
+        node: &Node<SE, Self>,
+        peer: &EntityId,
+        state: &Attested<proto::EntityState>,
+    ) -> Result<(), crate::policy::AccessDenied> {
+        self.check(node, *peer, state.payload.entity_id, &state.attestations)
+    }
+
+    fn attest_state<SE: StorageEngine>(&self, _: &Node<SE, Self>, _: &proto::EntityState) -> Option<proto::Attestation> { None }
+
+    fn query_predicate<C: crate::util::Iterable<Self::ContextData>>(
+        &self,
+        _: &C,
+    ) -> Result<ankql::ast::Predicate<ankql::ast::Resolved>, crate::policy::AccessDenied> {
+        Ok(ankql::ast::Predicate::True)
+    }
+
+    fn check_write(&self, _: &Self::ContextData, _: &Entity, _: Option<&Event>) -> Result<(), crate::policy::AccessDenied> { Ok(()) }
+
+    fn validate_causal_assertion<SE: StorageEngine>(
+        &self,
+        _: &Node<SE, Self>,
+        _: &EntityId,
+        _: &proto::CausalAssertion,
+    ) -> Result<(), crate::policy::AccessDenied> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_received_event_or_snapshot_is_checked_again_after_a_storage_conflict() -> anyhow::Result<()> {
+    for snapshot in [false, true] {
+        let storage = Arc::new(TestStorage::default());
+        let agent = RejectAfterRefresh::default();
+        let node = Node::new(storage.clone(), agent.clone());
+        node.system.wait_loaded().await?;
+        let getter = LocalEventGetter::new(storage.clone(), false);
+        let states = LocalStateGetter::new(storage.clone());
+        let peer = EntityId::from_bytes([5; 32]);
+        let genesis = Event::genesis(
+            None,
+            AuthorId::Unknown,
+            OperationSet(vec![Operation::Membership(Membership::Add(model_a())), value_operation("allowed")?]),
+        );
+        getter.stage_event(genesis.clone());
+        let (entity, _) =
+            NodeApplier::apply_and_commit_events(&node, &peer, &[genesis.into()], &getter).await?.expect("the initial entity").into_parts();
+        let incoming = Event::update(entity.id(), entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("incoming")?]));
+        let candidate = RemoteTrxEntity::edit(&entity)?;
+        candidate.apply_events(&getter, &[incoming.clone().into()]).await?;
+        let incoming_state = candidate.to_state()?;
+        let concurrent = Event::update(entity.id(), entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("blocked")?]));
+        let stored = store_ahead_of_resident(&storage, &entity, &[concurrent]).await?;
+        let attestation = proto::Attestation(vec![7, 8]);
+        let error = if snapshot {
+            getter.stage_event(incoming.clone());
+            let delta = proto::EntityDelta {
+                entity_id: entity.id(),
+                content: proto::DeltaContent::StateSnapshot {
+                    state: proto::StateFragment { state: incoming_state, attestations: proto::AttestationSet(vec![attestation.clone()]) },
+                },
+            };
+            NodeApplier::apply_delta(&node, &peer, delta, &getter, &states).await.unwrap_err()
+        } else {
+            let event = Attested::opt(incoming.clone(), Some(attestation.clone()));
+            let update = proto::SubscriptionUpdateItem {
+                entity_id: entity.id(),
+                content: proto::UpdateContent::EventOnly(vec![event.into()]),
+                predicate_relevance: Vec::new(),
+            };
+            NodeApplier::apply_update(&node, &peer, update, &getter, &states).await.unwrap_err()
+        };
+        assert!(matches!(error, MutationError::AccessDenied(crate::policy::AccessDenied::ByPolicy("delivery revoked after catch-up"))));
+        assert_eq!(storage.refused_commits(), 1);
+        assert_eq!(
+            *agent.checks.lock().unwrap(),
+            vec![
+                (peer, vec![attestation.clone()], Some(Value::String("allowed".into()))),
+                (peer, vec![attestation], Some(Value::String("blocked".into()))),
+            ],
+            "both checks use this node's policy with the original sender and attestations"
+        );
+        assert_eq!(entity.to_state()?, stored);
+        assert_eq!(storage.get_state(entity.id()).await?.payload.state, stored);
+        assert!(storage.get_events(vec![incoming.id()]).await?.is_empty(), "the refused delivery was never committed");
+    }
     Ok(())
 }

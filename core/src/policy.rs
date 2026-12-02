@@ -61,7 +61,7 @@ pub use crate::schema::registration::{PlannedModelPropertyMembership, PlannedUpd
 /// PolicyAgents control access to resources, by:
 /// - signing requests which are sent to other nodes - this may come in the form of a bearer token, or a signature, or some other arbitrary method of authentication as defined by the PolicyAgent
 /// - checking access for requests. If approved, yield a ContextData
-/// - attesting events for requests that were approved
+/// - authorizing proposed entity writes and attesting their resulting states
 /// - validating attestations for events
 ///
 /// Read checks may receive several credentials, one, or none. Implementations
@@ -135,18 +135,17 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
         Ok(None)
     }
 
-    /// Authorize a proposed event, given the entity before the write and the entity after applying the event;
-    /// optionally return an attestation. The entity before is the resident the transaction started from, or, when
-    /// storage refused the write and the event is judged again, that resident once it has taken in what storage holds.
-    /// It is `None` when there is none yet.
+    /// Authorize the proposed entity state against its upstream on this node.
+    /// Called for locally minted and received writes before persistence, and again after a rebase.
+    /// `entity_before` is the resident, or `None` for a creation; `entity_after` includes the pending write.
+    /// These references borrow live state. History already committed on this node needs no further admission.
     fn check_write_event<SE: StorageEngine>(
         &self,
         node: &Node<SE, Self>,
         cdata: &Self::ContextData,
         entity_before: Option<EntityStateRef<'_>>,
         entity_after: EntityStateRef<'_>,
-        event: &proto::Event,
-    ) -> Result<Option<proto::Attestation>, AccessDenied>;
+    ) -> Result<(), AccessDenied>;
 
     /// Validate an event attestation
     /// This could be used to validate that the event has sufficient attestation as to be trusted
@@ -262,16 +261,15 @@ impl PolicyAgent for PermissiveAgent {
         Ok(auth.iterable().map(|_| DEFAULT_CONTEXT).collect())
     }
 
-    /// Create an attestation for an event
+    /// Allow every proposed entity write.
     fn check_write_event<SE: StorageEngine>(
         &self,
         _node: &Node<SE, Self>,
         _cdata: &Self::ContextData,
         _entity_before: Option<EntityStateRef<'_>>,
         _entity_after: EntityStateRef<'_>,
-        _event: &proto::Event,
-    ) -> Result<Option<proto::Attestation>, AccessDenied> {
-        Ok(None)
+    ) -> Result<(), AccessDenied> {
+        Ok(())
     }
 
     fn validate_received_event<SE: StorageEngine>(

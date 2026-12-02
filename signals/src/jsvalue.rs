@@ -1,4 +1,4 @@
-use crate::porcelain::Subscribe;
+use crate::porcelain::{Subscribe, SubscriptionGuard};
 use crate::{Calculated, Get, Mut, Peek, Read, porcelain::subscribe::DynSubscribe};
 use send_wrapper::SendWrapper;
 use std::sync::Arc;
@@ -30,6 +30,7 @@ export class JsValueRead<T = any> {
   free(): void;
   get(): T;
   peek(): T;
+  subscribe(listener: (value: T) => void): SubscriptionGuard;
   get value(): T;
 }
 "#;
@@ -87,13 +88,13 @@ impl JsValueRead {
     #[wasm_bindgen(skip_typescript)]
     pub fn peek(&self) -> JsValue { Peek::<SendWrapper<JsValue>>::peek(&*self.0).take() }
 
+    /// Keep the returned guard alive to receive changes; freeing it unsubscribes the listener.
     #[wasm_bindgen(skip_typescript)]
-    pub fn subscribe(&self, listener: js_sys::Function) -> JsValue {
+    pub fn subscribe(&self, listener: js_sys::Function) -> SubscriptionGuard {
         let listener = SendWrapper::new(listener);
-        let guard = self.0.dyn_subscribe(Box::new(move |value: SendWrapper<JsValue>| {
+        self.0.dyn_subscribe(Box::new(move |value: SendWrapper<JsValue>| {
             let _ = listener.call1(&JsValue::NULL, &value);
-        }));
-        JsValue::from(Box::into_raw(Box::new(guard)) as u32)
+        }))
     }
 
     #[wasm_bindgen(skip_typescript, getter)]

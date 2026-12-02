@@ -67,7 +67,7 @@ async fn an_update_checks_each_parent_without_reading_its_event() -> anyhow::Res
     }
 
     let honest = Event::update(genesis.entity_id, head, AuthorId::Unknown, OperationSet::default());
-    assert_eq!(state.apply_events(&IncomingOnlyGetter::new(&honest), &[&honest]).await?, vec![true]);
+    assert!(state.apply_events(&IncomingOnlyGetter::new(&honest), &[&honest]).await?);
     Ok(())
 }
 
@@ -194,6 +194,152 @@ impl GetEvents for ServedGetter {
     }
 }
 
+fn property_operations(byte: u8, value: &str) -> anyhow::Result<OperationSet> {
+    use crate::property::backend::LWWBackend;
+    use ankurah_proto::{EntityId, Operation};
+    let backend = LWWBackend::new();
+    backend.set(PropertyId::EntityId(EntityId::from_bytes([byte; 32])), Some(Value::String(value.into())));
+    Ok(OperationSet(vec![Operation::Backend { backend: "lww".into(), operations: backend.to_operations()?.unwrap() }]))
+}
+
+#[tokio::test]
+async fn merging_an_extension_copies_its_state_and_keeps_backend_handles_independent() -> anyhow::Result<()> {
+    use crate::property::backend::LWWBackend;
+    use ankurah_proto::EntityId;
+    let genesis = Event::genesis(None, AuthorId::Unknown, property_operations(1, "before")?);
+    let update = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, property_operations(1, "after")?);
+    let resident = EntityState::empty();
+    let history = ServedGetter::of(&[&genesis, &update]);
+    resident.apply_events(&history, &[&genesis]).await?;
+    let prepared = resident.fork();
+    prepared.apply_events(&history, &[&update]).await?;
+    let expected = prepared.to_state()?;
+
+    // The resident may have the base state without its event payload. The update proves descent itself.
+    let incoming = IncomingOnlyGetter::new(&update);
+    assert!(resident.merge_state(&incoming, &prepared).await?);
+    assert_eq!(resident.to_state()?, expected);
+    assert_eq!(*incoming.asked.lock().unwrap(), vec![update.id()]);
+    let property = PropertyId::EntityId(EntityId::from_bytes([1; 32]));
+    prepared.get_backend::<LWWBackend>()?.set(property, Some(Value::String("later edit".into())));
+    assert_eq!(resident.value(&property), Some(Value::String("after".into())));
+    Ok(())
+}
+
+#[tokio::test]
+async fn merging_equal_or_older_state_leaves_the_resident_unchanged() -> anyhow::Result<()> {
+    let genesis = Event::genesis(None, AuthorId::Unknown, property_operations(1, "before")?);
+    let update = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, property_operations(1, "after")?);
+    let history = ServedGetter::of(&[&genesis, &update]);
+    let resident = EntityState::empty();
+    resident.apply_events(&history, &[&genesis]).await?;
+    let older = resident.fork();
+    resident.apply_events(&history, &[&update]).await?;
+    let expected = resident.to_state()?;
+
+    let no_history = ServedGetter::of(&[]);
+    assert!(!resident.merge_state(&no_history, &resident.fork()).await?);
+    assert!(no_history.asked.lock().unwrap().is_empty(), "an equal head needs no payloads or parents");
+    assert!(!resident.merge_state(&history, &older).await?);
+    assert_eq!(resident.to_state()?, expected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn merging_equal_tips_rejects_conflicting_generation_annotations_without_reads() -> anyhow::Result<()> {
+    let genesis = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+    let resident = EntityState::empty();
+    set_head(&resident, Clock::singleton(&genesis));
+    let prepared = resident.fork();
+    set_head(&prepared, Clock::new([(2, genesis.id())])?);
+    let no_history = ServedGetter::of(&[]);
+
+    assert!(matches!(
+        resident.merge_state(&no_history, &prepared).await,
+        Err(MutationError::EventStructure(EventStructureError::GenerationMismatch { event, claimed: 2, known: 1 }))
+            if event == genesis.id()
+    ));
+    assert_eq!(resident.head(), Clock::singleton(&genesis));
+    assert!(no_history.asked.lock().unwrap().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn merging_from_a_matching_base_copies_the_complete_state_without_reads() -> anyhow::Result<()> {
+    use crate::property::backend::LWWBackend;
+    use ankurah_proto::EntityId;
+    let genesis = Event::genesis(None, AuthorId::Unknown, property_operations(1, "base")?);
+    let first = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, property_operations(2, "first")?);
+    let second = Event::update(genesis.entity_id, Clock::singleton(&first), AuthorId::Unknown, property_operations(3, "second")?);
+    let history = ServedGetter::of(&[&genesis, &first, &second]);
+    let resident = EntityState::empty();
+    resident.apply_events(&history, &[&genesis]).await?;
+    let base = resident.head();
+    let prepared = resident.fork();
+    prepared.apply_events(&history, &[&first, &second]).await?;
+
+    let no_history = ServedGetter::of(&[]);
+    assert!(resident.merge_state_from_base(&no_history, &base, &prepared).await?);
+    assert_eq!(resident.to_state()?, prepared.to_state()?);
+    assert!(no_history.asked.lock().unwrap().is_empty());
+    assert!(!resident.merge_state_from_base(&no_history, &base, &prepared).await?);
+    assert!(no_history.asked.lock().unwrap().is_empty(), "publication already happened");
+    let property = PropertyId::EntityId(EntityId::from_bytes([3; 32]));
+    prepared.get_backend::<LWWBackend>()?.set(property, Some(Value::String("later edit".into())));
+    assert_eq!(resident.value(&property), Some(Value::String("second".into())));
+    Ok(())
+}
+
+#[tokio::test]
+async fn state_merges_preserve_divergent_history_and_reuse_the_comparison_reads() -> anyhow::Result<()> {
+    use ankurah_proto::EntityId;
+    let genesis = Event::genesis(None, AuthorId::Unknown, property_operations(1, "base")?);
+    let first = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, property_operations(2, "first")?);
+    let second = Event::update(genesis.entity_id, Clock::singleton(&first), AuthorId::Unknown, property_operations(3, "second")?);
+    let ours = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, property_operations(4, "resident")?);
+    let history = ServedGetter::of(&[&genesis, &first, &second, &ours]);
+    let prepared = EntityState::empty();
+    prepared.apply_events(&history, &[&genesis, &first, &second]).await?;
+
+    for from_base in [false, true] {
+        let resident = EntityState::empty();
+        resident.apply_events(&history, &[&genesis, &ours]).await?;
+        history.asked.lock().unwrap().clear();
+        let changed = if from_base {
+            resident.merge_state_from_base(&history, &Clock::singleton(&genesis), &prepared).await?
+        } else {
+            resident.merge_state(&history, &prepared).await?
+        };
+        assert!(changed);
+        assert_eq!(resident.head(), Clock::from_events([&second, &ours]));
+        for (byte, value) in [(1, "base"), (2, "first"), (3, "second"), (4, "resident")] {
+            assert_eq!(resident.value(&PropertyId::EntityId(EntityId::from_bytes([byte; 32]))), Some(Value::String(value.into())));
+        }
+        let asked = history.asked.lock().unwrap();
+        assert!(asked.contains(&first.id()), "the target head includes an intermediate event");
+        assert!(asked.contains(&second.id()));
+        assert!(asked.contains(&ours.id()));
+        assert_eq!(asked.len(), asked.iter().collect::<BTreeSet<_>>().len(), "comparison and layers share their event cache");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn merging_disjoint_state_is_rejected_without_changing_the_resident() -> anyhow::Result<()> {
+    let ours = Event::genesis(None, AuthorId::Unknown, property_operations(1, "resident")?);
+    let theirs = Event::genesis(None, AuthorId::Unknown, property_operations(1, "unrelated")?);
+    let history = ServedGetter::of(&[&ours, &theirs]);
+    let resident = EntityState::empty();
+    resident.apply_events(&history, &[&ours]).await?;
+    let prepared = EntityState::empty();
+    prepared.apply_events(&history, &[&theirs]).await?;
+    let before = resident.to_state()?;
+
+    assert!(matches!(resident.merge_state(&history, &prepared).await, Err(MutationError::LineageError(LineageError::Disjoint))));
+    assert_eq!(resident.to_state()?, before);
+    Ok(())
+}
+
 /// An update may claim at most one above the head's greatest tip generation, and is refused before any read when it
 /// claims more. The forged update names the tip honestly and the tip's own ancestor at a false generation, which the
 /// comparison alone would never read: it settles a direct extension from the tip's parent links. An honest
@@ -213,8 +359,8 @@ async fn an_update_claiming_more_than_one_above_the_head_is_refused_before_any_r
 
     let served = ServedGetter::of(&[&genesis, &tip, &forged, &concurrent]);
     let state = EntityState::empty();
-    assert_eq!(state.apply_events(&served, &[&genesis]).await?, vec![true]);
-    assert_eq!(state.apply_events(&served, &[&tip]).await?, vec![true]);
+    assert!(state.apply_events(&served, &[&genesis]).await?);
+    assert!(state.apply_events(&served, &[&tip]).await?);
     assert_eq!(state.head(), Clock::singleton(&tip));
 
     served.asked.lock().unwrap().clear();
@@ -230,7 +376,7 @@ async fn an_update_claiming_more_than_one_above_the_head_is_refused_before_any_r
     assert!(served.asked.lock().unwrap().is_empty(), "the bound reads nothing");
     assert_eq!(state.head(), Clock::singleton(&tip));
 
-    assert_eq!(state.apply_events(&served, &[&concurrent]).await?, vec![true]);
+    assert!(state.apply_events(&served, &[&concurrent]).await?);
     assert_eq!(state.head(), Clock::from_events([&tip, &concurrent]));
     Ok(())
 }
@@ -247,13 +393,13 @@ async fn an_update_above_a_lagging_head_is_refused_until_its_chain_is_applied() 
 
     let served = ServedGetter::of(&[&genesis, &first, &second, &third]);
     let state = EntityState::empty();
-    assert_eq!(state.apply_events(&served, &[&genesis]).await?, vec![true]);
+    assert!(state.apply_events(&served, &[&genesis]).await?);
     let error = state.apply_events(&served, &[&third]).await.unwrap_err();
     assert!(matches!(&error, MutationError::LineageError(LineageError::BeyondHead { claimed: 4, head: 1, .. })), "{error}");
     assert_eq!(state.head(), Clock::singleton(&genesis));
 
     for event in [&first, &second, &third] {
-        assert_eq!(state.apply_events(&served, &[event]).await?, vec![true]);
+        assert!(state.apply_events(&served, &[event]).await?);
     }
     assert_eq!(state.head(), Clock::singleton(&third));
     Ok(())
@@ -277,7 +423,7 @@ async fn multi_layer_application_advances_head_only_after_success() -> anyhow::R
     let served = ServedGetter::of(&[&g, &a, &b, &c, &x, &y, &invalid]);
     let state = EntityState::empty();
     for event in [&g, &a, &x, &y] {
-        assert_eq!(state.apply_events(&served, &[event]).await?, vec![true]);
+        assert!(state.apply_events(&served, &[event]).await?);
     }
     assert_eq!(state.head(), Clock::from_events([&a, &y]));
 
@@ -288,7 +434,7 @@ async fn multi_layer_application_advances_head_only_after_success() -> anyhow::R
     ));
     assert_eq!(state.head(), Clock::from_events([&a, &y]));
 
-    assert_eq!(state.apply_events(&served, &[&c]).await?, vec![true]);
+    assert!(state.apply_events(&served, &[&c]).await?);
     assert_eq!(state.head(), Clock::from_events([&c, &y]));
     Ok(())
 }

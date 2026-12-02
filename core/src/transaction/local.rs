@@ -10,10 +10,11 @@ use crate::entity::LocalTrxEntity;
 use crate::model::{Model, MutableBorrow};
 use crate::node::event_admissibility::check_genesis_membership;
 use crate::policy::ContextPolicy;
-use crate::retrieval::{CachedEventGetter, LocalEventGetter};
+use crate::retrieval::CachedEventGetter;
 use crate::storage::{self, StorageTransaction};
 use crate::util::retry::retry_on;
 
+use ankurah_signals::{Mut, Peek, Read};
 use append_only_vec::AppendOnlyVec;
 
 #[cfg(feature = "wasm")]
@@ -21,6 +22,47 @@ use wasm_bindgen::prelude::*;
 
 // Q. When do we want unified vs individual property storage for TypeEngine operations?
 // A. When we start to care about differentiating possible recipients for different properties.
+
+/// Peer delivery is separate from local commit success. Retain the signal returned by `Transaction::peer_sync`
+/// before consuming the transaction to observe the first delivery attempt; failed delivery is not retried here.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "status", content = "error", rename_all = "snake_case")]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+pub enum PeerSyncStatus {
+    /// No local storage commit has been confirmed, so peer delivery has not started.
+    NotStarted,
+    /// Storage accepted the write; local notification or peer delivery is still in progress.
+    Pending,
+    /// All peers selected for this attempt acknowledged it, or no peers required a send.
+    Complete,
+    Failed(String),
+    /// Storage accepted the write, but its commit future was dropped before peer delivery finished.
+    Interrupted,
+}
+
+#[cfg(feature = "wasm")]
+impl From<PeerSyncStatus> for JsValue {
+    fn from(status: PeerSyncStatus) -> Self {
+        serde_wasm_bindgen::to_value(&status).expect("peer synchronization status contains only strings and enum tags")
+    }
+}
+
+#[cfg(feature = "uniffi")]
+#[uniffi::export(callback_interface)]
+pub trait PeerSyncListener: Send + Sync {
+    fn changed(&self, status: PeerSyncStatus);
+}
+
+/// A canceled commit future cannot leave its retained delivery signal permanently pending.
+struct PeerSyncAttempt<'a>(&'a Mut<PeerSyncStatus>);
+
+impl Drop for PeerSyncAttempt<'_> {
+    fn drop(&mut self) {
+        if matches!(self.0.peek(), PeerSyncStatus::Pending) {
+            self.0.set(PeerSyncStatus::Interrupted);
+        }
+    }
+}
 
 #[cfg_attr(feature = "wasm", wasm_bindgen)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Object))]
@@ -32,11 +74,15 @@ pub struct Transaction {
     /// to `entities`; AppendOnlyVec makes appends thread-safe, but does not enforce uniqueness.
     snapshot_creation_lock: Mutex<()>,
     pub(crate) alive: Arc<AtomicBool>,
+    peer_sync: Mut<PeerSyncStatus>,
 }
 
 #[cfg(feature = "wasm")]
 #[wasm_bindgen]
 impl Transaction {
+    #[wasm_bindgen(js_name = "peerSync")]
+    pub fn js_peer_sync(&self) -> ankurah_signals::jsvalue::JsValueRead { self.peer_sync().into() }
+
     #[wasm_bindgen(js_name = "commit")]
     pub async fn js_commit(self) -> Result<(), JsValue> {
         let _ = self.dyncontext.commit_local_trx(&self).await?;
@@ -52,8 +98,12 @@ impl Transaction {
             entities: AppendOnlyVec::new(),
             snapshot_creation_lock: Mutex::new(()),
             alive: Arc::new(AtomicBool::new(true)),
+            peer_sync: Mut::new(PeerSyncStatus::NotStarted),
         }
     }
+
+    /// Observe peer delivery independently of the local commit result. Keep this handle before calling `commit`.
+    pub fn peer_sync(&self) -> Read<PeerSyncStatus> { self.peer_sync.read() }
 
     pub(crate) fn add_entity(&self, entity: LocalTrxEntity) -> &LocalTrxEntity {
         let index = self.entities.push(entity);
@@ -121,6 +171,8 @@ impl Transaction {
         Ok(())
     }
 
+    /// Commit locally and publish to readers, then synchronize the events with peers.
+    /// Observe `peer_sync` for the separate delivery result; a peer refusal does not undo the local write.
     #[must_use]
     pub async fn commit(self) -> Result<(), TransactionError> {
         let _ = self.dyncontext.commit_local_trx(&self).await?;
@@ -158,7 +210,7 @@ impl Transaction {
 }
 
 impl Transaction {
-    /// Validate and commit the transaction, then publish its entity changes.
+    /// Validate and commit locally, publish entity changes, then synchronize the events with peers.
     /// Privileged contexts bypass policy, not epoch or event-validity checks.
     /// The public `commit` reaches this through the context, which supplies the typed node and its auth.
     pub(crate) async fn commit_with<SE, PA>(
@@ -177,14 +229,19 @@ impl Transaction {
         }
 
         let policy = ContextPolicy::new(&node.policy_agent, auth.clone());
+        let relay_credential = match auth {
+            ContextAuth::Sessions(sessions) => Some(sessions.write_credential()?),
+            ContextAuth::Privileged => None,
+        };
 
         let mut entity_events = Vec::new();
-        // Prepare once, outside the retry loop: every attempt writes these exact events, and the first relays them.
+        // Mint once: every storage attempt writes these exact events; peers receive them only after local success.
         for entity in self.entities.iter() {
             if entity.system_epoch() != epoch {
                 return Err(MutationError::ForeignEntity.into());
             }
-            let events = entity.finalize_events()?;
+            entity.mint_event()?;
+            let events = entity.data().events();
             for event in &events {
                 event.payload.validate_structure()?;
                 check_genesis_membership(&event.payload)?;
@@ -198,40 +255,33 @@ impl Transaction {
         }
 
         // A Node can hold a state without the events under it, so applying a head can read history from a durable peer.
-        // The merge runs under the publication lock and reads local storage only.
         let credentials = policy.credentials();
         let event_getter = CachedEventGetter::new(node, &credentials);
-        let local_events = LocalEventGetter::new(node.storage.clone(), node.durable);
 
-        // The write names upstream's head, so each entity first takes in what upstream gained, then policy judges it.
-        for (entity, events) in &mut entity_events {
-            entity.apply_upstream(&event_getter).await?;
-            let before = entity.before();
-            entity.check_events(&event_getter, |after, event| policy.check_write_event(node, before, after, event)).await?;
-            // Judging attested the entity's own events.
-            *events = entity.events();
+        // Check the complete pending write after incorporating any newer upstream history.
+        for (entity, _) in &entity_events {
+            entity.data().rebase(node, &policy, &event_getter).await?;
         }
 
-        let mut relayed = false;
-        retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
+        let _delivery = PeerSyncAttempt(&self.peer_sync);
+        let attested_events = retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
+            let mut announcements = Vec::new();
+            for (entity, _) in &entity_events {
+                announcements.push(entity.data().events_since_base(&event_getter).await?);
+            }
             let mut storage_trx = node.storage.transaction();
             let mut attested_events = Vec::new();
             for (entity, events) in &entity_events {
-                storage_trx.add_events(&events).await?;
+                storage_trx.add_events(events).await?;
                 let state = EntityState { entity_id: entity.id(), state: entity.to_state()? };
                 let attestation = policy.attest_state(node, &state);
-                storage_trx.set_state(&entity.expected_head(), &Attested::opt(state, attestation)).await?;
+                storage_trx.set_state(&entity.data().base_head(), &Attested::opt(state, attestation)).await?;
                 attested_events.extend_from_slice(events);
             }
 
-            if !relayed {
-                if let ContextAuth::Sessions(sessions) = auth {
-                    node.relay_to_required_peers(&sessions.write_credential()?, self.id.clone(), &attested_events).await?;
-                }
-                relayed = true;
-            }
             let publication = node.commit_publication_lock.lock().await;
             storage_trx.commit().await?;
+            self.peer_sync.set(PeerSyncStatus::Pending);
             // Tests widen the window between the storage commit and the publication, in which a read
             // may load what was committed (tests/tests/publication_window.rs).
             #[cfg(feature = "test-helpers")]
@@ -239,17 +289,27 @@ impl Transaction {
                 tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
             }
             let mut changes = Vec::new();
-            for (entity, _) in &entity_events {
-                if let Some(change) = entity.commit(&node.entities, &local_events, node.durable).await? {
+            for ((entity, _), events) in entity_events.iter().zip(announcements) {
+                if let Some(change) = entity.commit(&node.entities, events)? {
                     changes.push(change);
                 }
             }
             drop(publication);
             node.reactor.notify_change(changes).await;
-            Ok(attested_events.into_iter().map(|event| event.payload).collect())
+            Ok(attested_events)
         }, recover {
-            update_resident_and_rebase(&observed, |id| self.get_trx_entity(id), node, &policy, &event_getter).await?;
-        })
+            update_resident_and_rebase(&observed, |id| self.get_trx_entity(id).map(LocalTrxEntity::data), node, &policy, &event_getter).await?;
+        })?;
+
+        let delivery = match relay_credential {
+            Some(credential) => node.relay_committed_events(&credential, self.id.clone(), &attested_events).await,
+            None => Ok(()),
+        };
+        self.peer_sync.set(match delivery {
+            Ok(()) => PeerSyncStatus::Complete,
+            Err(error) => PeerSyncStatus::Failed(error.to_string()),
+        });
+        Ok(attested_events.into_iter().map(|event| event.payload).collect())
     }
 }
 
@@ -268,6 +328,15 @@ impl Drop for Transaction {
 #[cfg(feature = "uniffi")]
 #[uniffi::export(async_runtime = "tokio")]
 impl Transaction {
+    #[uniffi::method(name = "peer_sync_status")]
+    pub fn uniffi_peer_sync_status(&self) -> PeerSyncStatus { self.peer_sync.peek() }
+
+    #[uniffi::method(name = "subscribe_peer_sync")]
+    pub fn uniffi_subscribe_peer_sync(&self, listener: Box<dyn PeerSyncListener>) -> Arc<ankurah_signals::SubscriptionGuard> {
+        use ankurah_signals::Subscribe;
+        Arc::new(self.peer_sync.subscribe(move |status| listener.changed(status)))
+    }
+
     /// Commit the transaction (UniFFI version - uses Arc<Self>)
     /// Simply borrows self and calls commit_local_trx - the alive flag prevents double commits
     #[uniffi::method(name = "commit")]

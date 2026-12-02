@@ -7,7 +7,6 @@ use crate::{
     },
     error::{MutationError, RetrievalError, StateError},
     property::{backend::PropertyBackend, PropertyError},
-    retrieval::GetEvents,
     schema::SystemEpoch,
 };
 use ankurah_proto::{Attested, AuthorId, Clock, EntityId, Event, Membership, ModelId, Operation, OperationSet, State};
@@ -37,13 +36,7 @@ pub(in crate::entity) struct LocalTrxEntityInner {
 
 impl LocalTrxEntity {
     pub(crate) fn new(system: Option<EntityId>, author: AuthorId, epoch: SystemEpoch, alive: Arc<AtomicBool>) -> Self {
-        Self(Arc::new(LocalTrxEntityInner {
-            system,
-            author,
-            data: TrxEntity::empty(epoch),
-            alive,
-            staged_memberships: Mutex::default(),
-        }))
+        Self(Arc::new(LocalTrxEntityInner { system, author, data: TrxEntity::empty(epoch), alive, staged_memberships: Mutex::default() }))
     }
 
     pub(crate) fn edit(entity: &Entity, author: AuthorId, alive: Arc<AtomicBool>) -> Result<Self, PropertyError> {
@@ -104,28 +97,16 @@ impl LocalTrxEntity {
     /// Mint one event from pending edits and append it to the retained events.
     /// The first call for an unassigned creation mints genesis; later calls mint updates.
     /// Identity demand may mint genesis before commit preparation. Storage retries reuse the retained events.
-    pub(crate) fn mint_event(&self) -> Result<(), MutationError> {
-        self.0.mint_event(&mut self.0.data.events.lock().unwrap())
-    }
+    pub(crate) fn mint_event(&self) -> Result<(), MutationError> { self.0.mint_event(&mut self.0.data.events.lock().unwrap()) }
 
     pub(crate) fn data(&self) -> &TrxEntity { &self.0.data }
 
     pub(crate) fn rollback(&self) { self.0.data.rollback(RolledBackCreation::Local(self.0.clone())); }
 
-    /// Merge into upstream after storage has accepted the write, then redirect views to the resident entity. Upstream
-    /// takes our state whole only while it is still at the current base head. Returns the change to announce,
-    /// or `None` when there is nothing left to announce.
-    pub(crate) async fn commit<G>(
-        &self,
-        entities: &WeakEntitySet,
-        getter: &G,
-        nothing_else_published: bool,
-    ) -> Result<Option<EntityChange>, MutationError>
-    where
-        G: GetEvents + Send + Sync,
-    {
-        let (resident, events) = self.0.data.commit(entities, getter, nothing_else_published).await?;
-        Ok((!events.is_empty()).then(|| EntityChange::new(Entity::from_resident(resident), events)))
+    /// Publish after storage accepts and redirect views. Announce the events selected before this storage attempt,
+    /// returning `None` only when the write did not advance the base.
+    pub(crate) fn commit(&self, entities: &WeakEntitySet, events: Vec<Attested<Event>>) -> Result<Option<EntityChange>, MutationError> {
+        Ok(self.0.data.commit(entities, events)?.map(|(resident, events)| EntityChange::new(Entity::from_resident(resident), events)))
     }
 }
 

@@ -178,8 +178,6 @@ where SE: StorageEngine + Send + Sync + 'static
         }
 
         // TODO - see if we can use the Model derive macro for a SysCatalogItem model rather than doing this manually
-        let storage = self.0.storage.clone();
-
         // The root genesis alone has no parent system to bind.
         let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let pending = crate::entity::LocalTrxEntity::new(None, proto::AuthorId::Unknown, self.0.entities.system_epoch(), alive);
@@ -188,14 +186,12 @@ where SE: StorageEngine + Send + Sync + 'static
         let lww_backend = pending.get_backend::<LWWBackend>().expect("LWW Backend should exist");
         lww_backend.set(PropertyId::System(proto::SystemProperty::Item), proto::sys::Item::SysRoot.into_value()?);
 
-        let mut events = pending.finalize_events()?;
-        let attested_event = &mut events[0];
-        let system_entity = crate::entity::RemoteTrxEntity::new(&attested_event.payload, self.0.entities.system_epoch())?;
-        let event_getter = LocalEventGetter::new(storage.clone(), true);
-        system_entity.apply_events(&event_getter, std::slice::from_mut(attested_event), |_| Ok(None)).await?;
-        let attested_state: Attested<EntityState> = EntityState { entity_id: system_entity.id(), state: system_entity.to_state()? }.into();
-        self.store_root(attested_state.clone(), events).await?;
-        let (system_entity, _) = system_entity.commit(&self.0.entities, &event_getter, false).await?.into_parts();
+        pending.mint_event()?;
+        let events = pending.data().events();
+        let attested_state: Attested<EntityState> = EntityState { entity_id: pending.id(), state: pending.to_state()? }.into();
+        self.store_root(attested_state.clone(), events.clone()).await?;
+        pending.commit(&self.0.entities, events)?;
+        let system_entity = pending.read();
 
         self.0.items.write().unwrap().push(system_entity);
         *self.0.root.write().unwrap() = Some(attested_state);

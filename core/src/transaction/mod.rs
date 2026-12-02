@@ -3,7 +3,9 @@ mod local;
 pub(crate) mod remote;
 
 pub use error::TransactionError;
-pub use local::Transaction;
+#[cfg(feature = "uniffi")]
+pub use local::PeerSyncListener;
+pub use local::{PeerSyncStatus, Transaction};
 
 use crate::entity::TrxEntity;
 use crate::internal::prelude::*;
@@ -16,15 +18,14 @@ use std::collections::BTreeMap;
 
 /// Ready a refused write to try again: each upstream behind storage takes in what storage holds, then each transaction
 /// entity rebases onto its upstream.
-pub(crate) async fn update_resident_and_rebase<'a, T, SE, PA, C, G>(
+pub(crate) async fn update_resident_and_rebase<'a, SE, PA, C, G>(
     observed: &BTreeMap<EntityId, Option<Attested<EntityState>>>,
-    find: impl Fn(&EntityId) -> Option<&'a T>,
+    find: impl Fn(&EntityId) -> Option<&'a TrxEntity>,
     node: &Node<SE, PA>,
     policy: &ContextPolicy<'_, PA, C>,
     getter: &G,
 ) -> Result<(), MutationError>
 where
-    T: TrxEntity + 'a,
     SE: StorageEngine + 'static,
     PA: PolicyAgent,
     C: Signal + Peek<Vec<PA::ContextData>>,
@@ -34,16 +35,23 @@ where
     // every change together, before a failure or a rebase can end the commit.
     let caught_up = join_all(observed.iter().filter_map(|(id, stored)| {
         let entity = find(id)?;
-        let upstream = entity.upstream()?;
+        let stored_head = stored.as_ref().map(|stored| stored.payload.state.head.clone()).unwrap_or_default();
+        if stored_head == entity.base_head() {
+            return None;
+        }
         Some(async move {
             // Storage holds nothing for an entity we forked: another Node removed it, and this write can never land.
             let stored = stored.as_ref().ok_or(RetrievalError::EntityNotFound(*id))?;
-            let applied = upstream.apply_head(&entity.event_getter(getter), &stored.payload.state.head).await?;
-            Ok::<_, MutationError>((entity, applied.then_some(upstream)))
+            let getter = entity.event_getter(getter);
+            let resident = node.entities.update_resident(&getter, &stored.payload).await?;
+            // Another delivery may have stored this creation since the transaction began.
+            let upstream = entity.attach_upstream(resident).clone();
+            Ok::<_, MutationError>((entity, upstream))
         })
     }))
     .await;
-    let updated = caught_up.iter().flatten().filter_map(|(_, upstream)| upstream.clone());
+    // The transaction's base fell behind even if a silent read already loaded the stored state into its resident.
+    let updated = caught_up.iter().flatten().map(|(_, upstream)| upstream.clone());
     node.reactor.notify_change(updated.map(|upstream| EntityChange::new(Entity::from_resident(upstream), Vec::new())).collect()).await;
 
     // Then every entity rebases onto its upstream, all at once.

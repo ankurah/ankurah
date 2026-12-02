@@ -293,12 +293,11 @@ impl PolicyAgent for JwtAgent {
         cdata: &Self::ContextData,
         entity_before: Option<EntityStateRef<'_>>,
         entity_after: EntityStateRef<'_>,
-        _event: &proto::Event,
-    ) -> Result<Option<proto::Attestation>, AccessDenied> {
+    ) -> Result<(), AccessDenied> {
         if !cdata.is_privileged() {
             self.policy()?.check_write(cdata, entity_before, &entity_after)?;
         }
-        Ok(None)
+        Ok(())
     }
 
     fn validate_received_event<SE: StorageEngine>(

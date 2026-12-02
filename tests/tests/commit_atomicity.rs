@@ -20,20 +20,20 @@ use std::sync::Arc;
 use common::{Album, AlbumView};
 
 /// Permissive except for `check_write_event` on the album collection, where only
-/// the first event is allowed. Used to pin commit failure atomicity: a
+/// the first entity write is allowed. Used to pin commit failure atomicity: a
 /// denial partway through a multi-entity transaction must leave NOTHING
 /// durable.
 #[derive(Clone)]
-struct DenySecondAlbumEventAgent {
+struct DenySecondAlbumWriteAgent {
     album_checks: Arc<AtomicUsize>,
 }
 
-impl DenySecondAlbumEventAgent {
+impl DenySecondAlbumWriteAgent {
     fn new() -> Self { Self { album_checks: Arc::new(AtomicUsize::new(0)) } }
 }
 
 #[async_trait]
-impl PolicyAgent for DenySecondAlbumEventAgent {
+impl PolicyAgent for DenySecondAlbumWriteAgent {
     type ContextData = &'static DefaultContext;
 
     fn sign_request<SE: StorageEngine, C>(
@@ -65,18 +65,17 @@ impl PolicyAgent for DenySecondAlbumEventAgent {
         _node: &NodeInnerAlias<SE, Self>,
         _cdata: &Self::ContextData,
         _entity_before: Option<ankurah::core::entity::EntityStateRef<'_>>,
-        _entity_after: ankurah::core::entity::EntityStateRef<'_>,
-        event: &proto::Event,
-    ) -> Result<Option<proto::Attestation>, AccessDenied> {
+        entity_after: ankurah::core::entity::EntityStateRef<'_>,
+    ) -> Result<(), AccessDenied> {
         // Catalog writes use System models; this workload's only ordinary
         // model is Album, so count the exact allocated model arm without
         // reconstructing identity from its schema label.
-        if event.operations().memberships().any(|proto::Membership::Add(model)| matches!(model, ankurah::ModelId::EntityId(_)))
+        if entity_after.memberships().iter().any(|model| matches!(model, ankurah::ModelId::EntityId(_)))
             && self.album_checks.fetch_add(1, Ordering::SeqCst) >= 1
         {
-            return Err(AccessDenied::ByPolicy("test agent denies the second album event"));
+            return Err(AccessDenied::ByPolicy("test agent denies the second album write"));
         }
-        Ok(None)
+        Ok(())
     }
 
     fn validate_received_event<SE: StorageEngine>(
@@ -118,10 +117,10 @@ impl PolicyAgent for DenySecondAlbumEventAgent {
     }
 }
 
-/// A later event denial must roll back earlier staged writes, leaving no durable events.
+/// Denying a later entity write must leave no durable events from the transaction.
 #[tokio::test]
 async fn test_multi_entity_commit_denial_leaves_nothing_durable() -> Result<()> {
-    let node = Node::new_durable(Arc::new(SledStorageEngine::new_test().unwrap()), DenySecondAlbumEventAgent::new());
+    let node = Node::new_durable(Arc::new(SledStorageEngine::new_test().unwrap()), DenySecondAlbumWriteAgent::new());
     node.system.create().await?;
     let ctx = node.context_async(DEFAULT_CONTEXT).await?;
 
@@ -132,7 +131,7 @@ async fn test_multi_entity_commit_denial_leaves_nothing_durable() -> Result<()> 
     let id2 = album2.id();
 
     let result = trx.commit().await;
-    assert!(result.is_err(), "commit must fail when any event is denied, got {result:?}");
+    assert!(result.is_err(), "commit must fail when any entity write is denied, got {result:?}");
 
     // Failure atomicity: no event for EITHER entity may be durable.
     for (label, id) in [("first", id1), ("second", id2)] {

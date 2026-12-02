@@ -39,14 +39,15 @@ The two transaction types have different capabilities:
 
 | Type | Creation | Editing | Accepts |
 |---|---|---|---|
-| `LocalTrxEntity` | `Pending`: identity is initially unset | `Mut`: retains and forks the resident entity | Property mutations, later frozen into events |
-| `RemoteTrxEntity` | `New`: identity comes from the received genesis | `Mut`: retains and forks the resident entity | Existing events and state snapshots |
+| `LocalTrxEntity` | Identity is established by minting genesis | Forks the resident entity | Property mutations, later minted into events |
+| `RemoteTrxEntity` | Identity comes from received input | Forks the resident entity | Existing events and state snapshots |
 
-Their private `TrxEntityData` holds the common machinery: working state,
-retained events, and system epoch. Only a `LocalTrxEntity` has a readable
-proxy, and it keeps that proxy's bookkeeping itself. Each transaction entity
-owns its own data; sharing the implementation does not share working state
-between transactions.
+Both contain a shared `TrxEntity`: stable identity, once-set upstream, current
+base head, working state, retained events, system epoch, and view lifecycle.
+The local wrapper additionally owns its authoring context, editing lifetime,
+and memberships waiting to be minted. Both wrappers can expose readable proxies.
+Each transaction owns its working state; the shared implementation does not
+share mutable state between transactions.
 
 This structure enforces three boundaries:
 
@@ -113,53 +114,75 @@ nothing is replayed onto a fresh fork.
 
 Five phases execute in order:
 
-**1. Generate events.** Each entity's pending property operations (via
-[`to_operations()`](property-backends.md#the-propertybackend-trait)) and
-membership additions become an event. A creation whose ID was never demanded
-gets a single genesis containing all of them. Otherwise they form an update
-whose parent is the current head, retained alongside any genesis frozen earlier.
-Unchanged edits are skipped, and their views return to the resident entity.
+**1. Mint events.** `mint_event` drains pending property operations and membership
+additions into one event. Its first call for an unassigned creation mints genesis;
+later calls append updates. Identity demand uses this same operation, so there is
+no separate genesis field. A mint with no further edits adds no update. Retries
+retain the exact events already minted.
 
-**2. Take in upstream and authorize.** An edit first applies what its upstream
-gained while the transaction was open, so its write names upstream's head.
-Policy then judges each event, shown upstream as the entity before and the
-entity as that event leaves it. A rejection fails the commit without writing
-anything or changing resident entities.
+**2. Rebase and authorize.** Shared `TrxEntity::rebase` incorporates upstream
+history and advances `base_head`. The working state represents that base plus
+the retained events and their required history. `ContextPolicy` checks the
+complete proposed entity write against the upstream, initially and after each
+rebase. A write already included in the base needs no new admission. Rebase
+performs one pass; storage conflicts drive retries.
 
-**3. Relay to peers.** Attested events are sent to
-[durable peers](node-architecture.md#durable-vs-ephemeral-nodes). The commit
-waits for peer confirmation. A storage retry does not relay them again.
+**3. Persist.** Before opening each storage attempt, select notification events
+absent from the current base. Persist all retained payloads and the prepared
+state atomically, using `base_head` as the storage CAS expectation. When storage
+refuses, all affected residents catch up to its observed states and the reactor
+hears about them, including state already loaded by a silent read. A creation
+may acquire its upstream here after another delivery stored it. Then the
+transaction entities rebase and check policy again before retrying. A denial
+cannot prevent another affected resident from catching up.
 
-**4. Persist.** Events and each entity's working state are persisted atomically
-through one `StorageTransaction`, provided storage still holds the head each
-write expects. When storage refuses because it holds more than a resident does,
-that resident first takes in what storage holds, and the reactor is told
-whatever the commit does next. The transaction entity then takes in the
-resident, policy judges again those of its events that storage does not hold,
-and the write is tried again. An event storage already holds was admitted when
-it was stored, so it is not judged again. Every refused entity's resident
-catches up, even when policy denies another entity's write.
+**4. Publish.** After storage accepts, a resident still at `base_head` takes an
+independent copy of the prepared state. A resident beyond that base already
+contains this successful write: residents only load locally committed states.
+Publication therefore performs no history reads, event application, or policy
+checks. A creation registers its prepared state or uses the resident already
+registered by a reader. Shared commit redirects live proxies and records the
+resident for future reads. The enclosing transaction notifies the reactor of
+what storage gained, regardless of whether publication changed the resident.
+Snapshot-only advancement can notify with an empty event list.
 
-**5. Publish.** After storage commits, compare the resident's head with the
-upstream head the commit started from. If unchanged, copy the prepared state
-under the resident's write lock, preserving its identity and broadcast, without
-another event comparison or application. If the resident advanced, reconcile the
-retained events through ordinary checked application instead. A creation's
-prepared state becomes a newly registered resident entity, as a copy, since
-handles to the transaction's backends can outlive it; if a resident for it is
-already registered, the creation's events are applied to that instead. Redirect
-transaction views and emit change notifications. `EntityChange` packages the
-accepted events without revalidating their history.
-The node serializes storage commit and WeakEntitySet publication; a losing writer
-on the same node cannot retry its commit before the winner publishes. Nodes that
-share storage do not share this lock. Peer waits and reactor notification happen
-outside it.
+The node serializes storage commit and resident publication. Reactor notification
+and peer waits happen outside that lock. Nodes sharing storage do not share the lock.
 
-An incoming `RemoteTransaction` starts at phase 2 with events already supplied
-by the sender and does not relay them back for approval. The enclosing
-`Transaction` or `RemoteTransaction` owns persistence;
-`RemoteTrxEntity::commit()` performs the in-memory publication after storage
-has committed.
+**5. Synchronize peers.** Send events only after local storage, publication, and
+reactor notification finish. The commit result describes the local write.
+Retain `transaction.peer_sync()` before consuming the transaction to observe
+`NotStarted`, `Pending`, `Complete`, `Failed`, or `Interrupted`. A peer refusal
+leaves the local state and views committed. This first implementation waits for
+one delivery attempt; a node-owned retry queue is future work. `Complete` means
+the peers selected for that attempt acknowledged it, or no send was needed; it
+does not promise that an offline peer has received the events.
+`NotStarted` describes delivery before a confirmed local storage commit;
+`Pending` begins when storage accepts the write. A canceled storage operation
+can have an unknown outcome, so `NotStarted` is not proof that nothing was stored.
+
+WASM exposes the retained signal as `transaction.peerSync()`; its `subscribe`
+returns a subscription guard that the caller releases with `free()`. UniFFI
+exposes `peer_sync_status` and `subscribe_peer_sync` with a retained subscription
+guard. These report the same first-attempt status as the Rust signal.
+
+An authenticated `RemoteTransaction` applies supplied events before phase 2 and
+uses the same shared rebase, admission, recovery, and publication operations.
+Every receiving node uses its own policy; a durable sender grants no exemption.
+Locally committed history is not retroactively retracted by this branch, so
+nodes whose policies disagree can retain divergent histories.
+
+### State merging
+
+`EntityState::merge_state` compares the prepared state's head with the current
+head. It copies a strict extension, leaves equal or older history unchanged,
+and applies missing events under a divergent head. The comparison's loaded
+graph is reused to construct causal layers. `merge_state_from_base` accepts a
+known base: it copies while the destination still matches that base, otherwise
+applies the missing history under the prepared head. These operations support
+catch-up; successful storage publication uses the stronger ordering rule above.
+The existing serialized-snapshot `apply_state` still accepts only strict
+extensions; its callers have not silently gained event-fetching behavior.
 
 
 ## Remote Event Application
@@ -196,11 +219,10 @@ operations would then be silently dropped as `StrictAscends`.
 
 ## How Events Are Applied
 
-Local commits and remote delivery use `RemoteTrxEntity::apply_events` to prepare
-and admit events on an isolated fork. `EntityState::apply_events` reconciles
-already-admitted batches with a resident whose head moved before publication.
-Both use the same preparation and backend layer application. Readable `Entity`
-handles do not expose these methods.
+Received events use `RemoteTrxEntity::apply_events` to prepare and apply causal
+layers on isolated working state. Locally minted events already describe the
+working state. Readable `Entity` handles expose neither mutation nor event
+application. Publication after storage does not repeat event preparation.
 
 The head records the event IDs at the frontier of the entity's applied
 history, with a [generation](event-dag.md#generations) for each tip.
@@ -239,14 +261,16 @@ head once. All history reads and layer construction finish before application.
 A preparation error rejects the whole batch without changing state or running
 write-policy checks.
 
-`EventLayers` holds the fully loaded layers and the boundaries for each input
-event. Layers belong to the first supplied event that needs their operations.
-Each event is applied before its write-policy check, so that check sees its own
-resulting state without later events. If an operation or policy check fails,
-the caller discards the transaction fork and none of the batch is committed.
-Other entity items in a received update continue independently.
+`EventLayers` holds natural causal layers, with concurrent events in the same
+layer. Authenticated transaction policy checks the complete resulting write.
+Subscription and query delivery use this node's received-event and received-state
+validation hooks, preserving the original sender and attestations on retry;
+subscriber read credentials do not grant write authority. If application or
+admission fails, the working state is discarded. Other received entity items
+continue independently.
 
-Resident publication retries preparation if the head moved, up to five attempts.
+State merging retries preparation if its destination head moves during history
+retrieval, up to five attempts.
 The comparison's [causal relation](event-dag.md#key-concepts) determines the layers:
 
 | Relation | Action |
@@ -271,15 +295,22 @@ state** -- merging requires the per-operation detail that only events carry
 
 | Relation | Result |
 |----------|--------|
-| `Equal` | `AlreadyApplied` |
-| `StrictDescends` | Load the snapshot's backends and memberships, advance the head -- `Applied` |
-| `StrictAscends` | `Older` |
-| `DivergedSince` | `DivergedRequiresEvents` -- caller must fall back to event-by-event application |
+| `Equal` | `false`: already integrated |
+| `StrictDescends` | `true`: load the snapshot's backends and memberships and advance the head |
+| `StrictAscends` | `false`: older than the current state |
+| `DivergedSince` | `false`: leave state unchanged; merging needs the underlying events |
 | `Disjoint` / `BudgetExceeded` | Error |
 
 When a new state arrives for an entity that may not exist locally yet,
 `WeakEntitySet::with_state` handles the lookup: check the in-memory weak set,
 then local storage, then create from the incoming state if neither has it.
+
+`merge_state` accepts a decoded working state and resolves concurrency by
+applying missing history from its head. If the prepared state strictly descends
+from the destination, it copies the prepared state instead. `merge_state_from_base`
+uses a caller-established base for that copy check and otherwise applies missing
+history. Storage-conflict recovery uses these merge operations; post-storage
+transaction publication needs only the base-head check described above.
 
 
 ## TOCTOU Protection
@@ -299,9 +330,11 @@ fn try_mutate(&self, expected_head: &mut Clock, body: F) -> Result<bool, E> {
 }
 ```
 
-If the head moved, the caller's `expected_head` is updated in place and the
-retry loop re-runs comparison against the fresh value. Both `apply_events` and
-`apply_state` use this pattern. Retries are bounded to 5 attempts.
+If the head moved, `apply_state` repeats comparison against the fresh value.
+`apply_head` and `merge_state` similarly check the head under the write lock
+before applying prepared layers and retry preparation on a conflict. These
+state operations bound their retries to five attempts. Transaction `rebase`
+has no retry loop; the enclosing storage attempt owns conflict recovery.
 
 
 ## Head Clock Evolution

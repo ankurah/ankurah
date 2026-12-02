@@ -3,7 +3,6 @@ use crate::{
     error::{MutationError, RetrievalError, StateError},
     model::View,
     property::PropertyError,
-    retrieval::GetEvents,
     schema::SystemEpoch,
     value::Value,
 };
@@ -167,12 +166,6 @@ pub(crate) struct EntityInner {
 
 impl EntityInner {
     pub(super) fn system_epoch(&self) -> SystemEpoch { self.registry.system_epoch() }
-
-    /// Apply the events under `head` that this resident lacks. Returns whether it applied any.
-    pub(crate) async fn apply_head<E>(&self, getter: &E, head: &Clock) -> Result<bool, MutationError>
-    where E: GetEvents + Send + Sync {
-        self.state.apply_head(getter, head).await
-    }
 }
 
 impl std::fmt::Debug for EntityInner {
