@@ -59,12 +59,13 @@
 //!   application's and the schema author's responsibility. See verdicts 267-D and
 //!   267-B.
 //!
-//! # Constructible-state scope (`ValueEntry::Pending`)
+//! # Local writes (`ValueEntry::Pending`)
 //!
-//! LWW carries a `ValueEntry::Pending` variant for locally extracted but uncommitted
-//! values. These remain read-visible, but cannot be serialized until their
-//! event applies. The laws below cover committed state after `apply_layer`;
-//! local transaction staging is outside their scope.
+//! LWW carries a `ValueEntry::Pending` variant for values extracted into an operation whose
+//! event is not yet known. These remain read-visible, but cannot be serialized until
+//! `finalize_event` supplies that event's id and generation. One law covers this path
+//! ([`law_finalize_matches_apply`]): writing locally and finalizing must leave a backend as
+//! applying the same event would. The other laws cover committed state after `apply_layer`.
 //!
 //! # Adopting the kit
 //!
@@ -123,6 +124,10 @@ pub(crate) trait ConformanceBackend {
     /// in is scratch space owned by the caller; only the returned operations are
     /// used.
     fn stage_write(backend: &Arc<dyn PropertyBackend>, write: &Self::Write) -> Vec<Operation>;
+
+    /// Apply the abstract write to `backend` itself, as a typed setter would. The backend holds it
+    /// as a local change until `to_operations` extracts it. Used by [`law_finalize_matches_apply`].
+    fn write_locally(backend: &Arc<dyn PropertyBackend>, write: &Self::Write);
 
     /// A deterministic list of mutually-concurrent writes for the permutation and
     /// cross-order laws. Each entry becomes one concurrent event branching off a
@@ -271,6 +276,48 @@ pub(crate) fn law_operation_round_trip_across_nodes<B: ConformanceBackend>() {
         "[{}] two nodes fed the same operations must produce byte-identical state buffers",
         B::backend_name()
     );
+}
+
+/// Finalizing matches applying: a backend that takes writes locally, and is then told which event
+/// carries them, ends up as a backend that applied that event.
+///
+/// This is what lets a local transaction store its own working state.
+/// `local` takes each write directly, hands its operations to an event, and is finalized
+/// under that event; `applied` receives the same event through `apply_layer`. After every event,
+/// both must expose identical property values and produce byte-identical state buffers.
+pub(crate) fn law_finalize_matches_apply<B: ConformanceBackend>() {
+    let local = B::new_backend();
+    let applied = B::new_backend();
+
+    // One event per write, then one event that writes the first write's property twice.
+    let writes = B::linear_writes();
+    let mut events_writes: Vec<Vec<B::Write>> = writes.iter().map(|write| vec![write.clone()]).collect();
+    events_writes.push(vec![writes[0].clone(), writes[0].clone()]);
+
+    let mut previous: Option<Event> = None;
+    for (i, event_writes) in events_writes.iter().enumerate() {
+        for write in event_writes {
+            B::write_locally(&local, write);
+        }
+        let ops = local.to_operations().expect("to_operations").expect("a local write must produce operations");
+        let event = make_event(i as u16, B::backend_name(), ops, &previous.iter().collect::<Vec<_>>());
+        local.finalize_event(&event.id(), event.generation());
+
+        crate::test_helpers::apply_backend_event(&*applied, &event).expect("apply_layer");
+        assert_eq!(
+            local.property_values(),
+            applied.property_values(),
+            "[{}] after event {i}, finalized local writes must expose the property values applying their events does",
+            B::backend_name()
+        );
+        assert_eq!(
+            local.to_state_buffer().expect("a finalized backend must serialize"),
+            applied.to_state_buffer().expect("applied to_state_buffer"),
+            "[{}] after event {i}, finalized local writes must produce the state buffer applying their events does",
+            B::backend_name()
+        );
+        previous = Some(event);
+    }
 }
 
 /// Applying an event records its identity where the backend uses host provenance
@@ -460,6 +507,11 @@ mod lww_conformance {
             scratch.to_operations().expect("to_operations").expect("LWW write must produce operations")
         }
 
+        fn write_locally(backend: &Arc<dyn PropertyBackend>, write: &Self::Write) {
+            let lww = backend.clone().as_arc_dyn_any().downcast::<LWWBackend>().expect("backend is LWW");
+            lww.set(prop(write.0), Some(Value::String(write.1.to_string())));
+        }
+
         fn concurrent_writes() -> Vec<Self::Write> {
             // All target the same field so they genuinely conflict.
             vec![("field", "alpha"), ("field", "bravo"), ("field", "charlie")]
@@ -481,6 +533,9 @@ mod lww_conformance {
 
     #[test]
     fn operation_round_trip_across_nodes() { law_operation_round_trip_across_nodes::<LwwAdopter>(); }
+
+    #[test]
+    fn finalize_matches_apply() { law_finalize_matches_apply::<LwwAdopter>(); }
 
     #[test]
     fn provenance() { law_provenance::<LwwAdopter>(); }
@@ -626,6 +681,11 @@ mod yrs_conformance {
             scratch.to_operations().expect("to_operations").expect("yrs write must produce operations")
         }
 
+        fn write_locally(backend: &Arc<dyn PropertyBackend>, write: &Self::Write) {
+            let yrs = backend.clone().as_arc_dyn_any().downcast::<YrsBackend>().expect("backend is Yrs");
+            yrs.insert(&prop(write.0), write.1, write.2).expect("yrs insert");
+        }
+
         fn concurrent_writes() -> Vec<Self::Write> {
             // Concurrent inserts at the same position on the same field: the classic
             // interleaving-prone configuration.
@@ -647,6 +707,9 @@ mod yrs_conformance {
 
     #[test]
     fn operation_round_trip_across_nodes() { law_operation_round_trip_across_nodes::<YrsAdopter>(); }
+
+    #[test]
+    fn finalize_matches_apply() { law_finalize_matches_apply::<YrsAdopter>(); }
 
     #[test]
     fn provenance() { law_provenance::<YrsAdopter>(); }

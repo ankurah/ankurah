@@ -5,7 +5,7 @@ use crate::{JwtContext, JwtKeys, PolicyConfig, SigningKeys};
 use ankql::ast::{Predicate, Resolved};
 use ankurah::signals::{Mut, Read};
 use ankurah_core::{
-    entity::Entity,
+    entity::{Entity, EntityStateRef},
     error::ValidationError,
     node::{Node, NodeInner, WeakNode},
     policy::{AccessDenied, PolicyAgent},
@@ -291,12 +291,12 @@ impl PolicyAgent for JwtAgent {
         &self,
         _node: &Node<SE, Self>,
         cdata: &Self::ContextData,
-        entity_before: &Entity,
-        entity_after: &Entity,
+        entity_before: Option<EntityStateRef<'_>>,
+        entity_after: EntityStateRef<'_>,
         _event: &proto::Event,
     ) -> Result<Option<proto::Attestation>, AccessDenied> {
         if !cdata.is_privileged() {
-            self.policy()?.check_write(cdata, (!entity_before.head().is_empty()).then_some(entity_before), entity_after)?;
+            self.policy()?.check_write(cdata, entity_before, &entity_after)?;
         }
         Ok(None)
     }

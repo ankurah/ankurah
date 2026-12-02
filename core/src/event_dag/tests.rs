@@ -2075,8 +2075,8 @@ mod phase4_mixed_parent_merge {
         }
 
         // Meet = [A], current head = [B]
-        let layers =
-            crate::event_dag::layers::EventLayers::load(accumulator, vec![id_a.clone()], vec![id_b.clone()], &[&ev_e]).await.unwrap();
+        let traversal = crate::event_dag::layers::LayerTraversal::new(accumulator, vec![id_a.clone()], vec![id_b.clone()]);
+        let layers = crate::event_dag::layers::EventLayers::load(traversal, &[&ev_e]).await.unwrap();
         let all_layers = layers.layers();
 
         // Verify we got multiple layers and all events are covered
@@ -3256,7 +3256,8 @@ mod generation_comparison {
         for event in [&root, &head, &first, &last] {
             accumulator.accumulate(event);
         }
-        let layers = EventLayers::load(accumulator, vec![head.id()], vec![head.id()], &[&head, &first, &last]).await.unwrap();
+        let traversal = crate::event_dag::layers::LayerTraversal::new(accumulator, vec![head.id()], vec![head.id()]);
+        let layers = EventLayers::load(traversal, &[&head, &first, &last]).await.unwrap();
         assert_eq!(layers.per_event().map(|layers| layers.len()).collect::<Vec<_>>(), vec![0, 1, 1]);
         let [first_layer, last_layer] = layers.layers() else { panic!("expected the two new writes") };
         assert_eq!(first_layer.to_apply, vec![first.clone()]);

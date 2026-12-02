@@ -1,11 +1,12 @@
-use super::TransactionError;
+use super::{update_resident_and_rebase, TransactionError};
 use crate::entity::RemoteTrxEntity;
 use crate::internal::prelude::*;
 use crate::node::event_admissibility::check_genesis_membership;
 use crate::policy::ContextPolicy;
 use crate::reactor::ChangeNotification;
 use crate::retrieval::{LocalEventGetter, LocalStateGetter};
-use crate::storage::StorageTransaction;
+use crate::storage::{self, StorageTransaction};
+use crate::util::retry::retry_on;
 use ankurah_proto::{Attested, EntityId, EntityState, Event};
 use ankurah_signals::{Peek, Signal};
 use indexmap::{map::Entry, IndexMap};
@@ -14,21 +15,22 @@ use indexmap::{map::Entry, IndexMap};
 pub(crate) struct RemoteTransaction<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal> {
     node: &'a Node<SE, PA>,
     policy: &'a ContextPolicy<'a, PA, C>,
-    storage: SE::Transaction<'a>,
     entities: TransactionEntities,
     state_getter: LocalStateGetter<SE>,
     event_getter: LocalEventGetter<SE>,
     failed: bool,
 }
 
-/// Keep each entity's original state and working fork alive until the transaction finishes or is dropped.
+/// Keep each entity's working fork alive until the transaction finishes or is dropped.
 struct TransactionEntities {
     entries: IndexMap<EntityId, TransactionEntity>,
 }
 
 struct TransactionEntity {
-    before: Entity,
     fork: RemoteTrxEntity,
+    /// Every event this transaction received for the entity, as policy attested it. All of them are stored, one the
+    /// fork already held included.
+    events: Vec<Attested<Event>>,
 }
 
 impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::ContextData>>> RemoteTransaction<'a, SE, PA, C> {
@@ -36,7 +38,6 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         Self {
             node,
             policy,
-            storage: node.storage.transaction(),
             entities: TransactionEntities { entries: IndexMap::new() },
             state_getter: LocalStateGetter::new(node.storage.clone()),
             // Received events must resolve their lineage from local storage only.
@@ -45,20 +46,19 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         }
     }
 
-    /// Reuse the working fork, capturing its original state on first access.
+    /// Reuse the working fork, making it on first access.
     async fn get_entity(&mut self, event: &Event) -> Result<RemoteTrxEntity, MutationError> {
         let entity = match self.entities.entries.entry(event.entity_id) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let fork = RemoteTrxEntity::for_event(&self.node.entities, &self.state_getter, &self.event_getter, event).await?;
-                let before = fork.snapshot();
-                entry.insert(TransactionEntity { before, fork })
+                entry.insert(TransactionEntity { fork, events: Vec::new() })
             }
         };
         Ok(entity.fork.clone())
     }
 
-    /// Apply and authorize one borrowed event and its resulting state, writing both through storage.
+    /// Apply and authorize one borrowed event and its resulting state.
     /// Failure or cancellation poisons the transaction, preventing further additions or commit.
     pub(crate) async fn add_event(&mut self, event: &Attested<Event>) -> Result<(), TransactionError> {
         if self.failed {
@@ -69,20 +69,16 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         event.payload.validate_structure()?;
         check_genesis_membership(&event.payload)?;
         let entity = self.get_entity(&event.payload).await?;
-        let expected_head = entity.head();
 
         let mut event = event.clone();
-        let before = &self.entities.entries[&entity.id()].before;
-        let after = entity.read();
+        let before = entity.before();
+        let after = entity.after();
         entity
             .apply_events(&self.event_getter, std::slice::from_mut(&mut event), |event| {
-                self.policy.check_write_event(self.node, before, &after, event)
+                self.policy.check_write_event(self.node, before, after, event)
             })
             .await?;
-        self.storage.add_events(std::slice::from_ref(&event)).await?;
-        let state = EntityState { entity_id: entity.id(), state: entity.to_state()? };
-        let attestation = self.policy.attest_state(self.node, &state);
-        self.storage.set_state(&expected_head, &Attested::opt(state, attestation)).await?;
+        self.entities.entries[&entity.id()].events.push(event);
         self.failed = false;
         Ok(())
     }
@@ -93,9 +89,52 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         if self.failed {
             return Err(MutationError::TransactionFailed.into());
         }
+        let (node, policy) = (self.node, self.policy);
+
+        retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
+            let mut storage = node.storage.transaction();
+            for entity in self.entities.entries.values() {
+                storage.add_events(&entity.events).await?;
+                let state = EntityState { entity_id: entity.fork.id(), state: entity.fork.to_state()? };
+                let attestation = policy.attest_state(node, &state);
+                storage.set_state(&entity.fork.expected_head(), &Attested::opt(state, attestation)).await?;
+            }
+
+            let publication = node.commit_publication_lock.lock().await;
+            storage.commit().await?;
+            // Tests widen the window between the storage commit and the publication, in which a read
+            // may load what was committed (tests/tests/publication_window.rs).
+            #[cfg(feature = "test-helpers")]
+            if let Some(ms) = std::env::var("ANKURAH_TEST_PUBLICATION_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+                tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            }
+            let mut changes = Vec::new();
+            for (_, entity) in self.entities.entries.drain(..) {
+                let change = entity.fork.commit(&node.entities, &self.event_getter, node.durable).await?;
+                if !change.events().is_empty() {
+                    changes.push(change);
+                }
+            }
+            drop(publication);
+            node.reactor.notify_change(changes).await;
+            Ok(())
         }, recover {
-            update_resident_and_rebase(&observed, |id| self.entities.get(id).map(|entity| &entity.fork), node, policy, &self.event_getter)
-                .await?;
+            update_resident_and_rebase(
+                &observed,
+                |id| self.entities.entries.get(id).map(|entity| &entity.fork),
+                node,
+                policy,
+                &self.event_getter,
+            )
+            .await?;
         })
+    }
+}
+
+impl Drop for TransactionEntities {
+    fn drop(&mut self) {
+        for entity in self.entries.values() {
+            entity.fork.rollback();
+        }
     }
 }

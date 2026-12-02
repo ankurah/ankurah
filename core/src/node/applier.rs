@@ -228,7 +228,8 @@ impl NodeApplier {
     }
 
     /// Adopt an extending snapshot, or merge its accompanying events. Persist both before publishing.
-    /// Each storage conflict retries that decision from a fresh fork; already-applied events do not notify again.
+    /// Each attempt decides from a fresh fork of the resident, which takes in what storage holds when storage refuses
+    /// the write; already-applied events do not notify again.
     /// A concurrent snapshot without accompanying events leaves the resident unchanged.
     async fn apply_and_commit_state<SE, PA, E>(
         node: &Node<SE, PA>,
@@ -242,7 +243,8 @@ impl NodeApplier {
         PA: PolicyAgent + Send + Sync + 'static,
         E: SuspenseEvents + Send + Sync,
     {
-        Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
+        let state_getter = LocalStateGetter::new(node.storage.clone());
+        Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
             let candidate = RemoteTrxEntity::edit(entity)?;
             let expected_head = candidate.head();
             let adopted = candidate.apply_state(event_getter, &snapshot.state).await?;
@@ -273,11 +275,22 @@ impl NodeApplier {
                 let change = candidate.commit(&node.entities, event_getter, false).await?;
                 Ok((!change.events().is_empty()).then_some(change))
             }
+        }, recover {
+            // Storage reports what it holds for the entity it refused; a lock conflict reports nothing.
+            if let Some(stored) = observed.get(&entity.id()) {
+                // An entity we forked must still be in storage.
+                let stored = stored.as_ref().ok_or(RetrievalError::EntityNotFound(entity.id()))?;
+                // The resident takes in what storage holds, and its readers are told even if it held that already, so
+                // nothing a silent read loaded goes unheard. The next attempt forks it from there.
+                let (_, resident) = node.entities.with_state(&state_getter, event_getter, entity.id(), stored.payload.state.clone()).await?;
+                node.reactor.notify_change(vec![EntityChange::new(resident, Vec::new())]).await;
+            }
         })?)
     }
 
     /// Apply and persist the whole batch before publishing. Any application failure discards the fork.
-    /// Storage conflicts retry from a fresh fork.
+    /// Each attempt applies the batch to a fresh fork of the resident, which takes in what storage holds when storage
+    /// refuses the write.
     async fn apply_and_commit_events<SE, PA, E>(
         node: &Node<SE, PA>,
         events: &[Attested<proto::Event>],
@@ -291,7 +304,7 @@ impl NodeApplier {
         let Some(first) = events.first() else { return Ok(None) };
         let entity_id = first.payload.entity_id;
         let state_getter = LocalStateGetter::new(node.storage.clone());
-        Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
+        Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
             let candidate = RemoteTrxEntity::for_event(&node.entities, &state_getter, event_getter, &first.payload).await?;
             let expected_head = candidate.head();
             let mut events = events.to_vec();
@@ -305,6 +318,16 @@ impl NodeApplier {
             storage_trx.commit().await?;
             let change = candidate.commit(&node.entities, event_getter, false).await?;
             Ok((!change.events().is_empty()).then_some(change))
+        }, recover {
+            // Storage reports what it holds for the entity it refused; a lock conflict reports nothing.
+            if let Some(stored) = observed.get(&entity_id) {
+                // An entity we forked must still be in storage.
+                let stored = stored.as_ref().ok_or(RetrievalError::EntityNotFound(entity_id))?;
+                // The resident takes in what storage holds, and its readers are told even if it held that already, so
+                // nothing a silent read loaded goes unheard. The next attempt forks it from there.
+                let (_, resident) = node.entities.with_state(&state_getter, event_getter, entity_id, stored.payload.state.clone()).await?;
+                node.reactor.notify_change(vec![EntityChange::new(resident, Vec::new())]).await;
+            }
         })?)
     }
 

@@ -132,7 +132,7 @@ mod tests {
         property::backend::LWWBackend,
         value::Value,
     };
-    use ankurah_proto::{AuthorId, Clock, EventId, PropertyId};
+    use ankurah_proto::{AuthorId, Clock, Event, EventId, PropertyId};
     use std::sync::atomic::AtomicBool;
 
     #[test]
@@ -147,8 +147,7 @@ mod tests {
         for (property, value) in &expected {
             backend.set(*property, value.clone());
         }
-        let event = crate::test_helpers::commit_backend(&*backend, 3)?;
-        state.set_head(Clock::singleton(&event));
+        state.finalize_event(&Event::genesis(None, AuthorId::Unknown, state.extract_backend_operations()?));
         let entity = Entity::from_resident(entities.get_or_insert_state(EntityId::from_bytes([1; 32]), &state.to_state()?)?.1);
         assert_eq!(entity.values()?, expected.into_iter().collect::<Vec<_>>());
         let temporary = TemporaryEntity::new(entity.id(), &entity.to_state()?)?;

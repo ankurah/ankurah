@@ -5,8 +5,9 @@ use std::{
 
 use ankql::ast::{Predicate, Resolved};
 use ankurah_core::{
-    entity::Entity,
+    entity::EntityStateRef,
     policy::AccessDenied,
+    reactor::AbstractEntity,
     selection::filter::{evaluate_predicate, Filterable},
     util::Iterable,
 };
@@ -186,7 +187,12 @@ impl BoundPolicy {
     }
 
     /// An existing membership must permit both states; a proposed membership cannot authorize itself.
-    pub(crate) fn check_write(&self, context: &JwtContext, before: Option<&Entity>, after: &Entity) -> Result<(), AccessDenied> {
+    pub(crate) fn check_write(
+        &self,
+        context: &JwtContext,
+        before: Option<EntityStateRef<'_>>,
+        after: &(impl AbstractEntity + Filterable),
+    ) -> Result<(), AccessDenied> {
         if context.is_privileged() {
             return Ok(());
         }
@@ -208,7 +214,7 @@ impl BoundPolicy {
                 continue;
             }
             let check = || {
-                if let Some(before) = before {
+                if let Some(before) = &before {
                     rules.check_write_scope(&self.config, context, before)?;
                 }
                 rules.check_write_scope(&self.config, context, after)

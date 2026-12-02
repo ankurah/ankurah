@@ -1,6 +1,6 @@
 use super::{AccessDenied, PolicyAgent};
 use crate::context::ContextAuth;
-use crate::entity::{Entity, TemporaryEntity};
+use crate::entity::{Entity, EntityStateRef, TemporaryEntity};
 use crate::error::{InadmissibleEvent, MutationError};
 use crate::node::Node;
 use crate::selection::filter::evaluate_predicate;
@@ -218,8 +218,8 @@ impl<'a, PA: PolicyAgent, C: Signal + Peek<Vec<PA::ContextData>>> ContextPolicy<
     pub(crate) fn check_write_event<SE: StorageEngine>(
         &self,
         node: &Node<SE, PA>,
-        before: &Entity,
-        after: &Entity,
+        before: Option<EntityStateRef<'_>>,
+        after: EntityStateRef<'_>,
         event: &Event,
     ) -> Result<Option<Attestation>, MutationError> {
         self.check_models(after.memberships())?;

@@ -221,6 +221,22 @@ impl EntityState {
         Err(MutationError::TOCTOUAttemptsExhausted)
     }
 
+    /// Apply the events under `head` that this state lacks, preparing them again if the state moves meanwhile. Returns
+    /// whether it applied any.
+    pub(super) async fn apply_head<E>(&self, getter: &E, head: &Clock) -> Result<bool, MutationError>
+    where E: GetEvents + Send + Sync {
+        const MAX_RETRIES: usize = 5;
+        for _ in 0..MAX_RETRIES {
+            let mut ours = self.head();
+            let layers = EventLayers::prepare_head(getter, head, &ours).await?;
+            match self.apply_prepared_layers(&mut ours, &layers) {
+                Err(MutationError::WriteConflict) => continue,
+                applied => return applied,
+            }
+        }
+        Err(MutationError::TOCTOUAttemptsExhausted)
+    }
+
     /// Apply prepared layers to the same head they were prepared for, updating the expected head.
     pub(super) fn apply_prepared_layers(&self, head: &mut Clock, layers: &[EventLayer]) -> Result<bool, MutationError> {
         let mut state = self.inner.write().unwrap();
@@ -306,6 +322,53 @@ impl EntityState {
 
         warn!("apply_state retries exhausted while chasing moving head");
         Err(MutationError::TOCTOUAttemptsExhausted)
+    }
+
+    /// Merge a prepared state: copy it if it strictly descends from ours, otherwise apply the missing events
+    /// under its head. Equal or older history changes nothing. The prepared state must remain unchanged.
+    pub(super) async fn merge_state<E>(&self, getter: &E, prepared: &EntityState) -> Result<bool, MutationError>
+    where E: GetEvents + Send + Sync {
+        let target = prepared.head();
+        const MAX_RETRIES: usize = 5;
+        for _ in 0..MAX_RETRIES {
+            let mut head = self.head();
+            let comparison = crate::event_dag::compare(getter, &target, &head, DEFAULT_BUDGET).await?;
+            match &comparison.relation {
+                AbstractCausalRelation::Equal | AbstractCausalRelation::StrictAscends => return Ok(false),
+                AbstractCausalRelation::StrictDescends { .. } => {
+                    if self.replace_if_head_matches(&head, prepared) {
+                        return Ok(true);
+                    }
+                }
+                _ => {
+                    let layers = EventLayers::from_comparison(comparison, &target, &head).await?;
+                    match self.apply_prepared_layers(&mut head, &layers) {
+                        Err(MutationError::WriteConflict) => continue,
+                        applied => return applied,
+                    }
+                }
+            }
+        }
+        Err(MutationError::TOCTOUAttemptsExhausted)
+    }
+
+    /// Merge a state prepared on `base`: copy it while we still hold that base; otherwise apply its missing history.
+    /// The caller must establish that `prepared` contains all of `base` and keep it unchanged during the merge.
+    pub(super) async fn merge_state_from_base<E>(
+        &self,
+        getter: &E,
+        base: &Clock,
+        prepared: &EntityState,
+    ) -> Result<bool, MutationError>
+    where E: GetEvents + Send + Sync {
+        let target = prepared.head();
+        if self.head() == target {
+            return Ok(false);
+        }
+        if self.replace_if_head_matches(base, prepared) {
+            return Ok(true);
+        }
+        self.apply_head(getter, &target).await
     }
 }
 

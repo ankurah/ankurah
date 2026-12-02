@@ -2,7 +2,6 @@ mod common;
 
 use ankurah::{Model, Node, Ref};
 use ankurah_core::model::Mutable;
-use ankurah_core::policy::PolicyAgent;
 use ankurah_jwt_auth::{JwtAgent, JwtClaims, JwtContext, JwtKeys, PolicyConfig};
 use ankurah_storage_sled::SledStorageEngine;
 use common::{blog_config_path, make_claims, sign_token};
@@ -187,6 +186,17 @@ async fn test_read_scope_denies_direct_get_for_out_of_scope_resident_entity() ->
 
 #[tokio::test]
 async fn test_update_scope_requires_before_and_after_state() -> anyhow::Result<()> {
+    use ankurah_core::{
+        entity::Entity,
+        error::MutationError,
+        property::backend::{LWWBackend, PropertyBackend},
+        storage::StorageEngine,
+        test_helpers::commit_transaction,
+        transaction::TransactionError,
+        value::Value,
+    };
+    use ankurah_proto as proto;
+
     let config_json = r#"{
         "roles": {
             "AccountWriter": ["manage_scoped_records"]
@@ -207,8 +217,8 @@ async fn test_update_scope_requires_before_and_after_state() -> anyhow::Result<(
     agent.update_config(serde_json::from_str::<PolicyConfig>(config_json)?);
     agent.set_keys(JwtKeys::Signing(keys.clone()));
 
-    let storage = SledStorageEngine::new_test()?;
-    let node = Node::new_durable(Arc::new(storage), agent.clone());
+    let storage = Arc::new(SledStorageEngine::new_test()?);
+    let node = Node::new_durable(storage.clone(), agent.clone());
     node.system.create().await?;
     agent.set_policy(&node, &agent.config()).await?;
 
@@ -231,10 +241,27 @@ async fn test_update_scope_requires_before_and_after_state() -> anyhow::Result<(
     let token = keys.sign(&claims, Duration::from_hours(1))?;
     let context = JwtContext::from_claims(claims, token);
 
-    let event =
-        ankurah::proto::Event::update(denied_record.id(), denied_record.head(), ankurah::proto::AuthorId::Unknown, Default::default());
-    let result = agent.check_write_event(&node, &context, &denied_record, &allowed_record, &event);
-    assert!(result.is_err(), "updates must not retag an out-of-scope row into the caller's scope");
+    // An event that moves a record into the writer's account, as a peer would send it.
+    let model = root.resolve_model_id::<ScopedRecord>().await?;
+    let account = node.catalog.property_id(&model, "account")?.expect("a scoped record has an account");
+    let retag = |record: &Entity| -> anyhow::Result<proto::Attested<proto::Event>> {
+        let backend = LWWBackend::new();
+        backend.set(account, Some(Value::EntityId(allowed_account_id)));
+        let operation = proto::Operation::Backend { backend: "lww".into(), operations: backend.to_operations()?.unwrap() };
+        Ok(proto::Event::update(record.id(), record.head(), proto::AuthorId::Unknown, proto::OperationSet(vec![operation])).into())
+    };
+
+    // A record already in the writer's account may be written.
+    commit_transaction(&node, &context, proto::TransactionId::new(), vec![retag(&allowed_record)?]).await?;
+
+    // One outside it may not, though the event leaves it inside.
+    let stored = storage.get_state(denied_record.id()).await?;
+    let denial = commit_transaction(&node, &context, proto::TransactionId::new(), vec![retag(&denied_record)?]).await.unwrap_err();
+    assert!(
+        matches!(denial.downcast_ref::<TransactionError>(), Some(TransactionError::Mutation(MutationError::AccessDenied(_)))),
+        "updates must not retag an out-of-scope row into the caller's scope: {denial}"
+    );
+    assert_eq!(storage.get_state(denied_record.id()).await?, stored);
 
     Ok(())
 }

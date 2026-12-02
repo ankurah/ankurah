@@ -1,3 +1,4 @@
+use crate::entity::EntityStateRef;
 use crate::error::{NodeDropped, ValidationError};
 use crate::internal::prelude::*;
 use crate::util::Iterable;
@@ -134,14 +135,16 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
         Ok(None)
     }
 
-    /// Authorize a proposed event, seeing the transaction's original state
-    /// and its state after applying the event; optionally return an attestation.
+    /// Authorize a proposed event, given the entity before the write and the entity after applying the event;
+    /// optionally return an attestation. The entity before is the resident the transaction started from, or, when
+    /// storage refused the write and the event is judged again, that resident once it has taken in what storage holds.
+    /// It is `None` when there is none yet.
     fn check_write_event<SE: StorageEngine>(
         &self,
         node: &Node<SE, Self>,
         cdata: &Self::ContextData,
-        entity_before: &Entity,
-        entity_after: &Entity,
+        entity_before: Option<EntityStateRef<'_>>,
+        entity_after: EntityStateRef<'_>,
         event: &proto::Event,
     ) -> Result<Option<proto::Attestation>, AccessDenied>;
 
@@ -264,8 +267,8 @@ impl PolicyAgent for PermissiveAgent {
         &self,
         _node: &Node<SE, Self>,
         _cdata: &Self::ContextData,
-        _entity_before: &Entity,
-        _entity_after: &Entity,
+        _entity_before: Option<EntityStateRef<'_>>,
+        _entity_after: EntityStateRef<'_>,
         _event: &proto::Event,
     ) -> Result<Option<proto::Attestation>, AccessDenied> {
         Ok(None)

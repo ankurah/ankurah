@@ -35,6 +35,8 @@ pub(crate) struct TestStorage {
     pub hold_map_call: Mutex<Option<(usize, Pause)>>,
     pub reject_state_read: Mutex<Option<EntityId>>,
     fail_next_commit: AtomicBool,
+    /// How many commits storage refused because it held another head than a write expected.
+    refused_commits: AtomicUsize,
     fail_next_map_write: AtomicBool,
     fail_next_snapshot_read: Arc<AtomicBool>,
 
@@ -71,6 +73,8 @@ impl TestStorage {
 
     pub fn fail_next_commit(&self) { self.fail_next_commit.store(true, Ordering::SeqCst); }
 
+    pub fn refused_commits(&self) -> usize { self.refused_commits.load(Ordering::SeqCst) }
+
     /// Fail the next map write part way, after the first of its writes.
     pub fn fail_next_map_write(&self) { self.fail_next_map_write.store(true, Ordering::SeqCst); }
 
@@ -86,6 +90,26 @@ impl TestStorage {
     /// The map reads answered since [`record_map_reads`](Self::record_map_reads),
     /// in order, and stop recording.
     pub fn recorded_map_reads(&self) -> Vec<MapRead> { self.map_reads.lock().unwrap().take().expect("map reads were being recorded") }
+}
+
+/// Store `events` and the state they lead `resident` to, as another node sharing `storage` would, leaving the
+/// resident behind. Returns the stored state.
+pub(crate) async fn store_ahead_of_resident(
+    storage: &Arc<TestStorage>,
+    resident: &crate::entity::Entity,
+    events: &[Event],
+) -> anyhow::Result<ankurah_proto::State> {
+    let sibling = crate::entity::RemoteTrxEntity::edit(resident)?;
+    let mut events: Vec<_> = events.iter().cloned().map(Attested::from).collect();
+    let getter = crate::retrieval::LocalEventGetter::new(storage.clone(), false);
+    sibling.apply_events(&getter, &mut events, |_| Ok(None)).await?;
+    let state = sibling.to_state()?;
+
+    let mut transaction = storage.transaction();
+    transaction.set_state(&resident.head(), &Attested::from(EntityState { entity_id: resident.id(), state: state.clone() })).await?;
+    transaction.add_events(&events).await?;
+    transaction.commit().await?;
+    Ok(state)
 }
 
 pub(crate) struct TestStorageTransaction<'a> {
@@ -189,6 +213,7 @@ impl TestStorageTransaction<'_> {
         if self.states.iter().any(|(expected_head, state)| {
             observed[&state.payload.entity_id].as_ref().map(|state| state.payload.state.head.clone()).unwrap_or_default() != *expected_head
         }) {
+            self.storage.refused_commits.fetch_add(1, Ordering::SeqCst);
             return Err(TransactionError::Conflict { observed });
         }
         let mut entities = Vec::new();

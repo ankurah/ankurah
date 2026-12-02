@@ -43,9 +43,10 @@ The two transaction types have different capabilities:
 | `RemoteTrxEntity` | `New`: identity comes from the received genesis | `Mut`: retains and forks the resident entity | Existing events and state snapshots |
 
 Their private `TrxEntityData` holds the common machinery: working state,
-retained events, the transaction's alive flag, system epoch, and coordination
-with its readable proxy. Each transaction entity owns its own data; sharing the
-implementation does not share working state between transactions.
+retained events, and system epoch. Only a `LocalTrxEntity` has a readable
+proxy, and it keeps that proxy's bookkeeping itself. Each transaction entity
+owns its own data; sharing the implementation does not share working state
+between transactions.
 
 This structure enforces three boundaries:
 
@@ -106,12 +107,9 @@ user transaction. They are registered only after their genesis and state persist
 
 ## Local Transaction Commit
 
-Local mutations first become events, then use the same event-application type
-as remote writes: `RemoteTrxEntity`. Here, "remote" describes the input mode
-(existing events); local commit uses it too. The current implementation builds
-a fresh application fork for validation and retries. Reusing the local working
-fork is a follow-up tracked in
-[#509](https://github.com/ankurah/ankurah/issues/509).
+A `LocalTrxEntity` mints its own events and folds each into its working state
+as it is minted, so the state a commit writes is the transaction entity's own:
+nothing is replayed onto a fresh fork.
 
 Five phases execute in order:
 
@@ -122,31 +120,40 @@ gets a single genesis containing all of them. Otherwise they form an update
 whose parent is the current head, retained alongside any genesis frozen earlier.
 Unchanged edits are skipped, and their views return to the resident entity.
 
-**2. Apply and authorize.** Preserve an original snapshot and a working
-`RemoteTrxEntity` per entity. Apply each event and authorize its
-original-to-current state transition. Retain the admitted events and write
-them, with the resulting state, through one `StorageTransaction`. A rejection
-discards the attempt without committing its writes or changing resident entities.
+**2. Take in upstream and authorize.** An edit first applies what its upstream
+gained while the transaction was open, so its write names upstream's head.
+Policy then judges each event, shown upstream as the entity before and the
+entity as that event leaves it. A rejection fails the commit without writing
+anything or changing resident entities.
 
 **3. Relay to peers.** Attested events are sent to
 [durable peers](node-architecture.md#durable-vs-ephemeral-nodes). The commit
 waits for peer confirmation. A storage retry does not relay them again.
 
-**4. Persist.** Events and prepared states are persisted atomically, provided
-storage still matches the heads from which the forks were made. A conflict
-discards the attempt's application forks and repeats validation from the resident entities.
+**4. Persist.** Events and each entity's working state are persisted atomically
+through one `StorageTransaction`, provided storage still holds the head each
+write expects. When storage refuses because it holds more than a resident does,
+that resident first takes in what storage holds, and the reactor is told
+whatever the commit does next. The transaction entity then takes in the
+resident, policy judges again those of its events that storage does not hold,
+and the write is tried again. An event storage already holds was admitted when
+it was stored, so it is not judged again. Every refused entity's resident
+catches up, even when policy denies another entity's write.
 
-**5. Publish.** After storage commits, compare the resident's head with the head
-captured when its working fork was created. If unchanged, copy the prepared state
+**5. Publish.** After storage commits, compare the resident's head with the
+upstream head the commit started from. If unchanged, copy the prepared state
 under the resident's write lock, preserving its identity and broadcast, without
 another event comparison or application. If the resident advanced, reconcile the
-retained events through ordinary checked application instead. A creation transfers
-its prepared state into a newly registered resident entity. Redirect transaction
-views and emit change notifications. `EntityChange` packages the accepted events
-without revalidating their history.
+retained events through ordinary checked application instead. A creation's
+prepared state becomes a newly registered resident entity, as a copy, since
+handles to the transaction's backends can outlive it; if a resident for it is
+already registered, the creation's events are applied to that instead. Redirect
+transaction views and emit change notifications. `EntityChange` packages the
+accepted events without revalidating their history.
 The node serializes storage commit and WeakEntitySet publication; a losing writer
-cannot retry its commit before the winner publishes. Peer waits and reactor
-notification happen outside that lock.
+on the same node cannot retry its commit before the winner publishes. Nodes that
+share storage do not share this lock. Peer waits and reactor notification happen
+outside it.
 
 An incoming `RemoteTransaction` starts at phase 2 with events already supplied
 by the sender and does not relay them back for approval. The enclosing
@@ -168,8 +175,10 @@ protocol):
   extends the resident; otherwise it applies the accompanying event batch.
   Snapshot adoption checks the events against its head without replaying their
   operations. Both paths persist all accompanying events atomically with the
-  resulting state before publication. A write conflict repeats the decision
-  against a fresh fork, and an already-applied batch produces no change notification.
+  resulting state before publication. When storage refuses the write, the
+  resident first takes in what storage holds, which the reactor hears of, and
+  the decision is repeated against a fresh fork of it. An already-applied batch
+  produces no change notification.
 
 **Delta application** (fetch/query responses) similarly comes as either a
 *StateSnapshot* (applied directly) or an *EventBridge* (events connecting the

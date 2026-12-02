@@ -1,4 +1,4 @@
-use super::{MergeTarget, TrxEntity};
+use super::TrxEntity;
 use crate::{
     changes::EntityChange,
     entity::{
@@ -47,12 +47,10 @@ impl LocalTrxEntity {
     }
 
     pub(crate) fn edit(entity: &Entity, author: AuthorId, alive: Arc<AtomicBool>) -> Result<Self, PropertyError> {
-        let upstream = entity.resident()?;
-        let data = TrxEntityData::new(upstream.state.fork(), upstream.system_epoch());
         Ok(Self(Arc::new(LocalTrxEntityInner {
-            origin: Origin::Mut { upstream },
+            system: None,
             author,
-            data,
+            data: TrxEntity::fork(entity.resident()?),
             alive,
             staged_memberships: Mutex::default(),
         })))
@@ -66,7 +64,7 @@ impl LocalTrxEntity {
 
     pub fn system_epoch(&self) -> SystemEpoch { self.0.data.system_epoch }
 
-    pub fn head(&self) -> Clock { self.0.data.state.head() }
+    pub fn head(&self) -> Clock { self.0.data.head() }
 
     pub fn memberships(&self) -> BTreeSet<ModelId> { self.0.data.state.memberships() }
 
@@ -98,36 +96,36 @@ impl LocalTrxEntity {
         self.0.data.state.get_backend::<P>()
     }
 
-    pub fn to_state(&self) -> Result<State, StateError> { self.0.data.state.to_state() }
+    pub fn to_state(&self) -> Result<State, StateError> { self.0.data.to_state() }
 
     /// Read local mutations now, then follow the committed resident entity or rollback outcome.
     pub fn read(&self) -> Entity { self.0.data.read(ProxyTarget::Local(self.0.clone()), || RolledBackCreation::Local(self.0.clone())) }
 
-    /// Finalize pending mutations into events for admission and storage; retries reuse these exact events.
-    pub(crate) fn finalize_events(&self) -> Result<Vec<Attested<Event>>, MutationError> {
-        let creating = self.assigned_id().is_none();
-        let id = self.id();
-        let data = &self.0.data;
-        let mut events = data.events.lock().unwrap();
-        // A genesis frozen just now already took every pending mutation; extracting again is not a no-op,
-        // because yrs re-encodes its whole delete set in every diff.
-        if !creating {
-            let operations = self.0.take_operations()?;
-            if !operations.is_empty() {
-                let event = Event::update(id, data.state.head(), self.0.author.clone(), operations);
-                data.state.finalize_event(&event);
-                events.push(event.into());
-            }
-        }
-        Ok(events.clone())
+    /// Mint one event from pending edits and append it to the retained events.
+    /// The first call for an unassigned creation mints genesis; later calls mint updates.
+    /// Identity demand may mint genesis before commit preparation. Storage retries reuse the retained events.
+    pub(crate) fn mint_event(&self) -> Result<(), MutationError> {
+        self.0.mint_event(&mut self.0.data.events.lock().unwrap())
     }
 
-    pub(crate) fn rollback(&self) { self.0.data.rollback(self.0.upstream(), RolledBackCreation::Local(self.0.clone())); }
+    pub(crate) fn data(&self) -> &TrxEntity { &self.0.data }
 
-    /// Redirect views after the admitted events have been persisted and published.
-    pub(crate) fn committed(&self, entity: &Entity) -> Result<(), PropertyError> {
-        self.0.data.committed(entity.resident()?);
-        Ok(())
+    pub(crate) fn rollback(&self) { self.0.data.rollback(RolledBackCreation::Local(self.0.clone())); }
+
+    /// Merge into upstream after storage has accepted the write, then redirect views to the resident entity. Upstream
+    /// takes our state whole only while it is still at the current base head. Returns the change to announce,
+    /// or `None` when there is nothing left to announce.
+    pub(crate) async fn commit<G>(
+        &self,
+        entities: &WeakEntitySet,
+        getter: &G,
+        nothing_else_published: bool,
+    ) -> Result<Option<EntityChange>, MutationError>
+    where
+        G: GetEvents + Send + Sync,
+    {
+        let (resident, events) = self.0.data.commit(entities, getter, nothing_else_published).await?;
+        Ok((!events.is_empty()).then(|| EntityChange::new(Entity::from_resident(resident), events)))
     }
 }
 
@@ -136,37 +134,40 @@ impl PartialEq for LocalTrxEntity {
 }
 
 impl LocalTrxEntityInner {
-    pub(in crate::entity) fn data(&self) -> &TrxEntityData { &self.data }
+    pub(in crate::entity) fn data(&self) -> &TrxEntity { &self.data }
 
     pub(in crate::entity) fn id(&self) -> EntityId {
-        match &self.origin {
-            Origin::Mut { upstream } => upstream.id,
-            Origin::Pending { genesis, system } => {
-                genesis
-                    .get_or_init(|| {
-                        // Cannot fail: Yrs encoding has no error path, and LWW's bincode encoding of `Value`s cannot fail.
-                        let event = Event::genesis(*system, self.author.clone(), self.take_operations().unwrap());
-                        self.data.state.set_head(Clock::singleton(&event));
-                        self.data.events.lock().unwrap().push(event.clone().into());
-                        event
-                    })
-                    .entity_id
+        if let Some(id) = self.assigned_id() {
+            return id;
+        }
+        let mut events = self.data.events.lock().unwrap();
+        // Another identity request may have minted genesis while we waited.
+        if self.assigned_id().is_none() {
+            // Cannot fail: Yrs encoding has no error path, and LWW's Value encoding cannot fail.
+            self.mint_event(&mut events).unwrap();
+        }
+        self.data.id()
+    }
+
+    pub(in crate::entity) fn assigned_id(&self) -> Option<EntityId> { self.data.assigned_id() }
+
+    /// Holding the event list serializes minting and the first assignment of identity.
+    fn mint_event(&self, events: &mut Vec<Attested<Event>>) -> Result<(), MutationError> {
+        let operations = self.take_operations()?;
+        let event = match self.assigned_id() {
+            None => Event::genesis(self.system, self.author.clone(), operations),
+            Some(id) => {
+                if operations.is_empty() {
+                    return Ok(());
+                }
+                Event::update(id, self.data.head(), self.author.clone(), operations)
             }
-        }
-    }
-
-    pub(in crate::entity) fn assigned_id(&self) -> Option<EntityId> {
-        match &self.origin {
-            Origin::Pending { genesis, .. } => genesis.get().map(|event| event.entity_id),
-            Origin::Mut { upstream } => Some(upstream.id),
-        }
-    }
-
-    fn upstream(&self) -> Option<&Arc<EntityInner>> {
-        match &self.origin {
-            Origin::Pending { .. } => None,
-            Origin::Mut { upstream } => Some(upstream),
-        }
+        };
+        let id = event.entity_id;
+        self.data.state.finalize_event(&event);
+        events.push(event.into());
+        self.data.id.get_or_init(|| id);
+        Ok(())
     }
 
     /// Drain pending property operations and staged memberships into one event's operations.

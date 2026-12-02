@@ -266,8 +266,8 @@ selection or where core evaluates the predicate. Query grants require a named
 
 The row-level half of write scoping: `check_write` gates a local create or edit against
 the current state (core calls it from `Transaction::create`, `get`, and `edit`). After each
-event is applied, `check_write_event` receives the event, the transaction's original state,
-and the resulting entity state; creation has an empty original head. Core calls it in local
+event is applied, `check_write_event` receives the event, the entity before the write,
+and the resulting entity state; a creation has no entity before it. Core calls it in local
 commits and in transactions received from peers. An existing membership must authorize both
 states, so a newly added membership cannot authorize its own addition. JWT adds no
 event-specific check or attestation; other agents may do so in the same hook. Any event or

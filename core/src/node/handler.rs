@@ -2,9 +2,9 @@ use super::Node;
 use crate::{
     error::RetrievalError,
     policy::{AccessDenied, ContextPolicy, PolicyAgent},
-    storage::{self, GetStateResult, StorageEngine},
-    transaction::{remote::RemoteTransaction, TransactionError},
-    util::{retry::retry_on, Iterable},
+    storage::{GetStateResult, StorageEngine},
+    transaction::remote::RemoteTransaction,
+    util::Iterable,
 };
 use ankql::ast::Predicate;
 use ankurah_proto::{Attested, EntityId, Event, EventId, NodeResponseBody, State, TransactionId};
@@ -30,13 +30,11 @@ where
 
     debug!("{node} commiting transaction {id} with {} events", events.len());
     let policy = ContextPolicy::from_credentials(&node.policy_agent, cdata);
-    retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
-        let mut trx = RemoteTransaction::new(node, &policy);
-        for event in &events {
-            trx.add_event(event).await?;
-        }
-        trx.commit().await
-    })?;
+    let mut trx = RemoteTransaction::new(node, &policy);
+    for event in &events {
+        trx.add_event(event).await?;
+    }
+    trx.commit().await?;
     Ok(NodeResponseBody::CommitComplete { id })
 }
 

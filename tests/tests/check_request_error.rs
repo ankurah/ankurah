@@ -65,8 +65,8 @@ impl PolicyAgent for RejectingAgent {
         &self,
         _node: &Node<SE, Self>,
         _cdata: &Self::ContextData,
-        _entity_before: &ankurah::core::entity::Entity,
-        _entity_after: &ankurah::core::entity::Entity,
+        _entity_before: Option<ankurah::core::entity::EntityStateRef<'_>>,
+        _entity_after: ankurah::core::entity::EntityStateRef<'_>,
         _event: &proto::Event,
     ) -> std::result::Result<Option<proto::Attestation>, AccessDenied> {
         Ok(None)

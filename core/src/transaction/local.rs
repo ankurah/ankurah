@@ -197,7 +197,21 @@ impl Transaction {
             }
         }
 
+        // A Node can hold a state without the events under it, so applying a head can read history from a durable peer.
+        // The merge runs under the publication lock and reads local storage only.
+        let credentials = policy.credentials();
+        let event_getter = CachedEventGetter::new(node, &credentials);
+        let local_events = LocalEventGetter::new(node.storage.clone(), node.durable);
+
+        // The write names upstream's head, so each entity first takes in what upstream gained, then policy judges it.
+        for (entity, events) in &mut entity_events {
+            entity.apply_upstream(&event_getter).await?;
+            let before = entity.before();
             entity.check_events(&event_getter, |after, event| policy.check_write_event(node, before, after, event)).await?;
+            // Judging attested the entity's own events.
+            *events = entity.events();
+        }
+
         let mut relayed = false;
         retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
             let mut storage_trx = node.storage.transaction();

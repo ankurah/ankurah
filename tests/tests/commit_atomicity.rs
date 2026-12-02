@@ -64,8 +64,8 @@ impl PolicyAgent for DenySecondAlbumEventAgent {
         &self,
         _node: &NodeInnerAlias<SE, Self>,
         _cdata: &Self::ContextData,
-        _entity_before: &Entity,
-        _entity_after: &Entity,
+        _entity_before: Option<ankurah::core::entity::EntityStateRef<'_>>,
+        _entity_after: ankurah::core::entity::EntityStateRef<'_>,
         event: &proto::Event,
     ) -> Result<Option<proto::Attestation>, AccessDenied> {
         // Catalog writes use System models; this workload's only ordinary

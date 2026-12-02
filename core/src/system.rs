@@ -188,7 +188,7 @@ where SE: StorageEngine + Send + Sync + 'static
         let lww_backend = pending.get_backend::<LWWBackend>().expect("LWW Backend should exist");
         lww_backend.set(PropertyId::System(proto::SystemProperty::Item), proto::sys::Item::SysRoot.into_value()?);
 
-        let mut events = pending.prepare_events()?;
+        let mut events = pending.finalize_events()?;
         let attested_event = &mut events[0];
         let system_entity = crate::entity::RemoteTrxEntity::new(&attested_event.payload, self.0.entities.system_epoch())?;
         let event_getter = LocalEventGetter::new(storage.clone(), true);

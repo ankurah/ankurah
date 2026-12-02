@@ -5,9 +5,10 @@ use crate::{
     policy::PermissiveAgent,
     property::backend::{lww::LWWBackend, PropertyBackend},
     retrieval::LocalEventGetter,
-    test_utils::TestStorage,
+    test_utils::{store_ahead_of_resident, TestStorage},
     value::Value,
 };
+use ankurah_signals::Subscribe;
 use proto::{
     AuthorId, Clock, EntityId, Event, EventId, EventStructureError, Membership, ModelId, Operation, OperationSet, PropertyId, State,
 };
@@ -93,7 +94,7 @@ enum EventIngress {
 
 impl Fixture {
     /// Deliver `events` for the fixture's entity through `ingress`, a state update carrying the current state.
-    async fn deliver(&self, ingress: EventIngress, events: Vec<Event>) -> Result<(), MutationError> {
+    async fn deliver(&self, ingress: EventIngress, events: Vec<Event>) -> Result<Option<EntityChange>, MutationError> {
         let peer = EntityId::from_bytes([5; 32]);
         let states = LocalStateGetter::new(self.storage.clone());
         let fragments = events.into_iter().map(|event| Attested::opt(event, None).into()).collect();
@@ -106,11 +107,11 @@ impl Fixture {
             EventIngress::EventBridge => {
                 let delta =
                     proto::EntityDelta { entity_id: self.entity.id(), content: proto::DeltaContent::EventBridge { events: fragments } };
-                return NodeApplier::apply_delta(&self.node, &peer, delta, &self.events, &states).await.map(|_| ());
+                return NodeApplier::apply_delta(&self.node, &peer, delta, &self.events, &states).await;
             }
         };
         let update = proto::SubscriptionUpdateItem { entity_id: self.entity.id(), content, predicate_relevance: vec![] };
-        NodeApplier::apply_update(&self.node, &peer, update, &self.events, &states).await.map(|_| ())
+        NodeApplier::apply_update(&self.node, &peer, update, &self.events, &states).await
     }
 }
 
@@ -569,6 +570,155 @@ async fn snapshot_retry_without_events_keeps_the_divergent_resident() -> anyhow:
     Ok(())
 }
 
+/// Another node sharing this storage stored the update first, so storage refuses this node's write. The resident takes
+/// in what storage holds, the update with it, and its readers hear of it then; the retry has nothing left to announce.
+#[tokio::test]
+async fn an_update_another_node_already_stored_reaches_a_resident_behind_storage() -> anyhow::Result<()> {
+    for ingress in [EventIngress::EventOnly, EventIngress::StateAndEvent, EventIngress::EventBridge] {
+        let fixture = Fixture::new().await?;
+        let id = fixture.entity.id();
+        let update = Event::update(id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("stored")?]));
+        let stored = store_ahead_of_resident(&fixture.storage, &fixture.entity, std::slice::from_ref(&update)).await?;
+        let subscription = fixture.node.reactor.subscribe();
+        subscription.add_entity_subscriptions([id]);
+        let (updates, heard) = mpsc::channel();
+        let _guard = subscription.subscribe(move |update| updates.send(update).unwrap());
+
+        let change = fixture.deliver(ingress, vec![update]).await?;
+
+        assert!(change.is_none(), "{ingress:?}: the resident took the update when storage refused the write");
+        assert_eq!(fixture.entity.to_state()?, stored, "{ingress:?}");
+        assert_eq!(fixture.storage.get_state(id).await?.payload.state, stored, "{ingress:?}");
+        let heard: Vec<_> = heard.try_iter().flat_map(|update| update.items).map(|item| item.entity.id()).collect();
+        assert_eq!(heard, vec![id], "{ingress:?}");
+    }
+    Ok(())
+}
+
+/// While a delivery's first write waits, a read loads what storage holds into the resident without telling the reactor.
+/// Storage refuses the write. The resident's readers still hear what storage holds, before the delivery is tried again.
+#[tokio::test]
+async fn readers_hear_what_storage_holds_though_a_read_loaded_it_silently() -> anyhow::Result<()> {
+    let fixture = Fixture::new().await?;
+    let id = fixture.entity.id();
+    let theirs = Event::update(id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("stored")?]));
+    let stored = store_ahead_of_resident(&fixture.storage, &fixture.entity, std::slice::from_ref(&theirs)).await?;
+    let delivered = Event::update(id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("delivered")?]));
+    let subscription = fixture.node.reactor.subscribe();
+    subscription.add_entity_subscriptions([id]);
+    let (updates, heard) = mpsc::channel();
+    let _guard = subscription.subscribe(move |update: crate::reactor::ReactorUpdate| updates.send(update).unwrap());
+    let (entered, entered_rx) = tokio::sync::oneshot::channel();
+    let (release, release_rx) = tokio::sync::oneshot::channel();
+    *fixture.storage.hold_set_state.lock().unwrap() = Some((entered, release_rx));
+
+    let delivering = fixture.deliver(EventIngress::EventOnly, vec![delivered]);
+    let read = async {
+        entered_rx.await?;
+        fixture.node.entities.with_state(&LocalStateGetter::new(fixture.storage.clone()), &fixture.events, id, stored.clone()).await?;
+        release.send(()).unwrap();
+        anyhow::Ok(())
+    };
+    let (delivery, read) = tokio::join!(delivering, read);
+    read?;
+    delivery?;
+
+    assert_eq!(fixture.storage.refused_commits(), 1, "storage refused the delivery's first write");
+    let heard: Vec<_> = heard.try_iter().flat_map(|update| update.items).map(|item| (item.entity.id(), item.events.len())).collect();
+    assert_eq!(heard, vec![(id, 0)], "the reactor heard what storage holds when the resident caught up");
+    Ok(())
+}
+
+/// The node holds a resident, but storage has since lost the entity. Storage refuses a received update's write, and
+/// applying it fails, since an entity the fork was made from must still be in storage.
+#[tokio::test]
+async fn a_received_update_for_an_entity_storage_no_longer_holds_is_refused() -> anyhow::Result<()> {
+    for ingress in [EventIngress::EventOnly, EventIngress::StateAndEvent, EventIngress::EventBridge] {
+        let fixture = Fixture::new().await?;
+        let id = fixture.entity.id();
+        fixture.storage.delete_all().await?;
+        let update = Event::update(id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("update")?]));
+
+        let error = fixture.deliver(ingress, vec![update]).await.err();
+
+        assert!(
+            matches!(&error, Some(MutationError::RetrievalError(RetrievalError::EntityNotFound(missing))) if *missing == id),
+            "{ingress:?}: {error:?}"
+        );
+        assert!(matches!(fixture.storage.get_state(id).await, Err(RetrievalError::EntityNotFound(_))), "{ingress:?}");
+    }
+    Ok(())
+}
+
+/// The resident is behind storage, which holds a state that holds all of a snapshot delivered without events. Storage
+/// refuses the snapshot's write; the resident takes in what storage holds, and its readers hear of it then. The retry
+/// finds the snapshot older than the resident, and writes nothing.
+#[tokio::test]
+async fn a_bare_snapshot_storage_holds_all_of_brings_a_resident_behind_storage_up_to_it() -> anyhow::Result<()> {
+    let fixture = Fixture::new().await?;
+    let id = fixture.entity.id();
+    let first = Event::update(id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("first")?]));
+    let second = Event::update(id, Clock::singleton(&first), AuthorId::Unknown, OperationSet(vec![value_operation("second")?]));
+    let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
+    candidate.apply_events(&fixture.events, &mut [first.clone().into()], |_| Ok(None)).await?;
+    let snapshot = candidate.to_state()?;
+    let stored = store_ahead_of_resident(&fixture.storage, &fixture.entity, &[first, second]).await?;
+    let subscription = fixture.node.reactor.subscribe();
+    subscription.add_entity_subscriptions([id]);
+    let (updates, heard) = mpsc::channel();
+    let _guard = subscription.subscribe(move |update| updates.send(update).unwrap());
+
+    let state = proto::StateFragment { state: snapshot, attestations: Default::default() };
+    let delta = proto::EntityDelta { entity_id: id, content: proto::DeltaContent::StateSnapshot { state } };
+    let states = LocalStateGetter::new(fixture.storage.clone());
+    let change = NodeApplier::apply_delta(&fixture.node, &EntityId::from_bytes([5; 32]), delta, &fixture.events, &states).await?;
+
+    assert_eq!(fixture.storage.refused_commits(), 1, "storage refused the snapshot's first write");
+    assert!(change.is_none(), "the resident took what storage holds when storage refused the write");
+    assert_eq!(fixture.entity.to_state()?, stored);
+    assert_eq!(fixture.storage.get_state(id).await?.payload.state, stored);
+    let heard: Vec<_> = heard.try_iter().flat_map(|update| update.items).map(|item| item.entity.id()).collect();
+    assert_eq!(heard, vec![id]);
+    Ok(())
+}
+
+/// Storage accepts a snapshot delivered without events on its first write, and a read loads it into the resident
+/// before the applier publishes it, telling the reactor nothing. Nothing else stored the snapshot, so the applier
+/// still returns the change.
+#[tokio::test]
+async fn a_bare_snapshot_a_read_loaded_before_its_publication_is_still_announced() -> anyhow::Result<()> {
+    let fixture = Fixture::new().await?;
+    let id = fixture.entity.id();
+    let incoming = Event::update(id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("incoming")?]));
+    fixture.events.stage_event(incoming.clone());
+    let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
+    candidate.apply_events(&fixture.events, &mut [incoming.into()], |_| Ok(None)).await?;
+    let snapshot = candidate.to_state()?;
+
+    let (entered, entered_rx) = tokio::sync::oneshot::channel();
+    let (release, release_rx) = tokio::sync::oneshot::channel();
+    *fixture.storage.hold_after_commit.lock().unwrap() = Some((entered, release_rx));
+    let states = LocalStateGetter::new(fixture.storage.clone());
+    let state = proto::StateFragment { state: snapshot.clone(), attestations: Default::default() };
+    let delta = proto::EntityDelta { entity_id: id, content: proto::DeltaContent::StateSnapshot { state } };
+    let peer = EntityId::from_bytes([5; 32]);
+    let applying = NodeApplier::apply_delta(&fixture.node, &peer, delta, &fixture.events, &states);
+    let read = async {
+        entered_rx.await?;
+        let committed = fixture.storage.get_state(id).await?.payload.state;
+        fixture.node.entities.with_state(&states, &fixture.events, id, committed).await?;
+        release.send(()).unwrap();
+        anyhow::Ok(())
+    };
+    let (change, read) = tokio::join!(applying, read);
+    read?;
+
+    assert_eq!(fixture.storage.refused_commits(), 0, "storage accepted the first write");
+    assert_eq!(change?.expect("nothing else announced the snapshot").entity(), &fixture.entity);
+    assert_eq!(fixture.entity.to_state()?, snapshot);
+    Ok(())
+}
+
 #[tokio::test]
 async fn unchanged_bare_snapshots_do_not_write_storage() -> anyhow::Result<()> {
     let fixture = Fixture::new().await?;
@@ -876,7 +1026,6 @@ async fn unchanged_resident_publishes_prepared_state_and_all_applied_events_with
     let fixture = Fixture::new().await?;
     let before = fixture.entity.to_state()?;
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    let view = candidate.read();
     let first = Event::update(
         fixture.entity.id(),
         Clock::singleton(&fixture.genesis),
@@ -912,15 +1061,8 @@ async fn unchanged_resident_publishes_prepared_state_and_all_applied_events_with
     assert_eq!(fixture.entity.to_state()?, prepared);
     assert_eq!(fixture.entity.values()?, vec![(property(), Some(Value::String("last".into())))]);
     assert!(fixture.entity.has_membership(&model_b()));
-    assert_eq!(view.to_state()?, prepared);
     assert_eq!(received.try_recv()?, ());
     assert!(matches!(received.try_recv(), Err(mpsc::TryRecvError::Empty)));
-
-    // The retained view must follow the resident, not keep reading the unchanged transaction copy.
-    let next = Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("next")?]));
-    fixture.commit_event(next).await?;
-    assert_eq!(view.values()?, vec![(property(), Some(Value::String("next".into())))]);
-    assert_eq!(view.head(), fixture.entity.head());
     Ok(())
 }
 
@@ -1013,6 +1155,81 @@ async fn a_parent_arriving_before_persistence_causes_generation_to_be_rechecked(
     assert_eq!(storage.get_state(genesis.entity_id).await?.payload.state, before);
     assert_eq!(entity.to_state()?, before);
     assert!(storage.get_events(vec![update.id()]).await?.is_empty());
+    Ok(())
+}
+
+/// A received update claims a false generation for its parent, whose payload this node lacks: it holds the entity
+/// from a snapshot above that parent. Before this node's write, another node stores the parent beside a newer state,
+/// so storage refuses the write; on the retry the parent is readable, and the false claim is refused.
+#[tokio::test]
+async fn a_false_parent_generation_is_refused_once_a_refused_write_makes_the_parent_readable() -> anyhow::Result<()> {
+    for carries_snapshot in [false, true] {
+        let storage = Arc::new(TestStorage::default());
+        let node = Node::new(storage.clone(), PermissiveAgent::new());
+        node.system.wait_loaded().await?;
+        let genesis = Event::genesis(
+            Some(EntityId::from_bytes([4; 32])),
+            AuthorId::Unknown,
+            OperationSet(vec![Operation::Membership(Membership::Add(model_a()))]),
+        );
+        let over = |parent: &Event, parent_generation| {
+            Event::update(
+                genesis.entity_id,
+                Clock::new(vec![(parent_generation, parent.id())]).unwrap(),
+                AuthorId::Unknown,
+                OperationSet::default(),
+            )
+        };
+        let parent = over(&genesis, genesis.generation());
+        let tip = over(&parent, parent.generation());
+        let newer = over(&tip, tip.generation());
+        // Falsify the parent's generation below its own: its payload derives 2.
+        let update = over(&parent, 1);
+
+        let peer = EntityId::from_bytes([5; 32]);
+        let events = LocalEventGetter::new(storage.clone(), false);
+        let states = LocalStateGetter::new(storage.clone());
+        let snapshot = State { memberships: [model_a()].into(), head: Clock::singleton(&tip), ..State::default() };
+        let state = proto::StateFragment { state: snapshot, attestations: Default::default() };
+        let delta = proto::EntityDelta { entity_id: genesis.entity_id, content: proto::DeltaContent::StateSnapshot { state } };
+        let change = NodeApplier::apply_delta(&node, &peer, delta, &events, &states).await?.expect("the snapshot creates the entity");
+        let (entity, _) = change.into_parts();
+        cache(&storage, &[&genesis, &tip]).await?;
+
+        let fragments = vec![Attested::from(update.clone()).into()];
+        let content = if carries_snapshot {
+            let candidate = RemoteTrxEntity::edit(&entity)?;
+            candidate.apply_events(&events, &mut [update.clone().into()], |_| Ok(None)).await?;
+            let state = proto::StateFragment { state: candidate.to_state()?, attestations: Default::default() };
+            proto::UpdateContent::StateAndEvent(state, fragments)
+        } else {
+            proto::UpdateContent::EventOnly(fragments)
+        };
+        let item = proto::SubscriptionUpdateItem { entity_id: genesis.entity_id, content, predicate_relevance: vec![] };
+
+        // This node's first write waits while another node stores the parent and a newer state.
+        let (entered, entered_rx) = tokio::sync::oneshot::channel();
+        let (release, release_rx) = tokio::sync::oneshot::channel();
+        *storage.hold_set_state.lock().unwrap() = Some((entered, release_rx));
+        let applying = NodeApplier::apply_update(&node, &peer, item, &events, &states);
+        let other = async {
+            entered_rx.await?;
+            cache(&storage, &[&parent]).await?;
+            store_ahead_of_resident(&storage, &entity, std::slice::from_ref(&newer)).await?;
+            release.send(()).unwrap();
+            anyhow::Ok(())
+        };
+        let (applied, other) = tokio::join!(applying, other);
+        other?;
+
+        assert_eq!(storage.refused_commits(), 1, "carries_snapshot {carries_snapshot}: storage refused the first write");
+        let error = applied.err();
+        assert!(
+            matches!(&error, Some(MutationError::EventStructure(EventStructureError::GenerationMismatch { claimed: 1, known: 2, .. }))),
+            "carries_snapshot {carries_snapshot}: {error:?}"
+        );
+        assert!(storage.get_events(vec![update.id()]).await?.is_empty(), "carries_snapshot {carries_snapshot}");
+    }
     Ok(())
 }
 
@@ -1132,12 +1349,11 @@ async fn batch_policy_checks_intermediate_states_and_stops_at_first_failure() ->
     );
     let getter = CountedHistory { inner: &fixture.events, tip: resident.id(), tip_reads: 0.into() };
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    let view = candidate.read();
     let mut events: Vec<_> = [&accepted, &denied, &later].into_iter().cloned().map(Attested::from).collect();
     let mut checked = Vec::new();
     let error = candidate
         .apply_events(&getter, &mut events, |event| {
-            let value = view.property_value(&property()).unwrap();
+            let value = candidate.after().property_value(&property());
             checked.push((event.id(), value.clone()));
             if value == Some(Value::String("forbidden".into())) {
                 return Err(MutationError::InvalidUpdate("policy denied intermediate state"));
@@ -1257,7 +1473,6 @@ async fn batch_checks_concurrent_events_before_later_operations_in_the_same_laye
         OperationSet(vec![Operation::Membership(Membership::Add(third_model))]),
     );
     let candidate = RemoteTrxEntity::edit(&fixture.entity)?;
-    let view = candidate.read();
     // Old inputs below the loaded history and duplicates still get policy checks without shifting the next event's layers.
     let mut events = vec![
         Attested::from(fixture.genesis.clone()),
@@ -1270,7 +1485,7 @@ async fn batch_checks_concurrent_events_before_later_operations_in_the_same_laye
     let mut checked = Vec::new();
     candidate
         .apply_events(&fixture.events, &mut events, |event| {
-            checked.push((event.id(), view.memberships()));
+            checked.push((event.id(), candidate.after().memberships()));
             Ok(None)
         })
         .await?;

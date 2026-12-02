@@ -41,7 +41,7 @@
     <div class="canvas" tabindex="0" role="region" aria-label="Entity structure diagram; scroll horizontally on small screens">
       <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="entity-handles-title entity-handles-desc">
         <title id="entity-handles-title">Entity handles and transaction boundaries</title>
-        <desc id="entity-handles-desc">Views hold an Entity that reads a registered resident entity or a proxy; a proxy can read a local or remote transaction entity, while Mutables hold local transaction entities for property mutation.</desc>
+        <desc id="entity-handles-desc">Views hold an Entity that reads a registered resident entity or a proxy; a proxy reads a local transaction entity, while Mutables hold local transaction entities for property mutation.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
@@ -53,7 +53,6 @@
         <path class="edge" d="M552 92 H680"/>
         <path class="edge" d="M440 128 V200"/>
         <path class="edge" d="M440 272 V344"/>
-        <path class="edge" d="M552 236 H792 Q800 236 800 244 V344"/>
         <path class="edge" d="M232 380 H328"/>
 
         <rect class="mask" x="252" y="68" width="56" height="16" rx="4"/>
@@ -64,8 +63,6 @@
         <text class="edge-label" x="464" y="168">OR PROXY</text>
         <rect class="mask" x="456" y="296" width="64" height="20" rx="4"/>
         <text class="edge-label" x="464" y="312">READS</text>
-        <rect class="mask" x="608" y="208" width="88" height="20" rx="4"/>
-        <text class="edge-label" x="652" y="224" text-anchor="middle">OR READS</text>
         <rect class="mask" x="252" y="356" width="56" height="16" rx="4"/>
         <text class="edge-label" x="280" y="368" text-anchor="middle">HOLDS</text>
 
@@ -101,7 +98,7 @@
         <text class="detail" x="800" y="404" text-anchor="middle">events → working state</text>
 
         <text class="detail" x="40" y="480">Each transaction entity contains its own TrxEntityData:</text>
-        <text class="detail" x="40" y="508">working state, retained events, transaction lifetime, and view outcome.</text>
+        <text class="detail" x="40" y="508">its working state and its retained events.</text>
         <line x1="40" y1="544" x2="920" y2="544" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
         <text class="detail" x="40" y="572">Arrows show handle relationships. Commit redirects a proxy to its resident entity.</text>
       </svg>

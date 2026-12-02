@@ -2,6 +2,9 @@ use super::*;
 use ankurah_proto::{AuthorId, EventId, EventStructureError};
 use std::sync::Mutex;
 
+/// Give `state` a head without the events under it, as these tests need of a state they did not build from events.
+fn set_head(state: &EntityState, head: Clock) { state.inner.write().unwrap().head = head; }
+
 /// Serves the staged event and records attempts to read any other history.
 struct IncomingOnlyGetter {
     incoming: Event,
@@ -38,7 +41,7 @@ async fn an_update_checks_each_parent_without_reading_its_event() -> anyhow::Res
     // An accepted snapshot supplies the two tip generations without retaining their events.
     let head = Clock::from_events([&older, &newer]);
     let state = EntityState::empty();
-    state.set_head(head.clone());
+    set_head(&state, head.clone());
 
     // Both false claims for the older parent leave the update's generation at 4.
     for claimed in [1, 3] {
@@ -72,7 +75,7 @@ async fn an_update_checks_each_parent_without_reading_its_event() -> anyhow::Res
 async fn equal_snapshot_rejects_conflicting_generations_without_changing_state() -> anyhow::Result<()> {
     let genesis = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
     let state = EntityState::empty();
-    state.set_head(Clock::singleton(&genesis));
+    set_head(&state, Clock::singleton(&genesis));
     let before = state.to_state()?;
     let mut snapshot = before.clone();
     snapshot.head = Clock::new(vec![(2, genesis.id())])?;
@@ -93,23 +96,79 @@ fn publication_checks_the_complete_head_and_keeps_backend_copies_independent() -
     // Synthetic heads isolate the publication guard and copying behavior from event application.
     let base = Clock::new(vec![(2, EventId::from_bytes([1; 32]))]).unwrap();
     let resident = EntityState::empty();
-    resident.set_head(base.clone());
+    set_head(&resident, base.clone());
     let property = PropertyId::System(ankurah_proto::SystemProperty::Name);
     resident.get_backend::<LWWBackend>()?.set(property, Some(Value::String("before".into())));
     let prepared = resident.fork();
     prepared.get_backend::<LWWBackend>()?.set(property, Some(Value::String("prepared".into())));
-    prepared.set_head(Clock::new(vec![(3, EventId::from_bytes([2; 32]))]).unwrap());
+    set_head(&prepared, Clock::new(vec![(3, EventId::from_bytes([2; 32]))]).unwrap());
 
-    resident.set_head(Clock::new(vec![(7, EventId::from_bytes([1; 32]))]).unwrap());
+    set_head(&resident, Clock::new(vec![(7, EventId::from_bytes([1; 32]))]).unwrap());
     assert!(!resident.replace_if_head_matches(&base, &prepared), "a changed annotation is a changed resident, even with the same tip ID");
     assert_eq!(resident.value(&property), Some(Value::String("before".into())));
 
-    resident.set_head(base.clone());
+    set_head(&resident, base.clone());
     assert!(resident.replace_if_head_matches(&base, &prepared));
     assert_eq!(resident.head(), prepared.head());
     assert_eq!(resident.value(&property), Some(Value::String("prepared".into())));
     prepared.get_backend::<LWWBackend>()?.set(property, Some(Value::String("later transaction mutation".into())));
     assert_eq!(resident.value(&property), Some(Value::String("prepared".into())));
+    Ok(())
+}
+
+/// A state takes every event under a head that it lacks, however far ahead the head is.
+/// Each link writes its own property, so a skipped link would show.
+#[tokio::test]
+async fn apply_head_takes_the_events_under_a_head_that_the_state_lacks() -> anyhow::Result<()> {
+    use crate::property::backend::LWWBackend;
+    use ankurah_proto::{EntityId, Operation};
+    let property = |byte| PropertyId::EntityId(EntityId::from_bytes([byte; 32]));
+    let set = |byte, value: &str| -> anyhow::Result<OperationSet> {
+        let backend = LWWBackend::new();
+        backend.set(property(byte), Some(Value::String(value.into())));
+        Ok(OperationSet(vec![Operation::Backend { backend: "lww".into(), operations: backend.to_operations()?.unwrap() }]))
+    };
+    let genesis = Event::genesis(None, AuthorId::Unknown, set(1, "genesis")?);
+    let update = |parent: &Event, byte, value| -> anyhow::Result<Event> {
+        Ok(Event::update(genesis.entity_id, Clock::singleton(parent), AuthorId::Unknown, set(byte, value)?))
+    };
+    // The head's branch runs three events past the genesis; ours is one event beside it.
+    let first = update(&genesis, 2, "first")?;
+    let second = update(&first, 4, "second")?;
+    let third = update(&second, 5, "third")?;
+    let ours = update(&genesis, 3, "ours")?;
+    let served = ServedGetter::of(&[&genesis, &first, &second, &third, &ours]);
+    let head = Clock::singleton(&third);
+    let holds_every_link = |state: &EntityState| {
+        [(1, "genesis"), (2, "first"), (4, "second"), (5, "third")]
+            .into_iter()
+            .all(|(byte, value)| state.value(&property(byte)) == Some(Value::String(value.into())))
+    };
+
+    let diverged = EntityState::empty();
+    diverged.apply_events(&served, &[&genesis, &ours]).await?;
+    diverged.apply_head(&served, &head).await?;
+    assert_eq!(diverged.head(), Clock::from_events([&third, &ours]));
+    assert!(holds_every_link(&diverged));
+    assert_eq!(diverged.value(&property(3)), Some(Value::String("ours".into())));
+
+    // It now holds everything under that head, so applying it again changes nothing.
+    let merged = diverged.to_state()?;
+    diverged.apply_head(&served, &head).await?;
+    assert_eq!(diverged.to_state()?, merged);
+
+    // A state with no event of its own takes the whole chain and lands on the head.
+    let behind = EntityState::empty();
+    behind.apply_events(&served, &[&genesis]).await?;
+    behind.apply_head(&served, &head).await?;
+    assert_eq!(behind.head(), head);
+    assert!(holds_every_link(&behind));
+
+    // So does a state with no history at all.
+    let empty = EntityState::empty();
+    empty.apply_head(&served, &head).await?;
+    assert_eq!(empty.head(), head);
+    assert!(holds_every_link(&empty));
     Ok(())
 }
 

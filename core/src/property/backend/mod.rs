@@ -52,6 +52,11 @@ pub trait PropertyBackend: Any + Send + Sync + Debug + 'static {
     /// Retrieve operations applied to this backend since the last time we called this method.
     fn to_operations(&self) -> Result<Option<Vec<Operation>>, MutationError>;
 
+    /// Attach an authored event's id and generation to the local operations it carries, leaving this backend
+    /// as applying that event would have. The values are already applied; finalization must not replay them or
+    /// notify listeners. A backend that keeps nothing per event needs no implementation.
+    fn finalize_event(&self, _event_id: &ankurah_proto::EventId, _generation: u32) {}
+
     /// Apply this backend's operations from a layer of concurrent events.
     /// Layers are applied in causal order. Event order within a layer must not
     /// affect the result; operation order within each event must be preserved.

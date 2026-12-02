@@ -46,8 +46,8 @@ impl PolicyAgent for WriteProbe {
         &self,
         _node: &Node<SE, Self>,
         _cdata: &Self::ContextData,
-        _entity_before: &Entity,
-        _entity_after: &Entity,
+        _entity_before: Option<ankurah::core::entity::EntityStateRef<'_>>,
+        _entity_after: ankurah::core::entity::EntityStateRef<'_>,
         _event: &proto::Event,
     ) -> Result<Option<proto::Attestation>, AccessDenied> {
         Ok(None)

@@ -91,55 +91,48 @@ impl EventLayers {
         }
         // Supplied events should not consume the allowance for additional history.
         let budget = DEFAULT_BUDGET.saturating_add(event_count);
-        let ComparisonResult { relation, mut accumulator } = compare(getter, &subject, head, budget).await?;
-        let meet = match relation {
-            AbstractCausalRelation::Equal | AbstractCausalRelation::StrictAscends => return Ok(Self::empty(event_count)),
-            AbstractCausalRelation::StrictDescends { .. } => head.ids().cloned().collect(),
-            AbstractCausalRelation::DivergedSince { meet, .. } => meet,
-            AbstractCausalRelation::Disjoint { .. } => return Err(LineageError::Disjoint.into()),
-            AbstractCausalRelation::BudgetExceeded { subject, other } => {
-                return Err(
-                    LineageError::BudgetExceeded { original_budget: budget, subject_frontier: subject, other_frontier: other }.into()
-                );
-            }
+        let Some(traversal) = LayerTraversal::between(getter, &subject, head, budget).await? else {
+            return Ok(Self::empty(event_count));
         };
-        // Empty-head comparison reads nothing. Load the creation chain before
-        // building layers, so a batch can create and then update an entity.
-        if head.is_empty() {
-            let mut remaining: Vec<_> = subject.ids().cloned().collect();
-            let mut roots = BTreeSet::new();
-            while let Some(id) = remaining.pop() {
-                if accumulator.dag().contains_key(&id) {
-                    continue;
-                }
-                let event = accumulator.get_event(&id).await?;
-                if event.parent.is_empty() {
-                    if !event.is_entity_create() {
-                        return Err(MutationError::InvalidEvent);
-                    }
-                    roots.insert(id);
-                }
-                remaining.extend(event.parent.ids().cloned());
-                accumulator.accumulate(&event);
+        Self::load(traversal, events).await
+    }
+
+    /// Load the events under `target` that `base` lacks, in layers. `target` may be many generations ahead of `base`,
+    /// as far as the comparison budget reaches.
+    pub(crate) async fn prepare_head<E: GetEvents + Send + Sync>(
+        getter: &E,
+        target: &Clock,
+        base: &Clock,
+    ) -> Result<Vec<EventLayer>, MutationError> {
+        let mut layers = Vec::new();
+        if let Some(mut traversal) = LayerTraversal::between(getter, target, base, DEFAULT_BUDGET).await? {
+            while let Some(layer) = traversal.next().await? {
+                layers.push(layer);
             }
-            if roots.len() != 1 {
-                return Err(MutationError::InvalidEvent);
-            }
-            accumulator.validate_generation_claims(&subject, head)?;
         }
-        Self::load(accumulator, meet, head.ids().cloned().collect(), events).await
+        Ok(layers)
+    }
+
+    /// Build application layers from a comparison already performed by the caller, reusing its loaded history.
+    pub(crate) async fn from_comparison<E: GetEvents>(
+        comparison: ComparisonResult<E>,
+        target: &Clock,
+        base: &Clock,
+    ) -> Result<Vec<EventLayer>, MutationError> {
+        let mut layers = Vec::new();
+        if let Some(mut traversal) = LayerTraversal::from_comparison(comparison, target, base).await? {
+            while let Some(layer) = traversal.next().await? {
+                layers.push(layer);
+            }
+        }
+        Ok(layers)
     }
 
     fn empty(event_count: usize) -> Self { Self { layers: SmallVec::new(), boundaries: smallvec::smallvec![0; event_count + 1] } }
 
-    pub(super) async fn load<E: GetEvents>(
-        accumulator: EventAccumulator<E>,
-        meet: Vec<EventId>,
-        current_head: Vec<EventId>,
-        events: &[impl AsRef<Event>],
-    ) -> Result<Self, MutationError> {
+    /// Load the traversal's layers, grouped by the supplied event each belongs to.
+    pub(super) async fn load<E: GetEvents>(mut source: LayerTraversal<E>, events: &[impl AsRef<Event>]) -> Result<Self, MutationError> {
         let event_count = events.len();
-        let mut source = LayerTraversal::new(accumulator, meet, current_head);
         // A common ancestor for the combined clock does not connect every input.
         // Prove each input shares history with the current head using the loaded graph.
         if event_count > 1 && !source.current_head_ancestry.is_empty() {
@@ -277,6 +270,55 @@ impl<E: GetEvents> LayerTraversal<E> {
             .collect();
 
         Self { accumulator, current_head_ancestry, children_index, dag_from_meet, processed, frontier }
+    }
+
+    /// Compare `subject` with `head` and open a traversal of the events `head` lacks; `None` when it lacks none.
+    async fn between(getter: E, subject: &Clock, head: &Clock, budget: usize) -> Result<Option<Self>, MutationError> {
+        Self::from_comparison(compare(getter, subject, head, budget).await?, subject, head).await
+    }
+
+    async fn from_comparison(
+        comparison: ComparisonResult<E>,
+        subject: &Clock,
+        head: &Clock,
+    ) -> Result<Option<Self>, MutationError> {
+        let ComparisonResult { relation, mut accumulator } = comparison;
+        let meet = match relation {
+            AbstractCausalRelation::Equal | AbstractCausalRelation::StrictAscends => return Ok(None),
+            AbstractCausalRelation::StrictDescends { .. } => head.ids().cloned().collect(),
+            AbstractCausalRelation::DivergedSince { meet, .. } => meet,
+            AbstractCausalRelation::Disjoint { .. } => return Err(LineageError::Disjoint.into()),
+            AbstractCausalRelation::BudgetExceeded { subject, other } => {
+                return Err(
+                    LineageError::BudgetExceeded { original_budget: budget, subject_frontier: subject, other_frontier: other }.into()
+                );
+            }
+        };
+        // Empty-head comparison reads nothing. Load the creation chain before
+        // building layers, so a batch can create and then update an entity.
+        if head.is_empty() {
+            let mut remaining: Vec<_> = subject.ids().cloned().collect();
+            let mut roots = BTreeSet::new();
+            while let Some(id) = remaining.pop() {
+                if accumulator.dag().contains_key(&id) {
+                    continue;
+                }
+                let event = accumulator.get_event(&id).await?;
+                if event.parent.is_empty() {
+                    if !event.is_entity_create() {
+                        return Err(MutationError::InvalidEvent);
+                    }
+                    roots.insert(id);
+                }
+                remaining.extend(event.parent.ids().cloned());
+                accumulator.accumulate(&event);
+            }
+            if roots.len() != 1 {
+                return Err(MutationError::InvalidEvent);
+            }
+            accumulator.validate_generation_claims(subject, head)?;
+        }
+        Ok(Some(Self::new(accumulator, meet, head.ids().cloned().collect())))
     }
 
     /// Load the next layer containing new events, in causal order.
