@@ -228,6 +228,15 @@ impl PropertyBackend for LWWBackend {
         }]))
     }
 
+    fn finalize_event(&self, event_id: &EventId, generation: u32) {
+        let rank = WriteRank { generation, event_id: event_id.clone() };
+        for entry in self.values.write().unwrap().values_mut() {
+            if let ValueEntry::Pending { value } = entry {
+                *entry = ValueEntry::Committed { value: value.take(), rank: rank.clone() };
+            }
+        }
+    }
+
     fn apply_layer(&self, layer: &EventLayer) -> Result<(), MutationError> {
         struct Candidate {
             value: Option<Value>,

@@ -17,7 +17,7 @@ pub struct YrsStringMut<Projected> {
     // and call encode_update_v2 on it when we're ready to commit
     // but its got a lifetime of 'doc and that requires some refactoring
     pub property: PropertyId,
-    pub backend: Arc<YrsBackend>,
+    backend: Arc<YrsBackend>,
     pub entity: LocalTrxEntity,
     phantom: PhantomData<Projected>,
     // TODO: Pretty sure we need to store a clone of the Entity here so it's kept alive for the lifetime of the YrsStringMut

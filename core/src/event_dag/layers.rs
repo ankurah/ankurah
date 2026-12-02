@@ -37,7 +37,7 @@ pub(crate) struct EventLayers {
 impl EventLayers {
     /// Compare the batch's causal history with the entity head and load the event
     /// layers needed to apply it, without changing entity state.
-    /// Rejects batches where a supplied parent follows its child.
+    /// Rejects a batch that lists an event before one of its own parents.
     pub(crate) async fn prepare<E: GetEvents + Send + Sync>(
         getter: &E,
         events: &[impl AsRef<Event>],
@@ -228,7 +228,7 @@ impl EventLayers {
 }
 
 /// Walk the accumulated graph in causal order while loading event payloads.
-struct LayerTraversal<E: GetEvents> {
+pub(super) struct LayerTraversal<E: GetEvents> {
     accumulator: EventAccumulator<E>,
     current_head_ancestry: BTreeSet<EventId>,
 
@@ -244,7 +244,7 @@ struct LayerTraversal<E: GetEvents> {
 }
 
 impl<E: GetEvents> LayerTraversal<E> {
-    fn new(accumulator: EventAccumulator<E>, meet: Vec<EventId>, current_head: Vec<EventId>) -> Self {
+    pub(super) fn new(accumulator: EventAccumulator<E>, meet: Vec<EventId>, current_head: Vec<EventId>) -> Self {
         // Build parent->children index from accumulated DAG: O(N)
         let mut children_index: BTreeMap<EventId, Vec<EventId>> = BTreeMap::new();
         for (id, parents) in accumulator.dag() {

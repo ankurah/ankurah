@@ -169,7 +169,17 @@ impl EntityState {
         Ok(OperationSet::from_backends(backends))
     }
 
-    pub(super) fn set_head(&self, head: Clock) { self.inner.write().unwrap().head = head; }
+    /// Rank the operations just extracted into `event`, which was authored from this state's head,
+    /// and make it the head. The values are already applied, so nothing is replayed or broadcast.
+    pub(super) fn finalize_event(&self, event: &Event) {
+        let (generation, id) = (event.generation(), event.id());
+
+        let mut state = self.inner.write().unwrap();
+        for backend in state.backends.values() {
+            backend.finalize_event(&id, generation);
+        }
+        state.head = Clock::new([(generation, id)]).expect("an event's generation is at least 1");
+    }
 
     /// Attempts to mutate the entity state if the head matches the expected value.
     ///

@@ -1,13 +1,13 @@
-use super::TrxEntityData;
+use super::{MergeTarget, TrxEntity};
 use crate::{
+    changes::EntityChange,
     entity::{
-        entity::EntityInner,
         proxy::{ProxyTarget, RolledBackCreation},
-        state::EntityState,
-        Entity,
+        Entity, WeakEntitySet,
     },
     error::{MutationError, RetrievalError, StateError},
     property::{backend::PropertyBackend, PropertyError},
+    retrieval::GetEvents,
     schema::SystemEpoch,
 };
 use ankurah_proto::{Attested, AuthorId, Clock, EntityId, Event, Membership, ModelId, Operation, OperationSet, State};
@@ -15,43 +15,32 @@ use std::{
     collections::BTreeSet,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
     },
 };
 
-/// Transaction-local property mutations, frozen into events before commit.
+/// A node's own creation or edit: it mints its events, finalizes each into its own state, and merges into upstream
+/// once storage accepts the write.
 #[derive(Debug, Clone)]
 pub struct LocalTrxEntity(Arc<LocalTrxEntityInner>);
 
 #[derive(Debug)]
 pub(in crate::entity) struct LocalTrxEntityInner {
-    origin: Origin,
+    system: Option<EntityId>,
     author: AuthorId,
-    data: TrxEntityData,
+    data: TrxEntity,
     /// Cleared when the transaction commits or rolls back; local writes check it.
     alive: Arc<AtomicBool>,
     /// Memberships added to the working state but not yet written into an event.
     staged_memberships: Mutex<BTreeSet<ModelId>>,
 }
 
-#[derive(Debug)]
-enum Origin {
-    Pending {
-        /// First id demand or commit preparation freezes the genesis that determines identity.
-        genesis: OnceLock<Event>,
-        system: Option<EntityId>,
-    },
-    Mut {
-        upstream: Arc<EntityInner>,
-    },
-}
-
 impl LocalTrxEntity {
     pub(crate) fn new(system: Option<EntityId>, author: AuthorId, epoch: SystemEpoch, alive: Arc<AtomicBool>) -> Self {
         Self(Arc::new(LocalTrxEntityInner {
-            origin: Origin::Pending { genesis: OnceLock::new(), system },
+            system,
             author,
-            data: TrxEntityData::new(EntityState::empty(), epoch),
+            data: TrxEntity::empty(epoch),
             alive,
             staged_memberships: Mutex::default(),
         }))
@@ -114,8 +103,8 @@ impl LocalTrxEntity {
     /// Read local mutations now, then follow the committed resident entity or rollback outcome.
     pub fn read(&self) -> Entity { self.0.data.read(ProxyTarget::Local(self.0.clone()), || RolledBackCreation::Local(self.0.clone())) }
 
-    /// Freeze pending mutations for admission and storage; retries reuse these exact events.
-    pub(crate) fn prepare_events(&self) -> Result<Vec<Attested<Event>>, MutationError> {
+    /// Finalize pending mutations into events for admission and storage; retries reuse these exact events.
+    pub(crate) fn finalize_events(&self) -> Result<Vec<Attested<Event>>, MutationError> {
         let creating = self.assigned_id().is_none();
         let id = self.id();
         let data = &self.0.data;
@@ -126,7 +115,7 @@ impl LocalTrxEntity {
             let operations = self.0.take_operations()?;
             if !operations.is_empty() {
                 let event = Event::update(id, data.state.head(), self.0.author.clone(), operations);
-                data.state.set_head(Clock::singleton(&event));
+                data.state.finalize_event(&event);
                 events.push(event.into());
             }
         }

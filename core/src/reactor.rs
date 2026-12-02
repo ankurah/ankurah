@@ -321,6 +321,9 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
 
     /// Notify subscriptions about an entity change
     pub async fn notify_change<C: ChangeNotification<Entity = E, Event = Ev>>(&self, changes: Vec<C>) {
+        if changes.is_empty() {
+            return;
+        }
         let _notify_guard = self.0.notify_lock.lock().await;
         let changes: Arc<Vec<C>> = Arc::from(changes);
 

@@ -1,4 +1,4 @@
-use super::TransactionError;
+use super::{update_resident_and_rebase, TransactionError};
 use crate::internal::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -6,12 +6,11 @@ use std::sync::{Arc, Mutex};
 use ankurah_proto::{Attested, EntityId, EntityState, Event};
 
 use crate::context::{ContextAuth, DynContextInner};
-use crate::entity::{LocalTrxEntity, RemoteTrxEntity};
+use crate::entity::LocalTrxEntity;
 use crate::model::{Model, MutableBorrow};
 use crate::node::event_admissibility::check_genesis_membership;
 use crate::policy::ContextPolicy;
-use crate::reactor::ChangeNotification;
-use crate::retrieval::{LocalEventGetter, LocalStateGetter};
+use crate::retrieval::{CachedEventGetter, LocalEventGetter};
 use crate::storage::{self, StorageTransaction};
 use crate::util::retry::retry_on;
 
@@ -180,12 +179,12 @@ impl Transaction {
         let policy = ContextPolicy::new(&node.policy_agent, auth.clone());
 
         let mut entity_events = Vec::new();
-        // Prepare once, outside the retry loop: every attempt re-applies and relays these exact events.
+        // Prepare once, outside the retry loop: every attempt writes these exact events, and the first relays them.
         for entity in self.entities.iter() {
             if entity.system_epoch() != epoch {
                 return Err(MutationError::ForeignEntity.into());
             }
-            let events = entity.prepare_events()?;
+            let events = entity.finalize_events()?;
             for event in &events {
                 event.payload.validate_structure()?;
                 check_genesis_membership(&event.payload)?;
@@ -198,30 +197,17 @@ impl Transaction {
             }
         }
 
-        let event_getter = LocalEventGetter::new(node.storage.clone(), node.durable);
-        let state_getter = LocalStateGetter::new(node.storage.clone());
+            entity.check_events(&event_getter, |after, event| policy.check_write_event(node, before, after, event)).await?;
         let mut relayed = false;
-        retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
+        retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { observed }), {
             let mut storage_trx = node.storage.transaction();
             let mut attested_events = Vec::new();
-            let mut forks = Vec::new();
             for (entity, events) in &entity_events {
-                // TODO(#509): Finalize the existing transaction fork; rebase it only on write conflicts.
-                // A subscription echo may already have committed this creation locally.
-                let entity_after = RemoteTrxEntity::for_event(&node.entities, &state_getter, &event_getter, &events[0].payload).await?;
-                let entity_before = entity_after.snapshot();
-                let after = entity_after.read();
-                let expected_head = entity_after.head();
-                let mut events = events.clone();
-                entity_after
-                    .apply_events(&event_getter, &mut events, |event| policy.check_write_event(node, &entity_before, &after, event))
-                    .await?;
                 storage_trx.add_events(&events).await?;
-                let state = EntityState { entity_id: entity.id(), state: entity_after.to_state()? };
+                let state = EntityState { entity_id: entity.id(), state: entity.to_state()? };
                 let attestation = policy.attest_state(node, &state);
-                storage_trx.set_state(&expected_head, &Attested::opt(state, attestation)).await?;
-                attested_events.extend(events);
-                forks.push((entity, entity_after));
+                storage_trx.set_state(&entity.expected_head(), &Attested::opt(state, attestation)).await?;
+                attested_events.extend_from_slice(events);
             }
 
             if !relayed {
@@ -239,18 +225,16 @@ impl Transaction {
                 tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
             }
             let mut changes = Vec::new();
-            for (entity, fork) in forks {
-                // Nothing else can have published a durable node's own events: its reads publish nothing, and its
-                // storage commit excluded other writers.
-                let change = fork.commit(&node.entities, &event_getter, node.durable).await?;
-                entity.committed(change.entity())?;
-                if !change.events().is_empty() {
+            for (entity, _) in &entity_events {
+                if let Some(change) = entity.commit(&node.entities, &local_events, node.durable).await? {
                     changes.push(change);
                 }
             }
             drop(publication);
             node.reactor.notify_change(changes).await;
             Ok(attested_events.into_iter().map(|event| event.payload).collect())
+        }, recover {
+            update_resident_and_rebase(&observed, |id| self.get_trx_entity(id), node, &policy, &event_getter).await?;
         })
     }
 }

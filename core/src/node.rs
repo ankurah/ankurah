@@ -23,9 +23,7 @@ use crate::policy::ContextPolicy;
 use crate::reactor::Reactor;
 use crate::retrieval::{CachedEventGetter, LocalEventGetter, LocalStateGetter};
 use crate::schema::catalog::register::RegistrationAuth;
-use crate::storage;
 use crate::system::SystemManager;
-use crate::transaction::TransactionError;
 use crate::util::safemap::SafeMap;
 use crate::util::safeset::SafeSet;
 use crate::util::Iterable;
@@ -744,13 +742,11 @@ where
         // Prevent registration from creating duplicate definitions while the import updates the catalog.
         let _allocator = self.catalog.allocator.lock().await;
         let policy = ContextPolicy::new(&self.policy_agent, ContextAuth::<Mut<Vec<PA::ContextData>>>::Privileged);
-        Ok(crate::util::retry::retry_on!(TransactionError::Storage(storage::TransactionError::Conflict { .. }), {
-            let mut trx = crate::transaction::remote::RemoteTransaction::new(self, &policy);
-            for event in events {
-                trx.add_event(event).await?;
-            }
-            trx.commit().await
-        })?)
+        let mut trx = crate::transaction::remote::RemoteTransaction::new(self, &policy);
+        for event in events {
+            trx.add_event(event).await?;
+        }
+        Ok(trx.commit().await?)
     }
 
     /// Build a context over its credential source: bare ContextData, an

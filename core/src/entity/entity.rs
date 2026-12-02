@@ -3,6 +3,7 @@ use crate::{
     error::{MutationError, RetrievalError, StateError},
     model::View,
     property::PropertyError,
+    retrieval::GetEvents,
     schema::SystemEpoch,
     value::Value,
 };
@@ -17,7 +18,10 @@ pub struct Entity(Handle);
 
 #[derive(Debug, Clone)]
 enum Handle {
+    /// The node's committed instance of the entity.
     Resident(Arc<EntityInner>),
+    /// An entity read from a local transaction, as `mutable.read()` does. It reads the transaction's own copy of the
+    /// entity while the transaction is open, and the resident once it ends.
     Proxy(Arc<EntityProxy>),
 }
 
@@ -163,6 +167,12 @@ pub(crate) struct EntityInner {
 
 impl EntityInner {
     pub(super) fn system_epoch(&self) -> SystemEpoch { self.registry.system_epoch() }
+
+    /// Apply the events under `head` that this resident lacks. Returns whether it applied any.
+    pub(crate) async fn apply_head<E>(&self, getter: &E, head: &Clock) -> Result<bool, MutationError>
+    where E: GetEvents + Send + Sync {
+        self.state.apply_head(getter, head).await
+    }
 }
 
 impl std::fmt::Debug for EntityInner {

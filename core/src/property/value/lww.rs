@@ -17,7 +17,7 @@ use ankurah_signals::{
 #[derive(Clone)]
 pub struct LWWMut<T: Property> {
     pub property: PropertyId,
-    pub backend: Arc<LWWBackend>,
+    backend: Arc<LWWBackend>,
     pub entity: LocalTrxEntity,
     phantom: PhantomData<T>,
 }
