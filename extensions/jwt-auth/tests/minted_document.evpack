@@ -1,0 +1,43 @@
+[FVlO3DscONWD2mKiy9OyR7G4VEfQwFOI7I2poqN0Qj8]
+nonce: Szv9Ml8Sjg0bfB0xTws6YFHx4Lk1mHcqyYlWAUCAl9g, timestamp: 2026-12-01T00:28:52.773Z
+lww: { label: "minted.document", name: "MintedDocument" }, member: system:model
+
+[t80W0srsUUV2IOB1UiP1KM-xLiViWbTyKypUEm0smtU]
+nonce: jl7n-EB3OWFWUvjrFbb8ehOTEcm6PO1J3Bi5rL-dgJ4, timestamp: 2026-12-01T00:28:52.773Z
+lww: {
+    name: "owner"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $minted.document
+    target_model: none
+}
+member: system:property
+
+[nWKWtymyDn5etR4CF4oNfnGEt5K56jvsE76eM4V0LdY]
+nonce: zvAGUTYk5SOn4TBukf2ASXICnGbREnx5b9xkLlwEO0c, timestamp: 2026-12-01T00:28:52.773Z
+lww: {
+    model: $minted.document
+    property: $owner
+    optional: false
+}
+member: system:model-property
+
+[90x_dZYiUWRJ6TSic8CBrBj4asSHFTk0wvI-uA3uAqk]
+nonce: oR9kbDDWLUP6_KDmyr6HIxf2SD6Nz2PN3Z1UTaJ26s8, timestamp: 2026-12-01T00:28:52.773Z
+lww: {
+    name: "embargo"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $minted.document
+    target_model: none
+}
+member: system:property
+
+[aXINA08xeaqFtFFSygqS9-DvL9_KriIsOG0RB2Dzaxs]
+nonce: 8bRJO8wN2SRHk63K1tlccWNKPUiSHOpCEFsL6tuF5Hs, timestamp: 2026-12-01T00:28:52.773Z
+lww: {
+    model: $minted.document
+    property: $embargo
+    optional: false
+}
+member: system:model-property

@@ -86,6 +86,14 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         Ok(())
     }
 
+    // TODO evaluate whether we should keep this - temporarily including this for component minting
+    pub(crate) fn entity(&self, id: &EntityId) -> Option<Entity> { self.entities.entries.get(id).map(|entity| entity.fork.read()) }
+
+    // TODO evaluate whether we should keep this - temporarily including this for component minting
+    pub(crate) fn created_entities(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.entities.entries.values().filter(|entity| entity.before.head().is_empty()).map(|entity| entity.fork.read())
+    }
+
     /// Commit storage, then publish the events and notify the reactor.
     /// Any failure before storage commits drops the transaction without publishing its writes.
     pub(crate) async fn commit(mut self) -> Result<(), MutationError> {
@@ -105,6 +113,34 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
             // Nothing else can have published a durable node's own events: its reads publish nothing, and its
             // storage commit excluded other writers.
             let change = entity.fork.commit(&self.node.entities, &self.event_getter, self.node.durable).await?;
+            if !change.events().is_empty() {
+                changes.push(change);
+            }
+        }
+        drop(publication);
+        self.node.reactor.notify_change(changes).await;
+        Ok(())
+    }
+
+    // TODO evaluate whether we should keep this - temporarily including this for component minting
+    /// Commit a local installation on either kind of node, publishing all of its changes.
+    /// Kept separate from peer commits until the multimastering changes land.
+    pub(crate) async fn commit_local(mut self) -> Result<(), MutationError> {
+        if self.failed {
+            return Err(MutationError::TransactionFailed);
+        }
+        let publication = self.node.commit_publication_lock.lock().await;
+        self.storage.commit().await?.committed()?;
+        // Tests widen the window between the storage commit and the publication, in which a read
+        // may load what was committed (tests/tests/publication_window.rs).
+        #[cfg(feature = "test-helpers")]
+        if let Some(ms) = std::env::var("ANKURAH_TEST_PUBLICATION_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        }
+        let mut changes = Vec::new();
+        for (_, entity) in self.entities.entries.drain(..) {
+            // This installation was not relayed; a read that loaded the committed state did not notify queries.
+            let change = entity.fork.commit(&self.node.entities, &self.event_getter, true).await?;
             if !change.events().is_empty() {
                 changes.push(change);
             }

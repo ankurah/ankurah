@@ -5,7 +5,7 @@ use super::catalog::{CatalogManager, SysModelRow, SysPropertyRow};
 use super::cell::PerSystemOnceCell;
 use super::registration::{RegistrationError, RegistrationError::Retrieval};
 use super::SystemEpoch;
-use ankurah_proto::{EntityId, ModelId, PropertyId, RegisterModel, RegisterProperty, SystemModel};
+use ankurah_proto::{EntityId, Event, ModelId, PropertyId, RegisterModel, RegisterProperty, SystemModel};
 
 use crate::error::RetrievalError;
 
@@ -22,6 +22,9 @@ pub struct ModelStructDescriptor {
     pub system: Option<SystemModel>,
     /// Explicit existing model binding, encoded as a 32-byte EntityId.
     pub explicit_id: Option<&'static str>,
+    /// Pre-minted creation events, serialized as `Vec<proto::Event>` by the derive.
+    /// Installed locally before this descriptor binds; no peer or replication is required.
+    pub minted: Option<&'static [u8]>,
     /// Per-build declaration identity, reserved as a future fallback key.
     pub build_id: [u8; 16],
     /// Durable model identity resolved for each system epoch.
@@ -82,6 +85,12 @@ impl ModelStructDescriptor {
         self.resolved.get(epoch).map_err(|_| RetrievalError::UnboundDeclaration { label: self.label.into() })
     }
 
+    /// The events of the struct's mint, decoded, when the struct names one.
+    pub(crate) fn minted_events(&self) -> Result<Option<Vec<Event>>, RegistrationError> {
+        let Some(minted) = self.minted else { return Ok(None) };
+        bincode::deserialize(minted).map(Some).map_err(|source| RegistrationError::Mint { collection: self.label.to_string(), source })
+    }
+
     pub(crate) fn registrant(&'static self, epoch: SystemEpoch) -> DescriptorRegistrant {
         DescriptorRegistrant { schema: self, epoch, model: None, properties: vec![None; self.properties.len()] }
     }
@@ -89,6 +98,10 @@ impl ModelStructDescriptor {
     /// Return this struct's model identity for `epoch`, binding it from the local catalog if needed; never registers.
     pub fn bind_local(&'static self, catalog: &CatalogManager, epoch: SystemEpoch) -> Result<ModelId, RetrievalError> {
         if self.resolved.get(epoch).is_err() {
+            // Catalog resolution alone would skip bundled entities and exact minted memberships.
+            if self.minted.is_some() {
+                return Err(RetrievalError::UnboundDeclaration { label: self.label.into() });
+            }
             // Cached rows may be stale until the catalog's first durable answer, and an epoch's first binding is permanent.
             if !catalog.is_ready() {
                 return Err(RetrievalError::NodeNotReady);
@@ -215,6 +228,7 @@ mod tests {
                 properties: &[],
                 system: None,
                 explicit_id: None,
+                minted: None,
                 build_id: [0; 16],
                 resolved: PerSystemOnceCell::per_epoch(),
             }));

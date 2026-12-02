@@ -67,6 +67,11 @@ where
         }
         let epoch = node.system.system_epoch().ok_or(RegistrationError::SystemNotReady)?;
         if schema.resolved.get(epoch).is_err() {
+            if let Some(events) = schema.minted_events()? {
+                node.catalog.install(node.as_ref(), schema, epoch, events).await?;
+            }
+        }
+        if schema.resolved.get(epoch).is_err() {
             let mut registrant = schema.registrant(epoch);
             let auth = match &self.auth {
                 ContextAuth::Sessions(sessions) => match sessions.write_credential() {

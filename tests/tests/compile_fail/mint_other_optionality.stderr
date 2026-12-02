@@ -1,0 +1,5 @@
+error: ../minted/album.evpack lets an entity lack `year`, and this field is not an `Option`
+  --> tests/compile_fail/mint_other_optionality.rs:12:9
+   |
+12 |     pub year: i64,
+   |         ^^^^

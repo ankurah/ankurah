@@ -1,0 +1,5 @@
+error: ../minted/album.evpack gives the model a property `title`, and this struct declares no such field
+ --> tests/compile_fail/mint_with_an_undeclared_property.rs:8:12
+  |
+8 | pub struct Album {
+  |            ^^^^^

@@ -1,0 +1,5 @@
+error: ../minted/album.evpack defines no property `artist` of the model
+  --> tests/compile_fail/mint_without_the_property.rs:12:9
+   |
+12 |     pub artist: String,
+   |         ^^^^^^

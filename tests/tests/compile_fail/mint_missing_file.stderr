@@ -1,0 +1,5 @@
+error: #[component(mint = "no_such_mint.evpack")]: there is no file $DIR/tests/compile_fail/no_such_mint.evpack
+ --> tests/compile_fail/mint_missing_file.rs:7:12
+  |
+7 | pub struct Album {
+  |            ^^^^^
