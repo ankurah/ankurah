@@ -113,7 +113,7 @@ async fn a_qualified_property_of_a_component_outside_the_tuple_reads_absent_wher
 
 /// A second struct of the Task component, declaring one property that `Task` does not.
 #[derive(Component, Debug, Clone)]
-#[model(label = "task")]
+#[component(label = "task")]
 pub struct TaskEstimate {
     pub status: String,
     pub estimate: String,

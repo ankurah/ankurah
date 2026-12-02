@@ -2,7 +2,7 @@ use ankurah_derive::Component;
 use ankurah_proto::EntityId;
 
 #[derive(Component, Debug, Clone)]
-#[model(base = "crate", system = "Model", no_ffi)]
+#[component(base = "crate", system = "Model", no_ffi)]
 pub struct SysModelRow {
     #[active_type(LWW)]
     pub label: String,
@@ -11,7 +11,7 @@ pub struct SysModelRow {
 }
 
 #[derive(Component, Debug, Clone)]
-#[model(base = "crate", system = "Property", no_ffi)]
+#[component(base = "crate", system = "Property", no_ffi)]
 pub struct SysPropertyRow {
     #[active_type(LWW)]
     pub name: String,
@@ -24,7 +24,7 @@ pub struct SysPropertyRow {
 }
 
 #[derive(Component, Debug, Clone)]
-#[model(base = "crate", system = "ModelProperty", no_ffi)]
+#[component(base = "crate", system = "ModelProperty", no_ffi)]
 pub struct SysModelPropertyRow {
     pub model: EntityId,
     pub property: EntityId,

@@ -6,14 +6,14 @@ use serde::{Deserialize, Serialize};
 use crate::ScopeRuleOp;
 
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_role", no_ffi)]
+#[component(label = "jwtagent_role", no_ffi)]
 pub struct Role {
     #[active_type(LWW)]
     pub name: String,
 }
 
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_privilege", no_ffi)]
+#[component(label = "jwtagent_privilege", no_ffi)]
 pub struct Privilege {
     #[active_type(LWW)]
     pub name: String,
@@ -21,7 +21,7 @@ pub struct Privilege {
 
 /// A role's grant of one privilege.
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_role_privilege", no_ffi)]
+#[component(label = "jwtagent_role_privilege", no_ffi)]
 pub struct RolePrivilege {
     pub role: Ref<Role>,
     pub privilege: Ref<Privilege>,
@@ -31,7 +31,7 @@ pub struct RolePrivilege {
 
 /// Rules for a source model label, bound to one durable model identity.
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_model_policy", no_ffi)]
+#[component(label = "jwtagent_model_policy", no_ffi)]
 pub struct ModelPolicy {
     #[active_type(LWW)]
     pub label: String,
@@ -49,7 +49,7 @@ pub struct ModelPolicy {
 
 /// A property referenced by scopes of one model policy.
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_policy_property", no_ffi)]
+#[component(label = "jwtagent_policy_property", no_ffi)]
 pub struct PolicyProperty {
     pub policy: Ref<ModelPolicy>,
     #[active_type(LWW)]
@@ -62,7 +62,7 @@ pub struct PolicyProperty {
 }
 
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_policy_scope", no_ffi)]
+#[component(label = "jwtagent_policy_scope", no_ffi)]
 pub struct PolicyScope {
     pub policy: Ref<ModelPolicy>,
     /// Original AnkQL filter, including any `$jwt.*` variables.
@@ -79,7 +79,7 @@ pub struct PolicyScope {
 
 /// Property identities are fixed; claim values are supplied when the scope is evaluated.
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_resolved_policy_scope", no_ffi)]
+#[component(label = "jwtagent_resolved_policy_scope", no_ffi)]
 pub struct ResolvedPolicyScope {
     #[active_type(LWW)]
     pub predicate: ScopePredicate,
@@ -87,7 +87,7 @@ pub struct ResolvedPolicyScope {
 
 /// One claim value to supply to a resolved scope's predicate.
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_claim_parameter", no_ffi)]
+#[component(label = "jwtagent_claim_parameter", no_ffi)]
 pub struct ClaimParameter {
     pub scope: Ref<ResolvedPolicyScope>,
     /// Zero-based placeholder position in predicate traversal order.
@@ -101,7 +101,7 @@ pub struct ClaimParameter {
 
 /// Public verification material replicated to nodes; private signing keys stay local.
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "jwtagent_verification_key", no_ffi)]
+#[component(label = "jwtagent_verification_key", no_ffi)]
 pub struct JwtVerificationKey {
     #[active_type(LWW)]
     pub public_key_pem: String,

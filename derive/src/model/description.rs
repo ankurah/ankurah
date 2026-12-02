@@ -5,7 +5,7 @@ use quote::{format_ident, quote};
 use syn::{meta::ParseNestedMeta, Data, DeriveInput, Fields, Ident, LitStr, Type, Visibility};
 
 #[derive(Default)]
-struct ModelOptions {
+struct ComponentOptions {
     base: Option<String>,
     label: Option<String>,
     system: Option<String>,
@@ -37,9 +37,9 @@ impl ModelDescription {
     /// Parse a DeriveInput and create a ModelDescription
     pub fn parse(input: &DeriveInput) -> syn::Result<Self> {
         let name = input.ident.clone();
-        let options = parse_model_options(&input.attrs)?;
+        let options = parse_component_options(&input.attrs)?;
         if options.label.is_some() && options.system.is_some() {
-            return Err(syn::Error::new_spanned(&name, "#[model(label = ...)] cannot override a built-in system model's label"));
+            return Err(syn::Error::new_spanned(&name, "#[component(label = ...)] cannot override a built-in system model's label"));
         }
 
         let fields = match &input.data {
@@ -53,7 +53,7 @@ impl ModelDescription {
         let mut active_fields = Vec::new();
         let mut ephemeral_fields = Vec::new();
         for field in fields.into_iter() {
-            if get_model_flag(&field.attrs, "ephemeral") {
+            if get_component_flag(&field.attrs, "ephemeral") {
                 ephemeral_fields.push(field);
             } else {
                 active_fields.push(field);
@@ -64,14 +64,14 @@ impl ModelDescription {
 
         let base: syn::Path = match &options.base {
             Some(path) => syn::parse_str(path)
-                .map_err(|_| syn::Error::new_spanned(&name, format!("#[model(base = {path:?})] is not a valid path")))?,
+                .map_err(|_| syn::Error::new_spanned(&name, format!("#[component(base = {path:?})] is not a valid path")))?,
             None => syn::parse_str("::ankurah::core").expect("the default base path parses"),
         };
         let uses_crate_paths = base.is_ident("crate");
         let system =
             match &options.system {
                 Some(variant) => Some(SystemModel::from_variant_name(variant).ok_or_else(|| {
-                    syn::Error::new_spanned(&name, format!("#[model(system = {variant:?})] is not a built-in system model"))
+                    syn::Error::new_spanned(&name, format!("#[component(system = {variant:?})] is not a built-in system model"))
                 })?),
                 None => None,
             };
@@ -429,57 +429,57 @@ impl ModelDescription {
     }
 }
 
-fn parse_model_options(attrs: &[syn::Attribute]) -> syn::Result<ModelOptions> {
-    let mut options = ModelOptions::default();
+fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOptions> {
+    let mut options = ComponentOptions::default();
     for attr in attrs {
-        if !attr.path().is_ident("model") {
+        if !attr.path().is_ident("component") {
             continue;
         }
         attr.parse_nested_meta(|meta| {
             let key = meta.path.get_ident().map(|ident| ident.to_string()).unwrap_or_default();
             match key.as_str() {
-                "base" => set_model_option(&mut options.base, model_option_str(&meta, "base")?, &meta, "base"),
-                "label" => set_model_option(&mut options.label, model_option_str(&meta, "label")?, &meta, "label"),
-                "system" => set_model_option(&mut options.system, model_option_str(&meta, "system")?, &meta, "system"),
-                "id" => set_model_option(&mut options.explicit_id, model_option_str(&meta, "id")?, &meta, "id"),
+                "base" => set_component_option(&mut options.base, component_option_str(&meta, "base")?, &meta, "base"),
+                "label" => set_component_option(&mut options.label, component_option_str(&meta, "label")?, &meta, "label"),
+                "system" => set_component_option(&mut options.system, component_option_str(&meta, "system")?, &meta, "system"),
+                "id" => set_component_option(&mut options.explicit_id, component_option_str(&meta, "id")?, &meta, "id"),
                 "no_ffi" => {
                     if !meta.input.is_empty() && meta.input.peek(syn::Token![=]) {
-                        return Err(meta.error("#[model(no_ffi)] is a bare flag and does not take a value"));
+                        return Err(meta.error("#[component(no_ffi)] is a bare flag and does not take a value"));
                     }
                     if options.no_ffi {
-                        return Err(meta.error("duplicate #[model(no_ffi)] option"));
+                        return Err(meta.error("duplicate #[component(no_ffi)] option"));
                     }
                     options.no_ffi = true;
                     Ok(())
                 }
-                _ => Err(meta.error("unknown #[model(...)] option; expected `base`, `label`, `system`, `id`, or `no_ffi`")),
+                _ => Err(meta.error("unknown #[component(...)] option; expected `base`, `label`, `system`, `id`, or `no_ffi`")),
             }
         })?;
     }
     Ok(options)
 }
 
-fn model_option_str(meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<String> {
+fn component_option_str(meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<String> {
     if !meta.input.peek(syn::Token![=]) {
-        return Err(meta.error(format!("#[model({key} = ...)] expects a string literal")));
+        return Err(meta.error(format!("#[component({key} = ...)] expects a string literal")));
     }
     let value = meta.value()?;
     let literal = value
         .parse::<LitStr>()
-        .map_err(|_| syn::Error::new_spanned(&meta.path, format!("#[model({key} = ...)] expects a string literal")))?;
+        .map_err(|_| syn::Error::new_spanned(&meta.path, format!("#[component({key} = ...)] expects a string literal")))?;
     Ok(literal.value())
 }
 
-fn set_model_option(slot: &mut Option<String>, value: String, meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<()> {
+fn set_component_option(slot: &mut Option<String>, value: String, meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<()> {
     if slot.replace(value).is_some() {
-        return Err(meta.error(format!("duplicate #[model({key} = ...)] option")));
+        return Err(meta.error(format!("duplicate #[component({key} = ...)] option")));
     }
     Ok(())
 }
 
-fn get_model_flag(attrs: &Vec<syn::Attribute>, flag_name: &str) -> bool {
+fn get_component_flag(attrs: &Vec<syn::Attribute>, flag_name: &str) -> bool {
     attrs.iter().any(|attr| {
-        attr.path().segments.iter().any(|seg| seg.ident == "model")
+        attr.path().segments.iter().any(|seg| seg.ident == "component")
             && attr.meta.require_list().ok().and_then(|list| list.parse_args::<syn::Ident>().ok()).is_some_and(|ident| ident == flag_name)
     })
 }
@@ -502,10 +502,10 @@ mod tests {
     #[test]
     fn rejects_invalid_label_options() {
         for (attribute, expected) in [
-            (quote! { #[model(label = "one", label = "two")] }, "duplicate"),
-            (quote! { #[model(label = 42)] }, "string literal"),
-            (quote! { #[model(system = "Model", label = "custom")] }, "cannot override"),
-            (quote! { #[model(label = "_ankurah_custom")] }, "reserved"),
+            (quote! { #[component(label = "one", label = "two")] }, "duplicate"),
+            (quote! { #[component(label = 42)] }, "string literal"),
+            (quote! { #[component(system = "Model", label = "custom")] }, "cannot override"),
+            (quote! { #[component(label = "_ankurah_custom")] }, "reserved"),
         ] {
             let input = syn::parse2(quote! { #attribute struct Example { title: String } }).unwrap();
             let error = ModelDescription::parse(&input).and_then(|model| crate::model::schema::validate_schema_attrs(&model)).unwrap_err();

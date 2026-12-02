@@ -31,7 +31,7 @@ async fn get_entity(&self, id: proto::EntityId, model: &proto::ModelId, cached: 
 | Option | Pros | Cons |
 |--------|------|------|
 | A. Convention: field name = collection | Zero infrastructure | Fragile, inflexible |
-| B. Field annotation: `#[model(ref_to = "artist")]` | Minimal infrastructure, derive-time | Still need runtime access |
+| B. Field annotation: `#[component(ref_to = "artist")]` | Minimal infrastructure, derive-time | Still need runtime access |
 | C. Minimal ref registry (field→collection map per model) | Lighter than full schema | Another registry to maintain |
 | D. Full schema registry (Phase 2) | Complete solution | Delays first milestone |
 
@@ -64,7 +64,7 @@ pub struct Album {
 
 | Option | Syntax | Notes |
 |--------|--------|-------|
-| A. Keep `EntityId`, annotate with attribute | `#[model(ref_to = "Artist")] artist: EntityId` | Explicit, no new type |
+| A. Keep `EntityId`, annotate with attribute | `#[component(ref_to = "Artist")] artist: EntityId` | Explicit, no new type |
 | B. New `Ref<T>` wrapper | `artist: Ref<Artist>` | Type-safe, self-documenting |
 | C. Both (Ref is sugar for annotated EntityId) | Either works | Flexibility |
 

@@ -12,20 +12,20 @@ use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
 #[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
-#[model(label = "document")]
+#[component(label = "document")]
 pub struct Document {
     pub owner: String,
 }
 
 #[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
-#[model(label = "document")]
+#[component(label = "document")]
 pub struct DocumentWithEmbargo {
     pub owner: String,
     pub embargo: bool,
 }
 
 #[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
-#[model(label = "document")]
+#[component(label = "document")]
 pub struct InvalidDocument {
     pub owner: String,
     pub embargo: Vec<u8>,

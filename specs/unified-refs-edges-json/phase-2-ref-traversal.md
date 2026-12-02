@@ -44,7 +44,7 @@ impl<T: Model> Property for Ref<T> {
 **Option B**: Use `EntityId` with schema annotation
 ```rust
 // In model:
-#[model(ref_to = "Artist")]
+#[component(ref_to = "Artist")]
 pub artist: EntityId,
 
 // Schema describes it as FieldKind::Ref { target_model: "Artist" }
