@@ -74,7 +74,7 @@ pub fn schema_impl(model: &ModelDescription) -> syn::Result<TokenStream> {
                     syn::Error::new(
                         field_ident.span(),
                         format!(
-                            "field '{display_name}' is not a built-in system property; a #[model(system = \"...\")] model may only declare fields named after ankurah_proto::SystemProperty variants"
+                            "field '{display_name}' is not a built-in system property; a #[component(system = \"...\")] model may only declare fields named after ankurah_proto::SystemProperty variants"
                         ),
                     )
                 })?;

@@ -28,7 +28,7 @@ const MEMBERSHIP: &str = "_ankurah_model_property";
 
 // A referenced model, so Ref<T> has a target.
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(label = "schema_test_artist")]
+#[component(label = "schema_test_artist")]
 pub struct DescArtist {
     pub name: String,
 }
@@ -119,7 +119,7 @@ pub struct DescAllTypes {
     // Option<Ref<T>> -> ("lww", "entityid", optional)
     pub maybe_artist: Option<Ref<DescArtist>>,
     // An ephemeral field: EXCLUDED from the schema entirely.
-    #[model(ephemeral)]
+    #[component(ephemeral)]
     pub scratch: String,
 }
 
@@ -197,7 +197,7 @@ fn renamed_from_attribute_carries_the_hint() {
 const ZERO_ID_B64: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[model(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+#[component(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
 pub struct DescBound {
     #[property(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
     pub label: String,

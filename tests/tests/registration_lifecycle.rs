@@ -72,7 +72,7 @@ mod wrong_explicit_widget {
     use serde::{Deserialize, Serialize};
 
     #[derive(Component, Debug, Serialize, Deserialize)]
-    #[model(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    #[component(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
     pub struct Widget {
         pub label: String,
         pub size: i32,

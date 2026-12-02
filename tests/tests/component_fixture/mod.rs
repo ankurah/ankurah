@@ -37,7 +37,7 @@ pub struct Assignment {
 }
 
 #[derive(Component, Debug, Clone)]
-#[model(label = "records.closure")]
+#[component(label = "records.closure")]
 pub struct Closure {
     pub closed_at: i64,
 }

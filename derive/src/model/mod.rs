@@ -12,7 +12,7 @@ pub(crate) mod wasm;
 
 use proc_macro2::TokenStream;
 
-/// Label prefix reserved for models declared with `#[model(system = "...")]`.
+/// Label prefix reserved for models declared with `#[component(system = "...")]`.
 pub(crate) const RESERVED_COLLECTION_PREFIX: &str = "_ankurah_";
 
 /// FFI-specific attributes for View struct generation.
