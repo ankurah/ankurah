@@ -75,6 +75,16 @@ pub enum RegistrationError {
     },
     #[error("property '{name}' is already bound to another identity in '{collection}'")]
     PropertyNameTaken { collection: String, name: String },
+    /// The events the derive minted for a model do not decode: the derive that built them and
+    /// this crate encode an event differently.
+    #[error("the minted events of model '{collection}' do not decode: {source}")]
+    Mint {
+        /// The source-level model label being bound.
+        collection: String,
+        source: bincode::Error,
+    },
+    #[error("invalid mint for '{collection}': {reason}")]
+    InvalidMint { collection: String, reason: String },
     /// Policy denied the plan, or the context had no single write principal.
     #[error("registration of model '{collection}' was refused by policy: {source}")]
     PolicyDenied {

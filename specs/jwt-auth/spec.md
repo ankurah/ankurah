@@ -236,7 +236,7 @@ Core calls it with the registering credential and the complete plan, only for pl
 
 #### `schema_registered`
 
-Core calls it inside the registration transaction, after `check_schema_registration` passes and before commit, and holds the returned guard through the commit. `JwtAgent` fills the policy's pending bindings for the models and properties the plan creates; see Binding at schema registration under Stored Policy.
+Core calls it inside the registration transaction, after `check_schema_registration` passes and before commit, and holds the returned guard through the commit. Core also calls it inside the transaction that installs a component's minted definitions, which the node authorizes itself without `check_schema_registration`. `JwtAgent` fills the policy's pending bindings for the models and properties the plan creates; see Binding at schema registration under Stored Policy.
 
 #### `query_predicate` / `retrieval_predicate`
 
@@ -334,6 +334,7 @@ All nine models carry labels prefixed `jwtagent_` and are `no_ffi`.
 A policy may name a collection or property before its model is registered. `schema_registered` fills those bindings inside the registration transaction, so the rules are enforceable from the moment the schema exists:
 
 - Core calls the hook on the registering durable node after `check_schema_registration` passes and before the transaction commits; replicas apply the committed records and do not run it.
+- A durable node that installs a component's minted definitions at the component's first use calls the hook in the transaction that installs them, with a plan of the rows they create, and does not call `check_schema_registration`.
 - `JwtAgent` returns early when the system epoch is not available or the nine policy models do not bind locally (no policy installed yet). Otherwise it takes the authoring lock and calls `authoring::schema_registered` under a weak `Root` context.
 - For each active `ModelPolicy` whose `model` is `Pending` and whose label matches a model the plan creates, it sets `Binding::AtRegistration(model)` and logs a warning, because the first registration with that label wins.
 - It then binds pending properties and scopes exactly as `set_policy` does, resolving names against the plan's new rows overlaid on the committed catalog (`RegistrationCatalog`), and records those bindings as `AtRegistration`.

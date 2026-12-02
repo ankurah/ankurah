@@ -47,6 +47,16 @@ enum Origin {
 }
 
 impl LocalTrxEntity {
+    /// Create an entity outside a node, with no system or author and bootstrap property bindings.
+    #[cfg(feature = "detached-entities")]
+    #[doc(hidden)]
+    pub fn detached() -> Self { Self::new(None, AuthorId::Unknown, SystemEpoch::BOOTSTRAP, Arc::new(AtomicBool::new(true))) }
+
+    /// Freeze this detached entity's mutations into events without committing them.
+    #[cfg(feature = "detached-entities")]
+    #[doc(hidden)]
+    pub fn into_events(self) -> Result<Vec<Attested<Event>>, MutationError> { self.prepare_events() }
+
     pub(crate) fn new(system: Option<EntityId>, author: AuthorId, epoch: SystemEpoch, alive: Arc<AtomicBool>) -> Self {
         Self(Arc::new(LocalTrxEntityInner {
             origin: Origin::Pending { genesis: OnceLock::new(), system },

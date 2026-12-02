@@ -1,0 +1,5 @@
+error: #[component(mint = ...)] gives the model its label and its id, so `label`, `id` and `system` cannot stand beside it
+ --> tests/compile_fail/mint_beside_label.rs:7:12
+  |
+7 | pub struct Album {
+  |            ^^^^^

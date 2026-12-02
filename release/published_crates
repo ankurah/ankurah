@@ -5,7 +5,10 @@ ankql
 # Digest trees (depends only on ankurah-core-types)
 ankurah-digest-tree
 
-# Tier 2: Core infrastructure (depends only on ankql)
+# Events as text (depends only on ankurah-core-types)
+ankurah-evpack
+
+# Tier 2: Protocol, derive, and reactive signals
 ankurah-proto
 ankurah-derive
 ankurah-signals
@@ -13,7 +16,7 @@ ankurah-signals
 # Tier 3: Core functionality (depends on tier 1 & 2)
 ankurah-core
 
-# Tier 4: Main API crate (depends on all above)
+# Tier 4: Main API crate
 ankurah
 
 # Tier 5: Storage and connector crates (depends on core tiers)

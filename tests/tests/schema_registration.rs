@@ -790,6 +790,39 @@ async fn check_schema_registration_gates_creates() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A model whose definitions are minted, in `minted/album.evpack`.
+#[derive(Component, Debug)]
+#[component(mint = "minted/album.evpack")]
+pub struct MintedAlbum {
+    #[active_type(LWW)]
+    pub title: String,
+    #[active_type(LWW)]
+    pub year: Option<i64>,
+}
+
+/// A minted model's definitions are fixed by the build and are the same on every node, so a
+/// durable node imports them by its own authority. An agent whose `check_schema_registration`
+/// refuses every plan is not asked about them, while it still refuses a model that registration
+/// would define.
+#[tokio::test]
+async fn minted_definitions_are_imported_without_asking_check_schema_registration() -> anyhow::Result<()> {
+    let refuse_every_plan = ProbeAgent {
+        on_schema_registration: Some(std::sync::Arc::new(|_: &ankurah::policy::RegistrationPlan| {
+            Err(ankurah::policy::AccessDenied::ByPolicy("no schema may be registered"))
+        })),
+    };
+    let node = Node::new_durable(std::sync::Arc::new(SledStorageEngine::new_test().unwrap()), refuse_every_plan);
+    node.system.create().await?;
+    let context = node.context_async(DEFAULT_CONTEXT).await?;
+
+    let refused = context.resolve_model_id::<Album>().await.unwrap_err();
+    assert!(matches!(refused, ankurah::core::schema::registration::RegistrationError::PolicyDenied { .. }), "{refused}");
+    context.resolve_model_id::<MintedAlbum>().await?;
+    assert_eq!(node.catalog.counts(), (1, 2, 2));
+
+    Ok(())
+}
+
 /// The policy verb fires once for a plan with effects and is SKIPPED for a
 /// pure no-op re-registration (REN 2 second ruling: predicate-resolution
 /// paths lean on the upsert's idempotence, so a no-op registration must not consult the

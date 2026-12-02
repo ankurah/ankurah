@@ -68,6 +68,8 @@ pub struct Album {
 
 <sub>YrsString is default backend for String, LWW otherwise</sub>
 
+Use [minted components](evpack-cli/README.md) when independent systems must share the same component and property identities.
+
 ### 🔍 Live Queries
 
 **Rust**

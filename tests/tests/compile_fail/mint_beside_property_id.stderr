@@ -1,0 +1,5 @@
+error: ../minted/album.evpack gives each property its id, so #[property(id = ...)] cannot stand on a field of this struct
+  --> tests/compile_fail/mint_beside_property_id.rs:10:9
+   |
+10 |     pub title: String,
+   |         ^^^^^

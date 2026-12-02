@@ -23,7 +23,9 @@ wasm = [
 ]
 uniffi = ["dep:uniffi", "ankurah-proto/uniffi"]
 default = []
-instrument = []
+# Detached creation of events for tools that mint definitions outside a node.
+detached-entities = []
+instrument        = []
 # Adversarial test helpers and shared map/storage-adapter conformance suites.
 test-helpers = ["ankurah-digest-tree/test-support"]
 # Exposes narrow wrappers over the crate-internal event DAG engine

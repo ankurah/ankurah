@@ -1,0 +1,5 @@
+error: #[component(mint = "mint_edited_by_hand.evpack")]: mint_edited_by_hand.evpack:1: the block's event is the entity we7x-YyfPVVwLDJCRziCaqZzDlzyVa1M4BlpIpG0900, not e3YTvbpquBXOU666kNgI7Pi7046IrwUAD6J_Vg0iv6E, which its header names
+ --> tests/compile_fail/mint_edited_by_hand.rs:9:12
+  |
+9 | pub struct Album {
+  |            ^^^^^

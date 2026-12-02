@@ -277,6 +277,10 @@ impl PolicyAgent for JwtAgent {
         transaction: &ankurah::transaction::Transaction,
         plan: &RegistrationPlan,
     ) -> anyhow::Result<Option<tokio::sync::OwnedMutexGuard<()>>> {
+        // Replicas consume policy bindings authored on durable nodes.
+        if !node.durable {
+            return Ok(None);
+        }
         let context = ankurah::Context::new_weak(node, JwtContext::system());
         let Some(epoch) = node.system.system_epoch() else { return Ok(None) };
         if crate::graph::bind_models(&node.catalog, epoch).is_err() {

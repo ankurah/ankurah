@@ -4,12 +4,15 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{meta::ParseNestedMeta, Data, DeriveInput, Fields, Ident, LitStr, Type, Visibility};
 
+use crate::model::mint::Mint;
+
 #[derive(Default)]
 struct ComponentOptions {
     base: Option<String>,
     label: Option<String>,
     system: Option<String>,
     explicit_id: Option<String>,
+    mint: Option<String>,
     no_ffi: bool,
 }
 
@@ -31,6 +34,16 @@ pub struct ModelDescription {
     label: Option<String>,
     system: Option<SystemModel>,
     explicit_id: Option<String>,
+    mint: NamedMint,
+}
+
+/// What became of the mint a struct names.
+enum NamedMint {
+    None,
+    Read(Mint),
+    /// The file, where the macro's host did not tell which source file declares the struct,
+    /// so that the mint beside it could not be found.
+    SourceUnknown(String),
 }
 
 impl ModelDescription {
@@ -41,6 +54,30 @@ impl ModelDescription {
         if options.label.is_some() && options.system.is_some() {
             return Err(syn::Error::new_spanned(&name, "#[component(label = ...)] cannot override a built-in system model's label"));
         }
+        let mint = match &options.mint {
+            Some(_) if options.label.is_some() || options.explicit_id.is_some() || options.system.is_some() => {
+                let message =
+                    "#[component(mint = ...)] gives the model its label and its id, so `label`, `id` and `system` cannot stand beside it";
+                return Err(syn::Error::new_spanned(&name, message));
+            }
+            Some(file) => match proc_macro::Span::call_site().local_file() {
+                Some(declared_in) => {
+                    let refused = |message: String| syn::Error::new_spanned(&name, format!("#[component(mint = {file:?})]: {message}"));
+                    NamedMint::Read(Mint::read(file, &declared_in).map_err(refused)?)
+                }
+                // A macro host may not tell which source file a macro expands in, as
+                // rust-analyzer does not. The struct then expands as one without a mint, which
+                // is all that an editor reads of it, and the code generated for it refuses to
+                // compile.
+                None => NamedMint::SourceUnknown(file.clone()),
+            },
+            None => NamedMint::None,
+        };
+        let read = match &mint {
+            NamedMint::Read(mint) => Some(mint),
+            NamedMint::None | NamedMint::SourceUnknown(_) => None,
+        };
+        let (minted_label, minted_id) = (read.map(|mint| mint.label.clone()), read.map(|mint| mint.model.to_base64()));
 
         let fields = match &input.data {
             Data::Struct(data) => match &data.fields {
@@ -68,13 +105,12 @@ impl ModelDescription {
             None => syn::parse_str("::ankurah::core").expect("the default base path parses"),
         };
         let uses_crate_paths = base.is_ident("crate");
-        let system =
-            match &options.system {
-                Some(variant) => Some(SystemModel::from_variant_name(variant).ok_or_else(|| {
-                    syn::Error::new_spanned(&name, format!("#[component(system = {variant:?})] is not a built-in system model"))
-                })?),
-                None => None,
-            };
+        let system = match &options.system {
+            Some(variant) => Some(SystemModel::from_variant_name(variant).ok_or_else(|| {
+                syn::Error::new_spanned(&name, format!("#[component(system = {variant:?})] is not a built-in system model"))
+            })?),
+            None => None,
+        };
 
         Ok(Self {
             name,
@@ -84,9 +120,10 @@ impl ModelDescription {
             base,
             uses_crate_paths,
             no_ffi: options.no_ffi,
-            label: options.label,
+            label: minted_label.or(options.label),
             system,
-            explicit_id: options.explicit_id,
+            explicit_id: minted_id.or(options.explicit_id),
+            mint,
         })
     }
 
@@ -108,6 +145,21 @@ impl ModelDescription {
     pub fn system(&self) -> Option<SystemModel> { self.system }
     /// The explicit durable catalog model identity, when supplied.
     pub fn explicit_id(&self) -> Option<&str> { self.explicit_id.as_deref() }
+    /// The mint the struct names, which then gives the model its label and its ids.
+    pub fn mint(&self) -> Option<&Mint> {
+        match &self.mint {
+            NamedMint::Read(mint) => Some(mint),
+            NamedMint::None | NamedMint::SourceUnknown(_) => None,
+        }
+    }
+    /// The mint the struct names, where the macro's host did not tell which file declares the
+    /// struct, so that the mint beside it could not be read.
+    pub fn unread_mint(&self) -> Option<&str> {
+        match &self.mint {
+            NamedMint::SourceUnknown(file) => Some(file),
+            NamedMint::None | NamedMint::Read(_) => None,
+        }
+    }
     pub fn view_name(&self) -> Ident { format_ident!("{}View", self.name) }
     pub fn mutable_name(&self) -> Ident { format_ident!("{}Mut", self.name) }
 
@@ -442,6 +494,7 @@ fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOpt
                 "label" => set_component_option(&mut options.label, component_option_str(&meta, "label")?, &meta, "label"),
                 "system" => set_component_option(&mut options.system, component_option_str(&meta, "system")?, &meta, "system"),
                 "id" => set_component_option(&mut options.explicit_id, component_option_str(&meta, "id")?, &meta, "id"),
+                "mint" => set_component_option(&mut options.mint, component_option_str(&meta, "mint")?, &meta, "mint"),
                 "no_ffi" => {
                     if !meta.input.is_empty() && meta.input.peek(syn::Token![=]) {
                         return Err(meta.error("#[component(no_ffi)] is a bare flag and does not take a value"));
@@ -452,7 +505,7 @@ fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOpt
                     options.no_ffi = true;
                     Ok(())
                 }
-                _ => Err(meta.error("unknown #[component(...)] option; expected `base`, `label`, `system`, `id`, or `no_ffi`")),
+                _ => Err(meta.error("unknown #[component(...)] option; expected `base`, `label`, `system`, `id`, `mint`, or `no_ffi`")),
             }
         })?;
     }

@@ -1,3 +1,4 @@
+mod install;
 mod model;
 pub(crate) mod register;
 pub mod resolver;
@@ -63,13 +64,16 @@ struct CatalogIndex {
 pub struct CatalogManager {
     index: OnceLock<Calculated<CatalogIndex>>,
     ready: Mut<bool>,
+    local_ready: Mut<bool>,
     /// Hold declaration lookup through commit so concurrent registrations reuse identities
     /// rather than both seeing a missing declaration and allocating different IDs.
     pub(crate) allocator: tokio::sync::Mutex<()>,
 }
 
 impl Default for CatalogManager {
-    fn default() -> Self { Self { index: OnceLock::new(), ready: Mut::new(false), allocator: tokio::sync::Mutex::new(()) } }
+    fn default() -> Self {
+        Self { index: OnceLock::new(), ready: Mut::new(false), local_ready: Mut::new(false), allocator: tokio::sync::Mutex::new(()) }
+    }
 }
 
 fn rows<R: View + Clone + 'static>(query: &LiveQuery<R>) -> Vec<(EntityId, R::Model)> {
@@ -205,6 +209,8 @@ impl CatalogManager {
 
         self.index.set(index).map_err(|_| RetrievalError::Other("catalog already initialized".into()))?;
         drop(node);
+        futures::try_join!(models.wait_initialized(), properties.wait_initialized(), memberships.wait_initialized())?;
+        self.local_ready.set(true);
         ready.await?;
         self.ready.set(true);
         Ok(())

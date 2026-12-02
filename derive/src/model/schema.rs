@@ -6,6 +6,7 @@ use quote::{format_ident, quote};
 use syn::{spanned::Spanned, Type};
 
 use crate::model::description::ModelDescription;
+use crate::model::mint::{Mint, MintedProperty};
 
 struct FieldSchemaType<'a> {
     optional: bool,
@@ -28,6 +29,9 @@ pub fn validate_schema_attrs(model: &ModelDescription) -> syn::Result<()> {
         if !property_names.insert(name.clone()) {
             return Err(syn::Error::new(ident.span(), format!("duplicate property name '{name}' after lowercasing")));
         }
+        if let Some(mint) = model.mint() {
+            minted_property(mint, field)?;
+        }
         if let Some(id) = property_str_attr(&field.attrs, "id")? {
             validate_explicit_id(&id).map_err(|msg| syn::Error::new(field.ty.span(), msg))?;
         }
@@ -36,8 +40,34 @@ pub fn validate_schema_attrs(model: &ModelDescription) -> syn::Result<()> {
     if let Some(id) = model.explicit_id() {
         validate_explicit_id(id).map_err(|msg| syn::Error::new(model.name().span(), msg))?;
     }
+    // A struct that left out a property of its model would create entities without it.
+    if let Some(mint) = model.mint() {
+        if let Some(undeclared) = mint.properties.keys().find(|name| !property_names.contains(*name)) {
+            let message = format!("{} gives the model a property `{undeclared}`, and this struct declares no such field", mint.file);
+            return Err(syn::Error::new(model.name().span(), message));
+        }
+    }
 
     Ok(())
+}
+
+/// The property that `mint` gives the model for `field`, which must declare it as optional
+/// exactly where the mint does. Its backend and value type are known only once the field's
+/// type resolves, so it is the node that compares them with the mint's, when the struct first
+/// binds there.
+fn minted_property<'m>(mint: &'m Mint, field: &syn::Field) -> syn::Result<&'m MintedProperty> {
+    let ident = field.ident.as_ref().expect("named field");
+    let (file, name) = (&mint.file, ident.to_string().to_lowercase());
+    let refused = |message: String| syn::Error::new(ident.span(), message);
+    if property_str_attr(&field.attrs, "id")?.is_some() {
+        return Err(refused(format!("{file} gives each property its id, so #[property(id = ...)] cannot stand on a field of this struct")));
+    }
+    let minted = mint.properties.get(&name).ok_or_else(|| refused(format!("{file} defines no property `{name}` of the model")))?;
+    match (minted.optional, option_inner(&field.ty).is_some()) {
+        (true, false) => Err(refused(format!("{file} lets an entity lack `{name}`, and this field is not an `Option`"))),
+        (false, true) => Err(refused(format!("{file} requires `{name}` of every entity, and this field is an `Option`"))),
+        _ => Ok(minted),
+    }
 }
 
 pub fn schema_impl(model: &ModelDescription) -> syn::Result<TokenStream> {
@@ -94,7 +124,10 @@ pub fn schema_impl(model: &ModelDescription) -> syn::Result<TokenStream> {
         let renamed_from = property_str_attr(&field.attrs, "renamed_from")?;
         let renamed_from_tokens = option_str_tokens(renamed_from.as_deref());
 
-        let explicit_id = property_str_attr(&field.attrs, "id")?;
+        let explicit_id = match model.mint() {
+            Some(mint) => Some(minted_property(mint, field)?.id.to_base64()),
+            None => property_str_attr(&field.attrs, "id")?,
+        };
         if let Some(ref id) = explicit_id {
             validate_explicit_id(id).map_err(|msg| syn::Error::new(field.ty.span(), msg))?;
         }
@@ -123,9 +156,28 @@ pub fn schema_impl(model: &ModelDescription) -> syn::Result<TokenStream> {
     }
     let model_explicit_id_tokens = option_str_tokens(model_explicit_id);
 
+    let minted_tokens = match model.mint() {
+        Some(mint) => {
+            let path = mint.path.to_str().ok_or_else(|| syn::Error::new(name.span(), "the mint's path is not valid UTF-8"))?;
+            let events = proc_macro2::Literal::byte_string(&mint.events);
+            // Track the source file on stable Rust without retaining its text in the descriptor.
+            quote! {{
+                let _ = ::core::include_bytes!(#path);
+                ::core::option::Option::Some(#events as &[u8])
+            }}
+        }
+        None => quote! { ::core::option::Option::None },
+    };
+    // A struct that expanded without the mint it names must not compile into a program.
+    let unread_mint = model.unread_mint().map(|file| {
+        let unread = format!("the compiler did not tell which file declares `{name}`, so its mint {file} was not read");
+        quote! { const _: () = ::core::panic!("{}", #unread); }
+    });
+
     let field_count = field_tokens.len();
     let model_build_id = ulid::Ulid::new().to_bytes();
     Ok(quote! {
+        #unread_mint
         static __ANKURAH_MODEL_PROPERTIES: [#base::schema::StructProperty; #field_count] = [
             #(#field_tokens),*
         ];
@@ -135,6 +187,7 @@ pub fn schema_impl(model: &ModelDescription) -> syn::Result<TokenStream> {
             properties: &__ANKURAH_MODEL_PROPERTIES,
             system: #system_tokens,
             explicit_id: #model_explicit_id_tokens,
+            minted: #minted_tokens,
             build_id: [#(#model_build_id),*],
             resolved: #model_resolved,
         };
