@@ -3,7 +3,7 @@
 //! NORMATIVE (backend, value_type) mapping row-by-row, the renamed_from and
 //! explicit-id attributes, ephemeral exclusion, and the RegisterSchema
 //! descriptor conversion. Ends with an end-to-end registration built from a
-//! Model::descriptor() and driven through the durable/ephemeral harness, sourcing
+//! Component::descriptor() and driven through the durable/ephemeral harness, sourcing
 //! the allocated ids from the SchemaRegistered response.
 //!
 //! Excised with the read flip (write-only catalog phase): the bound-property
@@ -17,7 +17,7 @@ mod common;
 use ankurah::property::{Json, Ref};
 use ankurah::proto;
 use ankurah::value::Value;
-use ankurah::{Component, Model};
+use ankurah::Component;
 use common::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -263,7 +263,7 @@ async fn catalog_values(
     Ok(LWWBackend::from_state_buffer(&buffer)?.property_values().into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
-/// Build a RegisterSchema request from `Model::descriptor()` via
+/// Build a RegisterSchema request from `Component::descriptor()` via
 /// `RegisterModel::from`, send it to a schema-less durable node, and
 /// confirm the catalog holds each field at the allocator-assigned id (sourced
 /// from the SchemaRegistered response) with the normative (backend,

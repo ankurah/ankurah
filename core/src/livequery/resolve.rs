@@ -1,4 +1,4 @@
-use crate::{context::SchemaResolver, error::RetrievalError, schema::ModelStructDescriptor};
+use crate::{context::SchemaResolver, error::RetrievalError, schema::ComponentStructDescriptor};
 use ankql::ast::{Parsed, Resolved, Selection};
 use futures::future::BoxFuture;
 
@@ -27,7 +27,7 @@ impl QueryResolution {
     /// Every other error, such as an unknown field, returns immediately.
     pub(crate) fn prepare(
         resolver: &dyn SchemaResolver,
-        components: Vec<&'static ModelStructDescriptor>,
+        components: Vec<&'static ComponentStructDescriptor>,
         selection: Selection<Parsed>,
     ) -> Result<Self, RetrievalError> {
         match resolver.resolve_query_selection(&components, selection.clone()) {

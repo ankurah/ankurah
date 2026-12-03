@@ -29,7 +29,7 @@ pub struct LogEvent {
     pub level: String,
 }
 
-/// Model for testing multi-column equality prefix with DESC ordering
+/// Component for testing multi-column equality prefix with DESC ordering
 #[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Message {
     pub room: String,

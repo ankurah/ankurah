@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use super::model::{Field, SimRecord};
 use super::transport::{Captured, SimSender};
-use ankurah::Model;
+use ankurah::Component;
 
 /// A real Node plus its logical index and the shared capture sink.
 pub struct SimNode {

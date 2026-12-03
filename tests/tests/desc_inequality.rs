@@ -54,7 +54,7 @@ pub struct SimpleEvent {
     pub data: String,
 }
 
-/// Model for testing single equality prefix (eq_prefix_len = 1)
+/// Component for testing single equality prefix (eq_prefix_len = 1)
 /// Index: [category ASC, score DESC]
 #[derive(Component, Debug, Serialize, Deserialize)]
 pub struct ScoredItem {
@@ -63,7 +63,7 @@ pub struct ScoredItem {
     pub name: String,
 }
 
-/// Model for testing three equality columns (eq_prefix_len = 3)
+/// Component for testing three equality columns (eq_prefix_len = 3)
 /// Index: [org ASC, team ASC, project ASC, priority DESC]
 #[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Task {

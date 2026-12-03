@@ -1,6 +1,6 @@
 use ankurah_core::{
+    component::Component,
     error::RetrievalError,
-    model::Model,
     policy::{PermissiveAgent, DEFAULT_CONTEXT},
     schema::catalog::SysModelRowView,
     Node,

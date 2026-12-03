@@ -11,7 +11,7 @@ pub use crate::storage::CatalogResolver;
 pub use catalog::resolver;
 
 pub use cell::{PerSystemOnceCell, SystemEpoch, UninitializedCell};
-pub use compiled::{ModelStructDescriptor, StructProperty};
+pub use compiled::{ComponentStructDescriptor, StructProperty};
 
 use ankurah_proto::{ModelId, SystemModel};
 

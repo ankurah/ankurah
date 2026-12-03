@@ -10,7 +10,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// Model with status and created fields to test missing column handling
+/// Component with status and created fields to test missing column handling
 #[derive(Component, Debug, Serialize, Deserialize)]
 pub struct Task {
     pub name: String,

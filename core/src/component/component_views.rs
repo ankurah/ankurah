@@ -1,5 +1,5 @@
-use super::{Model, View};
-use crate::{entity::Entity, error::RetrievalError, schema::ModelStructDescriptor};
+use super::{Component, View};
+use crate::{entity::Entity, error::RetrievalError, schema::ComponentStructDescriptor};
 
 /// What a typed query returns for each matching entity: one view, or a tuple of views of that same entity,
 /// one per component. A match belongs to every component, and the query may name any of their properties.
@@ -10,7 +10,7 @@ use crate::{entity::Entity, error::RetrievalError, schema::ModelStructDescriptor
 /// properties. `Component::name` names one of them by display name or label, else any component by label.
 pub trait ComponentViews: sealed::Sealed + Sized {
     /// The components every match belongs to, in order.
-    fn components() -> Vec<&'static ModelStructDescriptor>;
+    fn components() -> Vec<&'static ComponentStructDescriptor>;
 
     /// View `entity`, a member of every one of `components()`, through each of them.
     fn views_of(entity: Entity) -> Result<Self, RetrievalError>;
@@ -25,7 +25,7 @@ mod sealed {
 impl<V: View> sealed::Sealed for V {}
 
 impl<V: View> ComponentViews for V {
-    fn components() -> Vec<&'static ModelStructDescriptor> { vec![V::Model::descriptor()] }
+    fn components() -> Vec<&'static ComponentStructDescriptor> { vec![V::Component::descriptor()] }
 
     fn views_of(entity: Entity) -> Result<Self, RetrievalError> { V::from_entity(entity) }
 }
@@ -36,7 +36,7 @@ macro_rules! component_views_for_tuples {
         impl<$first: ComponentViews, $($rest: ComponentViews),+> sealed::Sealed for ($first, $($rest),+) {}
 
         impl<$first: ComponentViews, $($rest: ComponentViews),+> ComponentViews for ($first, $($rest),+) {
-            fn components() -> Vec<&'static ModelStructDescriptor> { [$first::components(), $($rest::components()),+].concat() }
+            fn components() -> Vec<&'static ComponentStructDescriptor> { [$first::components(), $($rest::components()),+].concat() }
 
             fn views_of(entity: Entity) -> Result<Self, RetrievalError> {
                 Ok(($first::views_of(entity.clone())?, $($rest::views_of(entity.clone())?),+))

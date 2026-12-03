@@ -1,7 +1,7 @@
 use crate::{
+    component::{Component, ComponentViews, View},
     entity::Entity,
     error::RetrievalError,
-    model::{ComponentViews, Model, View},
     reactor::ChangeNotification,
 };
 use ankurah_proto::{Attested, Event};
@@ -68,16 +68,16 @@ where I: View
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ItemChange::Initial { item } => {
-                write!(f, "Initial {}/{}", I::Model::descriptor().label, item.id())
+                write!(f, "Initial {}/{}", I::Component::descriptor().label, item.id())
             }
             ItemChange::Add { item, .. } => {
-                write!(f, "Add {}/{}", I::Model::descriptor().label, item.id())
+                write!(f, "Add {}/{}", I::Component::descriptor().label, item.id())
             }
             ItemChange::Update { item, .. } => {
-                write!(f, "Update {}/{}", I::Model::descriptor().label, item.id())
+                write!(f, "Update {}/{}", I::Component::descriptor().label, item.id())
             }
             ItemChange::Remove { item, .. } => {
-                write!(f, "Remove {}/{}", I::Model::descriptor().label, item.id())
+                write!(f, "Remove {}/{}", I::Component::descriptor().label, item.id())
             }
         }
     }

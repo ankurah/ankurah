@@ -1,4 +1,4 @@
-//! UniFFI wrapper generation for Model types.
+//! UniFFI wrapper generation for Component types.
 //!
 //! Similar to wasm.rs, UniFFI doesn't support generics, so we generate concrete wrapper types:
 //! - `SessionRef` - wraps `Ref<Session>`, the form in which every `Ref<Session>` crosses the
@@ -48,7 +48,7 @@ pub fn uniffi_view_edit_impl(view_name: &Ident, model_name: &Ident, mutable_name
             /// so the caller must ensure the transaction outlives the Mutable.
             #[uniffi::method(name = "edit")]
             pub fn uniffi_edit(&self, trx: &::ankurah::transaction::Transaction) -> Result<#mutable_name, ::ankurah::core::error::MutationError> {
-                use ::ankurah::model::View;
+                use ::ankurah::component::View;
                 match trx.edit::<#model_name>(&self.entity) {
                     Ok(mutable_borrow) => Ok(mutable_borrow.into_core()),
                     Err(e) => Err(::ankurah::core::error::MutationError::from(e))
@@ -66,7 +66,7 @@ pub fn uniffi_view_edit_impl(view_name: &Ident, model_name: &Ident, mutable_name
 ///
 /// This mirrors the WASM approach where wrapper types expose the active type methods.
 /// Uses `uniffi_fieldname` as Rust name, exposed as `fieldname` in foreign bindings.
-pub fn uniffi_mutable_field_methods(model: &crate::model::description::ModelDescription) -> TokenStream {
+pub fn uniffi_mutable_field_methods(model: &crate::component::description::ComponentDescription) -> TokenStream {
     let mutable_name = model.mutable_name();
     let view_name = model.view_name();
     let model_name_str = model.name().to_string();
@@ -88,7 +88,7 @@ pub fn uniffi_mutable_field_methods(model: &crate::model::description::ModelDesc
                 backend_desc.wrapper_type_path("local")
             } else {
                 // Custom types: generated in same hygiene module, use local name
-                backend_desc.wrapper_type_name_for_model(&model_name_str)
+                backend_desc.wrapper_type_name_for_component(&model_name_str)
             };
             let wrapper_type: syn::Type = syn::parse_str(&wrapper_type_str).expect("Failed to parse wrapper type path");
 
@@ -110,7 +110,7 @@ pub fn uniffi_mutable_field_methods(model: &crate::model::description::ModelDesc
 
             /// A View of this entity, which stays readable after commit.
             #[uniffi::method(name = "read")]
-            pub fn uniffi_read(&self) -> Result<#view_name, ::ankurah::core::error::RetrievalError> { ::ankurah::model::Mutable::read(self) }
+            pub fn uniffi_read(&self) -> Result<#view_name, ::ankurah::core::error::RetrievalError> { ::ankurah::component::Mutable::read(self) }
 
             #(#methods)*
         }
@@ -122,7 +122,7 @@ pub fn uniffi_mutable_field_methods(model: &crate::model::description::ModelDesc
 /// For each unique active type used in the model, generates a wrapper struct
 /// with the methods defined in the RON config. These are similar to WASM wrappers
 /// but use UniFFI attributes.
-pub fn uniffi_custom_wrappers(model: &crate::model::description::ModelDescription) -> TokenStream {
+pub fn uniffi_custom_wrappers(model: &crate::component::description::ComponentDescription) -> TokenStream {
     let model_name_str = model.name().to_string();
     let mut seen = std::collections::HashSet::new();
 
@@ -139,7 +139,7 @@ pub fn uniffi_custom_wrappers(model: &crate::model::description::ModelDescriptio
             }
 
             // Deduplicate: skip if we've already generated this wrapper for this model
-            if !seen.insert(backend_desc.wrapper_type_name_for_model(&model_name_str)) {
+            if !seen.insert(backend_desc.wrapper_type_name_for_component(&model_name_str)) {
                 return None;
             }
 
@@ -157,7 +157,7 @@ pub fn uniffi_custom_wrappers(model: &crate::model::description::ModelDescriptio
 /// as T's generated Ref object, each behind the `Arc` that UniFFI needs to put an Object in a
 /// Record, an `Option` or an owned argument; an `Option` of either crosses as an `Option` of that.
 pub(crate) struct IdBinding {
-    /// `EntityId`, or `<T as UniffiModel>::RefObject` for a `Ref<T>`
+    /// `EntityId`, or `<T as UniffiComponent>::RefObject` for a `Ref<T>`
     object: TokenStream,
     is_ref: bool,
     optional: bool,
@@ -174,7 +174,11 @@ impl IdBinding {
 
     fn required(ty: &syn::Type) -> Option<Self> {
         if let Some(model) = generic_argument(ty, "Ref") {
-            return Some(Self { object: quote! { <#model as ::ankurah::model::UniffiModel>::RefObject }, is_ref: true, optional: false });
+            return Some(Self {
+                object: quote! { <#model as ::ankurah::component::UniffiComponent>::RefObject },
+                is_ref: true,
+                optional: false,
+            });
         }
         let syn::Type::Path(path) = ty else { return None };
         let segment = path.path.segments.last()?;
@@ -196,7 +200,7 @@ impl IdBinding {
     }
 
     /// Convert `value`, of the carried type, to the model's value
-    pub(crate) fn to_model(&self, value: TokenStream) -> TokenStream {
+    pub(crate) fn to_component(&self, value: TokenStream) -> TokenStream {
         self.each(value, |id| {
             if self.is_ref {
                 quote! { ::ankurah::property::Ref::new(#id.id()) }
@@ -242,11 +246,11 @@ fn generic_argument<'a>(ty: &'a syn::Type, name: &str) -> Option<&'a syn::Type> 
     }
 }
 
-/// Main UniFFI implementation generator for a Model.
+/// Main UniFFI implementation generator for a Component.
 /// Generates Ref wrapper, Ops singleton, and ResultSet wrapper for UniFFI consumption.
 /// These are generated in the same hygiene module as the View/Mutable types so that
 /// Vec<Arc<View>> works (generic containers only work within the same crate/module context).
-pub fn uniffi_impl(model: &crate::model::description::ModelDescription) -> TokenStream {
+pub fn uniffi_impl(model: &crate::component::description::ComponentDescription) -> TokenStream {
     let name = model.name();
     let view_name = model.view_name();
     let mutable_name = model.mutable_name();
@@ -282,7 +286,7 @@ pub fn uniffi_impl(model: &crate::model::description::ModelDescription) -> Token
 
 /// MessageRef(Ref<Message>) - Typed entity reference wrapper for UniFFI
 ///
-/// Wraps `Ref<Model>` with methods for TypeScript/native consumption, and carries every `Ref<Model>`
+/// Wraps `Ref<Component>` with methods for TypeScript/native consumption, and carries every `Ref<Component>`
 /// a model holds across the bindings:
 /// - `id()` - Get the EntityId
 /// - `get(ctx)` - Fetch the referenced entity
@@ -295,7 +299,7 @@ fn uniffi_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident) -
         #[::uniffi::export(Eq, Hash)]
         pub struct #ref_name(::ankurah::property::Ref<#model_name>);
 
-        impl ::ankurah::model::UniffiModel for #model_name {
+        impl ::ankurah::component::UniffiComponent for #model_name {
             type RefObject = #ref_name;
         }
 
@@ -340,14 +344,14 @@ fn uniffi_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident) -
             }
         }
 
-        // Allow constructing RefModel from Ref<Model>
+        // Allow constructing RefModel from Ref<Component>
         impl From<::ankurah::property::Ref<#model_name>> for #ref_name {
             fn from(r: ::ankurah::property::Ref<#model_name>) -> Self {
                 #ref_name(r)
             }
         }
 
-        // Allow extracting Ref<Model> from RefModel
+        // Allow extracting Ref<Component> from RefModel
         impl From<#ref_name> for ::ankurah::property::Ref<#model_name> {
             fn from(r: #ref_name) -> Self {
                 r.0
@@ -361,7 +365,7 @@ fn uniffi_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident) -
 /// This is a value type that can be passed across FFI boundaries.
 /// Entity id fields carry objects, as `IdBinding` describes: `Arc<EntityId>` for an EntityId and
 /// T's Ref object for a Ref<T>.
-fn uniffi_input_record(model: &crate::model::description::ModelDescription, input_name: &Ident, model_name: &Ident) -> TokenStream {
+fn uniffi_input_record(model: &crate::component::description::ComponentDescription, input_name: &Ident, model_name: &Ident) -> TokenStream {
     let fields = model.active_fields();
 
     let input_fields: Vec<_> = fields
@@ -381,7 +385,7 @@ fn uniffi_input_record(model: &crate::model::description::ModelDescription, inpu
             let field_name = field.ident.as_ref().unwrap();
             let value = quote! { input.#field_name };
             let value = match IdBinding::of(&field.ty) {
-                Some(id) => id.to_model(value),
+                Some(id) => id.to_component(value),
                 None => value,
             };
             quote! { #field_name: #value }

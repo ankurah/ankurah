@@ -11,7 +11,7 @@ use ankurah::{
         storage::{StorageEngine, StorageTransaction},
     },
     policy::DEFAULT_CONTEXT,
-    Component, EntityId, Model, ModelId, Node, PermissiveAgent,
+    Component, EntityId, ModelId, Node, PermissiveAgent,
 };
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;

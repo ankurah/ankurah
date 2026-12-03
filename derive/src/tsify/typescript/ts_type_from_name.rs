@@ -115,7 +115,7 @@ impl TsType {
                 Self::Fn { params, type_ann: Box::new(type_ann) }
             }
 
-            // Ref<Model> → ModelRef | ModelView | string
+            // Ref<Component> → ModelRef | ModelView | string
             // Allows create() to accept View, Ref wrapper, or base64 string
             // Note: EntityId objects not supported (serde can't handle WASM pointers)
             "Ref" if args.len() == 1 => {

@@ -4,7 +4,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{meta::ParseNestedMeta, Data, DeriveInput, Fields, Ident, LitStr, Type, Visibility};
 
-use crate::model::mint::Mint;
+use crate::component::mint::Mint;
 
 #[derive(Default)]
 struct ComponentOptions {
@@ -17,7 +17,7 @@ struct ComponentOptions {
 }
 
 /// Encapsulates all the parsed information about a model and provides clean accessors
-pub struct ModelDescription {
+pub struct ComponentDescription {
     // Basic identifiers
     name: Ident,
 
@@ -26,7 +26,7 @@ pub struct ModelDescription {
     ephemeral_fields: Vec<syn::Field>,
 
     // Backend manager for configuration lookup
-    pub(crate) backend_registry: crate::model::backend_registry::BackendRegistry,
+    pub(crate) backend_registry: crate::component::backend_registry::BackendRegistry,
 
     base: syn::Path,
     uses_crate_paths: bool,
@@ -46,8 +46,8 @@ enum NamedMint {
     SourceUnknown(String),
 }
 
-impl ModelDescription {
-    /// Parse a DeriveInput and create a ModelDescription
+impl ComponentDescription {
+    /// Parse a DeriveInput and create a ComponentDescription
     pub fn parse(input: &DeriveInput) -> syn::Result<Self> {
         let name = input.ident.clone();
         let options = parse_component_options(&input.attrs)?;
@@ -97,7 +97,7 @@ impl ModelDescription {
             }
         }
 
-        let backend_registry = crate::model::backend_registry::BackendRegistry::new()?;
+        let backend_registry = crate::component::backend_registry::BackendRegistry::new()?;
 
         let base: syn::Path = match &options.base {
             Some(path) => syn::parse_str(path)
@@ -133,7 +133,7 @@ impl ModelDescription {
         match self.system {
             // A built-in lives at its own reserved label, never at a name
             // derived from whatever struct happens to declare it.
-            Some(model) => format!("{}{}", crate::model::RESERVED_COLLECTION_PREFIX, to_snake(model.into())),
+            Some(model) => format!("{}{}", crate::component::RESERVED_COLLECTION_PREFIX, to_snake(model.into())),
             None => self.label.clone().unwrap_or_else(|| self.name.to_string().to_lowercase()),
         }
     }
@@ -177,7 +177,7 @@ impl ModelDescription {
     pub fn active_field_names(&self) -> Vec<&Option<Ident>> { self.active_fields.iter().map(|f| &f.ident).collect() }
     pub fn projected_field_types(&self) -> Vec<&Type> { self.active_fields.iter().map(|f| &f.ty).collect() }
     /// Get ActiveTypeDesc for each active field
-    pub fn active_field_descs(&self) -> syn::Result<Vec<crate::model::backend::ActiveTypeDesc>> {
+    pub fn active_field_descs(&self) -> syn::Result<Vec<crate::component::backend::ActiveTypeDesc>> {
         let mut results = Vec::new();
         let active_type_ident = format_ident!("active_type");
 
@@ -261,7 +261,7 @@ impl ModelDescription {
 
     /// Generate WASM getters for View - returns projected values (not active type wrappers).
     ///
-    /// - `Ref<T>` → `TRef` (via `<T as WasmModel>::RefWrapper`)
+    /// - `Ref<T>` → `TRef` (via `<T as WasmComponent>::RefWrapper`)
     /// - `Option<Ref<T>>` → `Option<TRef>`
     /// - Other → direct value
     ///
@@ -276,7 +276,7 @@ impl ModelDescription {
         let r_method = quote! {
             #[doc(hidden)]
             #[wasm_bindgen(js_name = r)]
-            pub fn __wasm_r(&self) -> <#model_name as ::ankurah::model::wasm::WasmModel>::RefWrapper {
+            pub fn __wasm_r(&self) -> <#model_name as ::ankurah::component::wasm::WasmComponent>::RefWrapper {
                 self.r().into()
             }
         };
@@ -295,9 +295,9 @@ impl ModelDescription {
                 quote! {
                     #[doc(hidden)]
                     #[wasm_bindgen(getter, js_name = #field_name)]
-                    pub fn #wasm_method_name(&self) -> Result<<#inner_model as ::ankurah::model::wasm::WasmModel>::RefWrapper, JsValue> {
-                        ::ankurah::core::model::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
-                            .map(|r| <#inner_model as ::ankurah::model::wasm::WasmModel>::RefWrapper::from(r))
+                    pub fn #wasm_method_name(&self) -> Result<<#inner_model as ::ankurah::component::wasm::WasmComponent>::RefWrapper, JsValue> {
+                        ::ankurah::core::component::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
+                            .map(|r| <#inner_model as ::ankurah::component::wasm::WasmComponent>::RefWrapper::from(r))
                     }
                 }
             } else if let Some(inner_model) = Self::extract_option_ref_inner_type(&field.ty) {
@@ -305,9 +305,9 @@ impl ModelDescription {
                 quote! {
                     #[doc(hidden)]
                     #[wasm_bindgen(getter, js_name = #field_name)]
-                    pub fn #wasm_method_name(&self) -> Result<Option<<#inner_model as ::ankurah::model::wasm::WasmModel>::RefWrapper>, JsValue> {
-                        ::ankurah::core::model::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
-                            .map(|opt| opt.map(|r| <#inner_model as ::ankurah::model::wasm::WasmModel>::RefWrapper::from(r)))
+                    pub fn #wasm_method_name(&self) -> Result<Option<<#inner_model as ::ankurah::component::wasm::WasmComponent>::RefWrapper>, JsValue> {
+                        ::ankurah::core::component::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
+                            .map(|opt| opt.map(|r| <#inner_model as ::ankurah::component::wasm::WasmComponent>::RefWrapper::from(r)))
                     }
                 }
             } else {
@@ -317,7 +317,7 @@ impl ModelDescription {
                     #[doc(hidden)]
                     #[wasm_bindgen(getter, js_name = #field_name)]
                     pub fn #wasm_method_name(&self) -> Result<#projected_type, JsValue> {
-                        ::ankurah::core::model::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
+                        ::ankurah::core::component::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
                     }
                 }
             }
@@ -367,7 +367,7 @@ impl ModelDescription {
     /// with original field names, avoiding conflicts with core Rust methods.
     #[cfg(all(feature = "uniffi", not(feature = "wasm")))]
     pub fn uniffi_view_getters(&self) -> Vec<TokenStream> {
-        use crate::model::uniffi::IdBinding;
+        use crate::component::uniffi::IdBinding;
 
         self.active_fields
             .iter()
@@ -413,7 +413,7 @@ impl ModelDescription {
                 // Only generate wrapper for custom types (not provided by backend)
                 if !backend_desc.is_provided_type() {
                     // Use model-scoped name to avoid collisions across models
-                    let wrapper_name = backend_desc.wrapper_type_name_for_model(&model_name);
+                    let wrapper_name = backend_desc.wrapper_type_name_for_component(&model_name);
                     // Avoid generating duplicate wrappers for same type within this model
                     if !seen_wrappers.contains(&wrapper_name) {
                         seen_wrappers.insert(wrapper_name);
@@ -444,7 +444,7 @@ impl ModelDescription {
                     backend_desc.wrapper_type_path("local")
                 } else {
                     // Custom type: use model-scoped wrapper name
-                    backend_desc.wrapper_type_name_for_model(&model_name)
+                    backend_desc.wrapper_type_name_for_component(&model_name)
                 };
 
                 // Parse the wrapper type path as a syn::Type
@@ -455,7 +455,7 @@ impl ModelDescription {
                         let wrapper_name = if backend_desc.is_provided_type() {
                             backend_desc.wrapper_type_name()
                         } else {
-                            backend_desc.wrapper_type_name_for_model(&model_name)
+                            backend_desc.wrapper_type_name_for_component(&model_name)
                         };
                         syn::parse_str(&wrapper_name).unwrap_or_else(|_| {
                             syn::Type::Path(syn::TypePath { qself: None, path: syn::Path::from(quote::format_ident!("UnknownWrapper")) })
@@ -561,7 +561,8 @@ mod tests {
             (quote! { #[component(label = "_ankurah_custom")] }, "reserved"),
         ] {
             let input = syn::parse2(quote! { #attribute struct Example { title: String } }).unwrap();
-            let error = ModelDescription::parse(&input).and_then(|model| crate::model::schema::validate_schema_attrs(&model)).unwrap_err();
+            let error =
+                ComponentDescription::parse(&input).and_then(|model| crate::component::schema::validate_schema_attrs(&model)).unwrap_err();
             assert!(error.to_string().contains(expected), "{error}");
         }
     }
@@ -588,7 +589,7 @@ mod tests {
         };
 
         let derive_input: syn::DeriveInput = syn::parse2(mystruct).unwrap();
-        let desc = ModelDescription::parse(&derive_input).unwrap();
+        let desc = ComponentDescription::parse(&derive_input).unwrap();
 
         let active_descs = desc.active_field_descs().unwrap();
         let active_types = desc.active_field_types().unwrap();

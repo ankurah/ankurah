@@ -1,7 +1,7 @@
 use quote::quote;
 use std::collections::HashMap;
 
-use crate::model::backend::{ActiveTypeDesc, BackendConfig};
+use crate::component::backend::{ActiveTypeDesc, BackendConfig};
 
 /// Global backend configuration manager
 pub struct BackendRegistry {

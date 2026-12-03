@@ -5,17 +5,17 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{spanned::Spanned, Type};
 
-use crate::model::description::ModelDescription;
-use crate::model::mint::{Mint, MintedProperty};
+use crate::component::description::ComponentDescription;
+use crate::component::mint::{Mint, MintedProperty};
 
 struct FieldSchemaType<'a> {
     optional: bool,
     inner: &'a Type,
 }
 
-pub fn validate_schema_attrs(model: &ModelDescription) -> syn::Result<()> {
+pub fn validate_schema_attrs(model: &ComponentDescription) -> syn::Result<()> {
     let collection = model.collection_str();
-    if model.system().is_none() && collection.starts_with(crate::model::RESERVED_COLLECTION_PREFIX) {
+    if model.system().is_none() && collection.starts_with(crate::component::RESERVED_COLLECTION_PREFIX) {
         return Err(syn::Error::new(
             model.name().span(),
             format!("collection '{collection}' uses the reserved `_ankurah_` prefix, which is reserved for system collections; rename the model"),
@@ -70,7 +70,7 @@ fn minted_property<'m>(mint: &'m Mint, field: &syn::Field) -> syn::Result<&'m Mi
     }
 }
 
-pub fn schema_impl(model: &ModelDescription) -> syn::Result<TokenStream> {
+pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
     let base = model.base();
     let collection = model.collection_str();
 
@@ -181,7 +181,7 @@ pub fn schema_impl(model: &ModelDescription) -> syn::Result<TokenStream> {
         static __ANKURAH_MODEL_PROPERTIES: [#base::schema::StructProperty; #field_count] = [
             #(#field_tokens),*
         ];
-        static __ANKURAH_MODEL_SCHEMA: #base::schema::ModelStructDescriptor = #base::schema::ModelStructDescriptor {
+        static __ANKURAH_MODEL_SCHEMA: #base::schema::ComponentStructDescriptor = #base::schema::ComponentStructDescriptor {
             label: #collection,
             name: #name_str,
             properties: &__ANKURAH_MODEL_PROPERTIES,

@@ -1,7 +1,7 @@
 use ankurah::core::test_helpers::commit_transaction;
 mod common;
 
-use ankurah::{core::error::RetrievalError, model::Mutable};
+use ankurah::{component::Mutable, core::error::RetrievalError};
 use common::*;
 
 /// A second membership is an event, not a second canonical entity.
@@ -110,8 +110,8 @@ async fn local_and_remote_commits_preserve_plural_membership() -> anyhow::Result
     let pet = client_pets.peek()[0].clone();
     assert_eq!(album.entity(), pet.entity(), "both views share one resident entity");
     assert_eq!(pet.entity().memberships(), [album_model, pet_model].into());
-    let album = album.to_model()?;
-    let pet = pet.to_model()?;
+    let album = album.to_component()?;
+    let pet = pet.to_component()?;
     assert_eq!((album.name.as_str(), album.year.as_str()), ("Shared entity", "2027"));
     assert_eq!((pet.name.as_str(), pet.age.as_str()), ("Nori", "3"));
     Ok(())

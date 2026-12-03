@@ -1,7 +1,7 @@
 use super::{proxy::EntityProxy, set::Registration, state::EntityState};
 use crate::{
+    component::View,
     error::{MutationError, RetrievalError, StateError},
-    model::View,
     property::PropertyError,
     schema::SystemEpoch,
     value::Value,
@@ -54,7 +54,7 @@ impl Entity {
     /// A rolled-back creation has no history, so its head is empty.
     pub fn head(&self) -> Clock { self.with_state(EntityState::head).unwrap_or_default() }
 
-    /// Model memberships visible through this handle, including transaction-local additions.
+    /// Component memberships visible through this handle, including transaction-local additions.
     /// A rolled-back creation has none.
     pub fn memberships(&self) -> BTreeSet<ModelId> { self.with_state(EntityState::memberships).unwrap_or_default() }
 

@@ -1,4 +1,4 @@
-mod model;
+mod component;
 mod property;
 mod selection;
 #[cfg(feature = "wasm")]
@@ -16,7 +16,7 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
 
     // Parse the model description
-    let desc = match model::description::ModelDescription::parse(&input) {
+    let desc = match component::description::ComponentDescription::parse(&input) {
         Ok(model) => model,
         Err(e) => return e.to_compile_error().into(),
     };
@@ -25,7 +25,7 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     // prefix, explicit-id shape) so a bad model
     // yields ONE actionable diagnostic instead of a cascade of downstream
     // trait-bound errors from the other generated impls.
-    if let Err(e) = model::schema::validate_schema_attrs(&desc) {
+    if let Err(e) = component::schema::validate_schema_attrs(&desc) {
         return e.to_compile_error().into();
     }
 
@@ -44,14 +44,14 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     };
 
     // Generate implementations using the modular approach
-    let model_impl = model::model::model_impl(&desc);
-    let view_impl = model::view::view_impl(&desc);
-    let mutable_impl = model::mutable::mutable_impl(&desc);
+    let component_impl = component::component::component_impl(&desc);
+    let view_impl = component::view::view_impl(&desc);
+    let mutable_impl = component::mutable::mutable_impl(&desc);
     #[cfg(feature = "wasm")]
     let wasm_impl = if no_ffi {
         quote! {}
     } else {
-        model::wasm::wasm_impl(&input, &desc)
+        component::wasm::wasm_impl(&input, &desc)
     };
     #[cfg(not(feature = "wasm"))]
     let wasm_impl = quote! {};
@@ -59,7 +59,7 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     let uniffi_impl = if no_ffi {
         quote! {}
     } else {
-        model::uniffi::uniffi_impl(&desc)
+        component::uniffi::uniffi_impl(&desc)
     };
     #[cfg(any(not(feature = "uniffi"), feature = "wasm"))]
     let uniffi_impl = quote! {};
@@ -69,7 +69,7 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
             use super::*;
             #wasm_imports
 
-            #model_impl
+            #component_impl
             #view_impl
             #mutable_impl
             #wasm_impl

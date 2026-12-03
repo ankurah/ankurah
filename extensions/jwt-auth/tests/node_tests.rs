@@ -1,7 +1,7 @@
 mod common;
 
 use ankurah::{Component, Node, Ref};
-use ankurah_core::model::Mutable;
+use ankurah_core::component::Mutable;
 use ankurah_core::policy::PolicyAgent;
 use ankurah_jwt_auth::{JwtAgent, JwtClaims, JwtContext, JwtKeys, PolicyConfig};
 use ankurah_storage_sled::SledStorageEngine;

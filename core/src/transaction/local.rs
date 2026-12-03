@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use ankurah_proto::{Attested, EntityId, EntityState, Event};
 
+use crate::component::{Component, MutableBorrow};
 use crate::context::{ContextAuth, DynContextInner};
 use crate::entity::{LocalTrxEntity, RemoteTrxEntity};
-use crate::model::{Model, MutableBorrow};
 use crate::node::event_admissibility::check_genesis_membership;
 use crate::policy::ContextPolicy;
 use crate::reactor::ChangeNotification;
@@ -61,7 +61,7 @@ impl Transaction {
     }
 
     /// Mint an entity after registering its model in the current system epoch.
-    pub async fn create<'rec, 'trx: 'rec, M: Model>(&'trx self, model: &M) -> Result<MutableBorrow<'rec, M::Mutable>, MutationError> {
+    pub async fn create<'rec, 'trx: 'rec, M: Component>(&'trx self, model: &M) -> Result<MutableBorrow<'rec, M::Mutable>, MutationError> {
         let (model_id, epoch) = self.dyncontext.schema_resolver().ensure_registered(M::descriptor()).await?;
 
         let system = self.dyncontext.system_id().ok_or(MutationError::SystemNotReady)?;
@@ -76,7 +76,7 @@ impl Transaction {
 
     /// Retrieve an entity for editing, registering the model locally or remotely if needed.
     /// Reuses this transaction's existing snapshot when present.
-    pub async fn get<'rec, 'trx: 'rec, M: Model>(&'trx self, id: &EntityId) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
+    pub async fn get<'rec, 'trx: 'rec, M: Component>(&'trx self, id: &EntityId) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
         let (model, _) = self.dyncontext.schema_resolver().ensure_registered(M::descriptor()).await?;
         let source = match self.get_trx_entity(id) {
             Some(entity) => entity.read(),
@@ -96,7 +96,7 @@ impl Transaction {
     /// Edit a committed entity using local model bindings; fails if registration is needed.
     /// Reuses this transaction's existing snapshot when present.
     /// Local edits may outlive node halt; committing them cannot.
-    pub fn edit<'rec, 'trx: 'rec, M: Model>(&'trx self, source: &Entity) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
+    pub fn edit<'rec, 'trx: 'rec, M: Component>(&'trx self, source: &Entity) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
         let resident = Entity::from_resident(source.resident()?);
         let model = self.dyncontext.schema_resolver().bind_descriptor_local(M::descriptor(), &resident)?;
         self.authorize_edit(&model, &resident)?;
@@ -144,7 +144,7 @@ impl Transaction {
     // TODO: Implement delete functionality after core query/edit operations are stable
     // For now, "removal" from result sets is handled by edits that cause entities to no longer match queries
     /*
-    pub async fn delete<'rec, 'trx: 'rec, M: Model>(
+    pub async fn delete<'rec, 'trx: 'rec, M: Component>(
         &'trx self,
         id: impl Into<ID>,
     ) -> Result<(), crate::error::RetrievalError> {

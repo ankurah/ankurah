@@ -46,7 +46,7 @@ pub(crate) trait DynContextInner: LocalEntitySource {
     /// Construct a livequery, resolving its selection now or scheduling asynchronous resolution.
     fn query(
         self: Arc<Self>,
-        components: Vec<&'static ModelStructDescriptor>,
+        components: Vec<&'static ComponentStructDescriptor>,
         args: MatchArgs<Parsed>,
     ) -> Result<EntityLiveQuery, RetrievalError>;
 }

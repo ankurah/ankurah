@@ -102,7 +102,7 @@ impl ModelResolver for CatalogManager {
 /// Resolves names through the epoch-bound descriptor cells of a query's components, falling back to
 /// the catalog for any other component and while those bindings have not yet been populated.
 pub(crate) struct DescriptorResolver<'a> {
-    pub schemas: &'a [&'static ModelStructDescriptor],
+    pub schemas: &'a [&'static ComponentStructDescriptor],
     pub epoch: SystemEpoch,
     pub catalog: &'a CatalogManager,
 }
@@ -139,7 +139,7 @@ impl ModelResolver for DescriptorResolver<'_> {
 /// Resolve names and literal types against a query's components, restricting the selection to entities
 /// that are members of every one of them.
 pub(crate) fn resolve_component_selection(
-    schemas: &[&'static ModelStructDescriptor],
+    schemas: &[&'static ComponentStructDescriptor],
     catalog: &CatalogManager,
     epoch: Option<SystemEpoch>,
     selection: Selection<Parsed>,

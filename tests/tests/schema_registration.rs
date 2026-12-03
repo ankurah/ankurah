@@ -334,7 +334,7 @@ async fn membership_optional_flip_updates() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Model display names are ordinary follow-up metadata: they rename and
+/// Component display names are ordinary follow-up metadata: they rename and
 /// REVERT to the collection name (the follow-up is emitted whenever the
 /// catalog's current name differs from the descriptor's).
 #[tokio::test]
@@ -378,7 +378,7 @@ async fn explicit_id_binding_and_sharing() -> anyhow::Result<()> {
     let first = expect_registered(client.request(server.id, &DEFAULT_CONTEXT, album_request()).await?);
     let property_id = first.properties[0].id;
 
-    // Model B shares album's property by explicit id, with its own
+    // Component B shares album's property by explicit id, with its own
     // (differing) optionality stance.
     let share = proto::NodeRequestBody::RegisterSchema {
         model: proto::RegisterModel {

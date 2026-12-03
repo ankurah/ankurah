@@ -12,10 +12,13 @@ use super::{ContextAuth, ContextInner};
 pub(crate) trait SchemaResolver: Send + Sync {
     /// Bind the descriptor's model and property IDs, registering missing declarations if needed.
     /// Preflight its policy, then return the model ID and the epoch the binding belongs to.
-    async fn ensure_registered(&self, schema: &'static ModelStructDescriptor) -> Result<(proto::ModelId, SystemEpoch), RegistrationError>;
+    async fn ensure_registered(
+        &self,
+        schema: &'static ComponentStructDescriptor,
+    ) -> Result<(proto::ModelId, SystemEpoch), RegistrationError>;
 
     /// Bind every component of a query as `ensure_registered` binds one, registering missing declarations.
-    async fn ensure_components_registered(&self, components: &[&'static ModelStructDescriptor]) -> Result<(), RegistrationError> {
+    async fn ensure_components_registered(&self, components: &[&'static ComponentStructDescriptor]) -> Result<(), RegistrationError> {
         for schema in components {
             self.ensure_registered(schema).await?;
         }
@@ -24,13 +27,13 @@ pub(crate) trait SchemaResolver: Send + Sync {
 
     /// Check entity ownership and bind the given descriptor locally, without registration or network access.
     /// Used by synchronous `Transaction::edit`.
-    fn bind_descriptor_local(&self, schema: &'static ModelStructDescriptor, entity: &Entity) -> Result<ModelId, RetrievalError>;
+    fn bind_descriptor_local(&self, schema: &'static ComponentStructDescriptor, entity: &Entity) -> Result<ModelId, RetrievalError>;
 
     /// Resolve names and literal types against a query's components for `Context::fetch` after schema registration.
     /// Read-policy filtering is applied separately by `fetch_entities`.
     fn resolve_selection_with_descriptors(
         &self,
-        components: &[&'static ModelStructDescriptor],
+        components: &[&'static ComponentStructDescriptor],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError>;
 
@@ -38,7 +41,7 @@ pub(crate) trait SchemaResolver: Send + Sync {
     /// Missing bindings/readiness return errors; the caller decides whether to resolve asynchronously.
     fn resolve_query_selection(
         &self,
-        components: &[&'static ModelStructDescriptor],
+        components: &[&'static ComponentStructDescriptor],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError>;
 
@@ -46,7 +49,7 @@ pub(crate) trait SchemaResolver: Send + Sync {
     /// The returned future owns a weak context; the caller controls execution and cancellation.
     fn resolve_query_selection_when_ready(
         &self,
-        components: Vec<&'static ModelStructDescriptor>,
+        components: Vec<&'static ComponentStructDescriptor>,
         selection: Selection<Parsed>,
     ) -> BoxFuture<'static, Result<Selection<Resolved>, RetrievalError>>;
 }
@@ -59,7 +62,10 @@ where
 {
     /// Bind the descriptor's model and property IDs, registering missing declarations if needed.
     /// Preflight its policy, then return the model ID and the epoch the binding belongs to.
-    async fn ensure_registered(&self, schema: &'static ModelStructDescriptor) -> Result<(proto::ModelId, SystemEpoch), RegistrationError> {
+    async fn ensure_registered(
+        &self,
+        schema: &'static ComponentStructDescriptor,
+    ) -> Result<(proto::ModelId, SystemEpoch), RegistrationError> {
         let node = self.node.upgrade()?;
         node.system.check_not_halted()?;
         if let Some(system) = schema.system {
@@ -96,7 +102,7 @@ where
 
     /// Check entity ownership and bind the given descriptor locally, without registration or network access.
     /// Used by synchronous `Transaction::edit`.
-    fn bind_descriptor_local(&self, schema: &'static ModelStructDescriptor, entity: &Entity) -> Result<ModelId, RetrievalError> {
+    fn bind_descriptor_local(&self, schema: &'static ComponentStructDescriptor, entity: &Entity) -> Result<ModelId, RetrievalError> {
         let node = self.node.upgrade()?;
         let epoch = node.entities.system_epoch();
         entity.check_epoch(epoch)?;
@@ -111,7 +117,7 @@ where
     /// Read-policy filtering is applied separately by `fetch_entities`.
     fn resolve_selection_with_descriptors(
         &self,
-        components: &[&'static ModelStructDescriptor],
+        components: &[&'static ComponentStructDescriptor],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError> {
         let node = self.node.upgrade()?;
@@ -122,7 +128,7 @@ where
     /// Missing bindings/readiness return errors; the caller decides whether to resolve asynchronously.
     fn resolve_query_selection(
         &self,
-        components: &[&'static ModelStructDescriptor],
+        components: &[&'static ComponentStructDescriptor],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError> {
         let node = self.node.upgrade()?;
@@ -143,7 +149,7 @@ where
     /// The returned future owns a weak context; the caller controls execution and cancellation.
     fn resolve_query_selection_when_ready(
         &self,
-        components: Vec<&'static ModelStructDescriptor>,
+        components: Vec<&'static ComponentStructDescriptor>,
         selection: Selection<Parsed>,
     ) -> BoxFuture<'static, Result<Selection<Resolved>, RetrievalError>> {
         let sessions = match &self.auth {
@@ -173,7 +179,7 @@ where
 /// Resolve names and literal types from local schema state and enforce this context's read policy.
 fn resolve_and_scope<SE, PA>(
     context: &ContextInner<SE, PA>,
-    components: &[&'static ModelStructDescriptor],
+    components: &[&'static ComponentStructDescriptor],
     selection: Selection<Parsed>,
 ) -> Result<Selection<Resolved>, RetrievalError>
 where

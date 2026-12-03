@@ -5,15 +5,15 @@ use tracing::Level;
 #[allow(unused)]
 pub use ankurah::{
     changes::{ChangeKind, ChangeSet},
+    component::View,
     error::MutationError,
-    model::View,
     policy::DEFAULT_CONTEXT,
     proto,
     signals::{
         broadcast::{BroadcastListener, IntoBroadcastListener},
         subscribe::IntoSubscribeListener,
     },
-    Component, Context, EntityId, LiveQuery, Model, Node, PermissiveAgent,
+    Component, Context, EntityId, LiveQuery, Node, PermissiveAgent,
 };
 use serde::{Deserialize, Serialize};
 use std::{

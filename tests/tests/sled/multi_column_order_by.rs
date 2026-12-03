@@ -11,7 +11,7 @@ use ankurah::Component;
 use serde::{Deserialize, Serialize};
 
 // ============================================================================
-// Test Model with Multiple Sortable Fields
+// Test Component with Multiple Sortable Fields
 // ============================================================================
 
 #[derive(Component, Debug, Serialize, Deserialize)]

@@ -31,8 +31,8 @@ pub(super) struct ComponentNames<'a> {
     pub label: &'a str,
 }
 
-impl<'a> From<&'a ModelStructDescriptor> for ComponentNames<'a> {
-    fn from(schema: &'a ModelStructDescriptor) -> Self { Self { name: schema.name, label: schema.label } }
+impl<'a> From<&'a ComponentStructDescriptor> for ComponentNames<'a> {
+    fn from(schema: &'a ComponentStructDescriptor) -> Self { Self { name: schema.name, label: schema.label } }
 }
 
 /// Which of `members` a `Component::` qualifier names, by display name or by label. A qualifier that names two
@@ -202,9 +202,12 @@ fn undeclared(components: &[QueryComponent<'_>], name: &str) -> ModelResolutionE
 /// bound, refusing what resolution would refuse by name alone. A predicate's qualifier naming no component of
 /// the query is left to resolution, which finds that component through the catalog; whether two components
 /// declare a bare name as one property or two is known only once their identities are bound.
-pub(crate) fn validate_selection_names(schemas: &[&ModelStructDescriptor], selection: &Selection<Parsed>) -> Result<(), RetrievalError> {
+pub(crate) fn validate_selection_names(
+    schemas: &[&ComponentStructDescriptor],
+    selection: &Selection<Parsed>,
+) -> Result<(), RetrievalError> {
     let members: Vec<ComponentNames> = schemas.iter().map(|schema| ComponentNames::from(*schema)).collect();
-    let declares = |schema: &ModelStructDescriptor, name: &str| name == "id" || schema.field_by_name(name).is_some();
+    let declares = |schema: &ComponentStructDescriptor, name: &str| name == "id" || schema.field_by_name(name).is_some();
     let check = |path: &PathExpr, clause: Clause| -> Result<(), RetrievalError> {
         // A path with no steps names the property `` and is refused as undeclared.
         let (first, rest) = path.steps.split_first().map_or(("", &[][..]), |(first, rest)| (first.as_str(), rest));

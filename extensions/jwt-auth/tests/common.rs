@@ -67,7 +67,7 @@ impl PolicyModels {
     pub fn id(&self, label: &str) -> ankurah_proto::ModelId { self.0[label] }
 }
 
-/// Model identities and labels supplied by the catalog in node-backed tests.
+/// Component identities and labels supplied by the catalog in node-backed tests.
 pub fn policy_models(agent: &ankurah_jwt_auth::JwtAgent, labels: &[&str]) -> PolicyModels {
     let by_label: std::collections::BTreeMap<_, _> = labels.iter().map(|label| ((*label).to_owned(), model(label))).collect();
     agent.set_catalog(std::sync::Arc::new(FixtureCatalog {

@@ -86,7 +86,7 @@ impl SubscriptionRecorder {
                 .changes
                 .iter()
                 .map(|change| {
-                    use ankurah::model::View;
+                    use ankurah::component::View;
                     let view = change.entity();
                     RecordedItem {
                         kind: change.kind(),

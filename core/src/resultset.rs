@@ -1,6 +1,6 @@
+use crate::component::ComponentViews;
 use crate::indexing::{encode_tuple_values_with_key_spec, KeySpec};
 use crate::internal::prelude::*;
-use crate::model::ComponentViews;
 use crate::reactor::AbstractEntity;
 use ankql::ast::PropertyId;
 use ankurah_proto as proto;

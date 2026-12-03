@@ -1,6 +1,6 @@
 use super::EntityLiveQuery;
+use crate::component::ComponentViews;
 use crate::internal::prelude::*;
-use crate::model::ComponentViews;
 use crate::reactor::ReactorUpdate;
 use crate::resultset::ResultSet;
 use ankurah_signals::{

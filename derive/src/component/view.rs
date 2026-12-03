@@ -2,7 +2,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 /// Generate the View struct and all its implementations
-pub fn view_impl(model: &crate::model::description::ModelDescription) -> TokenStream {
+pub fn view_impl(model: &crate::component::description::ComponentDescription) -> TokenStream {
     let base = model.base();
     let view_name = model.view_name();
     let name = model.name();
@@ -89,14 +89,14 @@ pub fn view_impl(model: &crate::model::description::ModelDescription) -> TokenSt
                 }
             }
 
-            impl #base::model::View for #view_name {
-                type Model = #name;
+            impl #base::component::View for #view_name {
+                type Component = #name;
                 type Mutable = #mutable_name;
 
-                // THINK ABOUT: to_model is the only thing that forces a clone requirement
+                // THINK ABOUT: to_component is the only thing that forces a clone requirement
                 // Even though most Models will be clonable, maybe we shouldn't force it?
                 // Also: nothing seems to be using this. Maybe it could be opt in
-                fn to_model(&self) -> Result<Self::Model, #base::property::PropertyError> {
+                fn to_component(&self) -> Result<Self::Component, #base::property::PropertyError> {
                     Ok(#name {
                         #( #active_field_names: self.#active_field_names()?, )*
                         #( #ephemeral_field_names: self.#ephemeral_field_names.clone(), )*
@@ -146,14 +146,14 @@ pub fn view_impl(model: &crate::model::description::ModelDescription) -> TokenSt
                 where
                     F: #base::signals::subscribe::IntoSubscribeListener<#view_name>,
                 {
-                    #base::model::view_subscribe(self, listener)
+                    #base::component::view_subscribe(self, listener)
                 }
             }
 
             impl #view_name {
                 /// Edit this entity in a transaction (Rust version - returns MutableBorrow with lifetime)
-                pub fn edit<'rec, 'trx: 'rec>(&self, trx: &'trx #base::transaction::Transaction) -> Result<#base::model::MutableBorrow<'rec, #mutable_name>, #base::error::RetrievalError> {
-                    use #base::model::View;
+                pub fn edit<'rec, 'trx: 'rec>(&self, trx: &'trx #base::transaction::Transaction) -> Result<#base::component::MutableBorrow<'rec, #mutable_name>, #base::error::RetrievalError> {
+                    use #base::component::View;
                     // TODO - get rid of this in favor of directly cloning the entity of the ModelView struct
                     trx.edit::<#name>(&self.entity)
                 }
@@ -211,7 +211,7 @@ pub fn view_impl(model: &crate::model::description::ModelDescription) -> TokenSt
                 }
             }
 
-            // From<&View> for Ref<Model> is implemented via blanket impl in entity_ref.rs
+            // From<&View> for Ref<Component> is implemented via blanket impl in entity_ref.rs
 
             impl From<#view_name> for #base::property::Ref<#name> {
                 fn from(view: #view_name) -> Self {

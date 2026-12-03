@@ -24,8 +24,8 @@ use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::ops::Deref;
 
+use crate::component::Component;
 use crate::context::Context;
-use crate::model::Model;
 use crate::property::{Property, PropertyError};
 use crate::value::Value;
 
@@ -87,7 +87,7 @@ impl<T> Ref<T> {
     pub fn id_ref(&self) -> &EntityId { &self.id }
 }
 
-impl<T: Model> Ref<T> {
+impl<T: Component> Ref<T> {
     /// Fetch the referenced entity from the given context.
     ///
     /// # Example
@@ -137,9 +137,9 @@ impl<T, S: ::ankql::ast::Stage> From<&Ref<T>> for ::ankql::ast::Expr<S> {
     fn from(r: &Ref<T>) -> ::ankql::ast::Expr<S> { (&r.id).into() }
 }
 
-// Any View can be converted to Ref<Model> by borrowing
-impl<V: View> From<&V> for Ref<V::Model> {
-    fn from(view: &V) -> Ref<V::Model> { Ref::new(view.id()) }
+// Any View can be converted to Ref<Component> by borrowing
+impl<V: View> From<&V> for Ref<V::Component> {
+    fn from(view: &V) -> Ref<V::Component> { Ref::new(view.id()) }
 }
 
 impl<T> Property for Ref<T> {

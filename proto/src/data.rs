@@ -43,7 +43,7 @@ impl EventId {
     }
 
     /// The id of an update event: `SHA-256(EVENT_TAG || bincode(entity_id,
-    /// author, nonce, timestamp, operations, parent))`. Model projections stay
+    /// author, nonce, timestamp, operations, parent))`. Component projections stay
     /// outside the canonical event and its identity. The nonce is what makes an
     /// event id unguessable to anyone who was not sent the event.
     pub fn from_update_parts(
@@ -475,7 +475,7 @@ pub struct EntityState {
 pub struct State {
     /// The current accumulated state of the entity inclusive of all events up to this point
     pub state_buffers: StateBuffers,
-    /// Model-backed memberships established by this entity's causal history.
+    /// Component-backed memberships established by this entity's causal history.
     pub memberships: BTreeSet<ModelId>,
     /// The materialized head: the concurrent tips (usually one) applied to the state above, each with its
     /// generation; empty before the genesis applies.

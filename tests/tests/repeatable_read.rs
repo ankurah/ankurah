@@ -13,7 +13,7 @@ pub struct Album {
     // We will leave the door open to backend specific projected newtypes in the future, but we will not have the active value types in the model.
     // Implication: we will still need to have a native type to active type lookup in the Component macro for now.
     // We have the option of adding override attributes to switch backends in the future.
-    // We will initially only use Model structs for initial construction of the entity (or a property group thereof) but we may later consider
+    // We will initially only use Component structs for initial construction of the entity (or a property group thereof) but we may later consider
     // using them for per-property group retrieval binding, but preferably only via an immutable borrow.
     #[active_type(YrsString)]
     pub name: String,
