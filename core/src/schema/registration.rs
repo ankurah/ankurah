@@ -144,11 +144,11 @@ impl From<PropertyError> for RegistrationError {
 /// The concrete writes a policy agent evaluates before registration commits.
 #[derive(Debug, Default)]
 pub struct RegistrationPlan {
-    /// Model entities this request will CREATE, with their allocated ids.
+    /// Component entities this request will CREATE, with their allocated ids.
     pub creates_models: Vec<(EntityId, SysModelRow)>,
     /// Property entities this request will CREATE, with their allocated ids.
     pub creates_properties: Vec<(EntityId, SysPropertyRow)>,
-    /// Model-property memberships this request will CREATE, fully resolved.
+    /// Component-property memberships this request will CREATE, fully resolved.
     pub creates_memberships: Vec<PlannedModelPropertyMembership>,
     /// Metadata changes to existing catalog entities.
     pub updates: Vec<PlannedUpdate>,

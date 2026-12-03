@@ -149,7 +149,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
     /// Construct a livequery, resolving its selection now or scheduling asynchronous resolution.
     fn query(
         self: Arc<Self>,
-        components: Vec<&'static ModelStructDescriptor>,
+        components: Vec<&'static ComponentStructDescriptor>,
         args: MatchArgs<Parsed>,
     ) -> Result<EntityLiveQuery, RetrievalError> {
         if matches!(&self.auth, ContextAuth::Privileged) {

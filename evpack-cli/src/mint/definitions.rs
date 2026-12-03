@@ -8,9 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ankurah_core::{
+    component::Component,
     entity::LocalTrxEntity,
     error::MutationError,
-    model::Model,
     property::backend::{LWWBackend, PropertyBackend, YrsBackend},
     proto::{ModelId, SystemModel},
     schema::{
@@ -117,7 +117,7 @@ fn validate(declaration: &ModelDeclaration) -> Result<(), MintError> {
 
 /// Mints `row`, a member of the system's model `model`, as a transaction creates one, only
 /// outside any node: its creation event names no system root and no author.
-fn mint<R: Model>(row: &R, model: SystemModel) -> Result<Genesis, MutationError> {
+fn mint<R: Component>(row: &R, model: SystemModel) -> Result<Genesis, MutationError> {
     let model = ModelId::System(model);
     // A pending entity that no transaction holds, so nothing ever closes it. A system model's
     // properties are pinned, so they resolve before any system exists.

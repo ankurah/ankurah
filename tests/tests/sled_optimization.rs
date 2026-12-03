@@ -2,7 +2,7 @@ mod common;
 
 use ankql::ast::{ComparisonOperator, Expr, OrderByItem, OrderDirection, Predicate, PropertyPath, Selection};
 use ankurah::core::storage::StorageEngine;
-use ankurah::{policy::DEFAULT_CONTEXT as c, proto::EntityId, Component, Model, Node, PermissiveAgent};
+use ankurah::{policy::DEFAULT_CONTEXT as c, proto::EntityId, Component, Node, PermissiveAgent};
 use ankurah_core_types::Value;
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;

@@ -13,7 +13,7 @@ pub use crate::node::handler::commit_transaction;
 /// harnesses seed identical ids on every node this way.
 pub fn seed_registered_schema<SE, PA>(
     node: &Node<SE, PA>,
-    schema: &'static ModelStructDescriptor,
+    schema: &'static ComponentStructDescriptor,
     model: &proto::RegisteredModel,
 ) -> Result<(), RegistrationError>
 where

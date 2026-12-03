@@ -16,10 +16,10 @@ pub mod event_dag;
 /// benchmark harness. Never part of the default public surface.
 #[cfg(feature = "bench-internals")]
 pub mod bench_support;
+pub mod component;
 pub mod indexing;
 pub(crate) mod internal;
 pub mod livequery;
-pub mod model;
 pub mod node;
 pub mod peer_subscription;
 pub mod policy;
@@ -46,7 +46,7 @@ pub mod schema;
 
 #[cfg(feature = "uniffi")]
 uniffi::setup_scaffolding!();
-pub use model::Model;
+pub use component::Component;
 pub use node::{Node, NodeState};
 pub use property::Json;
 pub use query_value::QueryValue;

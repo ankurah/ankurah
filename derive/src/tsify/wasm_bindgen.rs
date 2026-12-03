@@ -90,7 +90,7 @@ pub fn expand(cont: &Container, decl: Decl) -> TokenStream {
     quote! {
         const _: () = {
             #use_serde
-            use ::ankurah::core::model::tsify::Tsify;
+            use ::ankurah::core::component::tsify::Tsify;
             use wasm_bindgen::{
                 convert::{FromWasmAbi, VectorFromWasmAbi, IntoWasmAbi, VectorIntoWasmAbi, OptionFromWasmAbi, OptionIntoWasmAbi, RefFromWasmAbi},
                 describe::WasmDescribe, describe::WasmDescribeVector,
@@ -108,7 +108,7 @@ pub fn expand(cont: &Container, decl: Decl) -> TokenStream {
             impl #impl_generics Tsify for #ident #ty_generics #where_clause {
                 type JsType = JsType;
                 const DECL: &'static str = #decl_str;
-                const SERIALIZATION_CONFIG: ::ankurah::core::model::tsify::SerializationConfig = ::ankurah::core::model::tsify::SerializationConfig {
+                const SERIALIZATION_CONFIG: ::ankurah::core::component::tsify::SerializationConfig = ::ankurah::core::component::tsify::SerializationConfig {
                     missing_as_null: #missing_as_null,
                     hashmap_as_object: #hashmap_as_object,
                     large_number_types_as_bigints: #large_number_types_as_bigints,
@@ -234,7 +234,7 @@ fn expand_from_wasm_abi(cont: &Container) -> TokenStream {
         .iter()
         .map(|(field_name, _)| {
             quote! {
-                ::ankurah::core::model::js_preprocess_ref_field(&js_value, #field_name).unwrap_throw();
+                ::ankurah::core::component::js_preprocess_ref_field(&js_value, #field_name).unwrap_throw();
             }
         })
         .collect();

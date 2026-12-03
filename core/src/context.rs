@@ -1,5 +1,5 @@
+use crate::component::ComponentViews;
 use crate::internal::prelude::*;
-use crate::model::ComponentViews;
 use ankql::ast::Parsed;
 use std::sync::Arc;
 #[cfg(feature = "wasm")]
@@ -31,7 +31,9 @@ impl Context {
 // plain impl and remain host-and-wasm callable from Rust.
 impl Context {
     /// Resolve `M`'s identity, registering missing declarations locally or through a durable peer.
-    pub async fn resolve_model_id<M: crate::model::Model>(&self) -> Result<proto::ModelId, crate::schema::registration::RegistrationError> {
+    pub async fn resolve_model_id<M: crate::component::Component>(
+        &self,
+    ) -> Result<proto::ModelId, crate::schema::registration::RegistrationError> {
         self.0.schema_resolver().ensure_registered(M::descriptor()).await.map(|(model, _epoch)| model)
     }
 }
@@ -72,15 +74,15 @@ impl Context {
     pub fn node_id(&self) -> proto::EntityId { self.0.node_id() }
 
     pub async fn get<R: View>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
-        use crate::model::Model;
-        self.0.schema_resolver().ensure_registered(R::Model::descriptor()).await?;
+        use crate::component::Component;
+        self.0.schema_resolver().ensure_registered(R::Component::descriptor()).await?;
         R::from_entity(self.0.get_entity(id, false).await?)
     }
 
     /// Get an entity, allowing a local result when no durable peer is connected.
     pub async fn get_cached<R: View>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
-        use crate::model::Model;
-        self.0.schema_resolver().ensure_registered(R::Model::descriptor()).await?;
+        use crate::component::Component;
+        self.0.schema_resolver().ensure_registered(R::Component::descriptor()).await?;
         R::from_entity(self.0.get_entity(id, true).await?)
     }
 

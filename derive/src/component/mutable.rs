@@ -2,7 +2,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 /// Generate the Mutable struct and all its implementations
-pub fn mutable_impl(model: &crate::model::description::ModelDescription) -> TokenStream {
+pub fn mutable_impl(model: &crate::component::description::ComponentDescription) -> TokenStream {
     let base = model.base();
     let mutable_name = model.mutable_name();
     let name = model.name();
@@ -39,7 +39,7 @@ pub fn mutable_impl(model: &crate::model::description::ModelDescription) -> Toke
 
                     /// A View of this entity, which stays readable after commit.
                     #[wasm_bindgen(js_name = "read")]
-                    pub fn wasm_read(&self) -> Result<#view_name, JsValue> { Ok(#base::model::Mutable::read(self)?) }
+                    pub fn wasm_read(&self) -> Result<#view_name, JsValue> { Ok(#base::component::Mutable::read(self)?) }
 
                     #(#getter_methods)*
                 }
@@ -61,8 +61,8 @@ pub fn mutable_impl(model: &crate::model::description::ModelDescription) -> Toke
             pub entity: #base::entity::LocalTrxEntity,
         }
 
-        impl #base::model::Mutable for #mutable_name {
-            type Model = #name;
+        impl #base::component::Mutable for #mutable_name {
+            type Component = #name;
             type View = #view_name;
 
             fn entity(&self) -> &#base::entity::LocalTrxEntity {

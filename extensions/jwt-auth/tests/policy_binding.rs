@@ -4,8 +4,8 @@ use ankurah_core::{error::RetrievalError, policy::ContextPolicy, schema::registr
 
 use ankurah::signals::Wait;
 use ankurah::{
-    model::{Mutable, View},
-    Component, EntityId, Model, Node,
+    component::{Mutable, View},
+    Component, EntityId, Node,
 };
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_jwt_auth::{

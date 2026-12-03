@@ -8,13 +8,13 @@ use ankurah_signals::{Mut, Wait};
 
 use super::register::{Registrant, RegistrantProperty};
 use super::{CatalogManager, SysModelPropertyRowView, SysModelRowView, SysPropertyRowView};
+use crate::component::View;
 use crate::context::ContextAuth;
 use crate::entity::Entity;
 use crate::error::MutationError;
-use crate::model::View;
 use crate::node::Node;
 use crate::policy::{ContextPolicy, PolicyAgent};
-use crate::schema::compiled::{DescriptorRegistrant, ModelStructDescriptor};
+use crate::schema::compiled::{ComponentStructDescriptor, DescriptorRegistrant};
 use crate::schema::registration::{PlannedModelPropertyMembership, RegistrationError, RegistrationPlan};
 use crate::schema::SystemEpoch;
 use crate::storage::StorageEngine;
@@ -25,7 +25,7 @@ impl CatalogManager {
     pub(crate) async fn install<SE, PA>(
         &self,
         node: &Node<SE, PA>,
-        schema: &'static ModelStructDescriptor,
+        schema: &'static ComponentStructDescriptor,
         epoch: SystemEpoch,
         events: Vec<Event>,
     ) -> Result<(), RegistrationError>
@@ -92,7 +92,7 @@ impl CatalogManager {
 
     fn bind_mint(
         &self,
-        schema: &'static ModelStructDescriptor,
+        schema: &'static ComponentStructDescriptor,
         epoch: SystemEpoch,
         definitions: &RegistrationPlan,
     ) -> Result<DescriptorRegistrant, RegistrationError> {
@@ -163,13 +163,13 @@ fn definitions(entities: impl Iterator<Item = Entity>) -> Result<RegistrationPla
         for membership in entity.memberships() {
             match membership {
                 ModelId::System(SystemModel::Model) => {
-                    plan.creates_models.push((id, SysModelRowView::from_entity(entity.clone())?.to_model()?))
+                    plan.creates_models.push((id, SysModelRowView::from_entity(entity.clone())?.to_component()?))
                 }
                 ModelId::System(SystemModel::Property) => {
-                    plan.creates_properties.push((id, SysPropertyRowView::from_entity(entity.clone())?.to_model()?))
+                    plan.creates_properties.push((id, SysPropertyRowView::from_entity(entity.clone())?.to_component()?))
                 }
                 ModelId::System(SystemModel::ModelProperty) => {
-                    let link = SysModelPropertyRowView::from_entity(entity.clone())?.to_model()?;
+                    let link = SysModelPropertyRowView::from_entity(entity.clone())?.to_component()?;
                     plan.creates_memberships.push(PlannedModelPropertyMembership {
                         id,
                         model: link.model,
@@ -184,6 +184,6 @@ fn definitions(entities: impl Iterator<Item = Entity>) -> Result<RegistrationPla
     Ok(plan)
 }
 
-fn invalid(schema: &ModelStructDescriptor, reason: &str) -> RegistrationError {
+fn invalid(schema: &ComponentStructDescriptor, reason: &str) -> RegistrationError {
     RegistrationError::InvalidMint { collection: schema.label.into(), reason: reason.into() }
 }

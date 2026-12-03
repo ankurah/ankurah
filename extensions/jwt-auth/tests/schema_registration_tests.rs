@@ -1,6 +1,6 @@
 mod common;
 
-use ankurah::{Component, Model, Node, Ref};
+use ankurah::{Component, Node, Ref};
 use ankurah_core::{
     connector::{PeerSender, SendError},
     error::{MutationError, RetrievalError},

@@ -1,10 +1,10 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::model::backend::ActiveTypeDesc;
+use crate::component::backend::ActiveTypeDesc;
 
 /// Load backend config from RON file
-fn load_backend_config(config_filename: &str) -> syn::Result<crate::model::backend::BackendConfig> {
+fn load_backend_config(config_filename: &str) -> syn::Result<crate::component::backend::BackendConfig> {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
         .map_err(|_| syn::Error::new(proc_macro2::Span::call_site(), "CARGO_MANIFEST_DIR not available"))?;
 
@@ -98,7 +98,7 @@ pub fn impl_provided_wrapper_types_uniffi_impl(config_filename: &str) -> syn::Re
 /// Note: Generates code wrapped in #[cfg(feature = "wasm")] so it's conditionally compiled
 /// in the target crate, not the derive crate.
 pub fn impl_wrapper_type_impl(custom_type: &syn::Type) -> syn::Result<TokenStream> {
-    let backend_registry = crate::model::backend_registry::BackendRegistry::new()?;
+    let backend_registry = crate::component::backend_registry::BackendRegistry::new()?;
     let custom_type_str = quote!(#custom_type).to_string().replace(" ", "");
 
     let mut all_wrappers = Vec::new();
@@ -152,7 +152,7 @@ pub fn impl_wrapper_type_impl(custom_type: &syn::Type) -> syn::Result<TokenStrea
 /// Note: Generates code wrapped in #[cfg(feature = "uniffi")] so it's conditionally compiled
 /// in the target crate, not the derive crate.
 pub fn impl_wrapper_type_uniffi_impl(custom_type: &syn::Type) -> syn::Result<TokenStream> {
-    let backend_registry = crate::model::backend_registry::BackendRegistry::new()?;
+    let backend_registry = crate::component::backend_registry::BackendRegistry::new()?;
     let custom_type_str = quote!(#custom_type).to_string().replace(" ", "");
 
     let mut all_wrappers = Vec::new();

@@ -3,8 +3,8 @@ mod common;
 
 use std::sync::Arc;
 
+use ankurah::component::Mutable;
 use ankurah::core::storage::StorageEngine;
-use ankurah::model::Mutable;
 use ankurah::policy::PolicyAgent;
 use ankurah::{Component, Node, View};
 use ankurah_jwt_auth::{JwtAgent, JwtContext, JwtKeys, PolicyConfig};

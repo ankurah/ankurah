@@ -1,4 +1,4 @@
-//! WASM wrapper generation for Model types.
+//! WASM wrapper generation for Component types.
 //!
 //! wasm-bindgen doesn't support generics, so we generate concrete wrapper types:
 //! - `SessionRef` - wraps `Ref<Session>` with `get(ctx)`, `id`, `from(view)` methods
@@ -36,7 +36,7 @@ pub fn view_attributes(view_name: &Ident, mutable_name: &Ident, model_name: &Ide
                 /// Edit this entity in a transaction (WASM version - returns owned Mutable)
                 #[wasm_bindgen(js_name = "edit")]
                 pub fn edit_wasm(&self, trx: &ankurah::transaction::Transaction) -> Result<#mutable_name, ::wasm_bindgen::JsValue> {
-                    use ::ankurah::model::View;
+                    use ::ankurah::component::View;
                     match trx.edit::<#model_name>(&self.entity) {
                         Ok(mutable_borrow) => {
                             // Extract the core mutable from the borrow wrapper
@@ -50,7 +50,7 @@ pub fn view_attributes(view_name: &Ident, mutable_name: &Ident, model_name: &Ide
                 pub fn subscribe_wasm(&self, callback: ::ankurah::derive_deps::js_sys::Function) -> ::ankurah::signals::SubscriptionGuard {
 
                     let callback = ::ankurah::derive_deps::send_wrapper::SendWrapper::new(callback);
-                    ::ankurah::core::model::view_subscribe_no_clone(self, move |_| {
+                    ::ankurah::core::component::view_subscribe_no_clone(self, move |_| {
                         let _ = callback.call0(
                             &::ankurah::derive_deps::wasm_bindgen::JsValue::NULL,
                         );
@@ -61,8 +61,8 @@ pub fn view_attributes(view_name: &Ident, mutable_name: &Ident, model_name: &Ide
     }
 }
 
-/// Main WASM implementation generator for a Model.
-pub fn wasm_impl(input: &syn::DeriveInput, model: &crate::model::description::ModelDescription) -> TokenStream {
+/// Main WASM implementation generator for a Component.
+pub fn wasm_impl(input: &syn::DeriveInput, model: &crate::component::description::ComponentDescription) -> TokenStream {
     // Generate the namespace struct name (NSEntry for Entry)
     let namespace_struct = format_ident!("NS{}", model.name());
 
@@ -70,10 +70,10 @@ pub fn wasm_impl(input: &syn::DeriveInput, model: &crate::model::description::Mo
     let pojo_interface = format_ident!("{}", model.name());
 
     // Generate the TypeScript interface using tsify internals
-    let tsify_impl = expand_ts_model_type(input, pojo_interface.to_string()).unwrap_or_else(syn::Error::into_compile_error);
+    let tsify_impl = expand_ts_component_type(input, pojo_interface.to_string()).unwrap_or_else(syn::Error::into_compile_error);
 
     // Generate WASM wrapper code
-    let namespace_class = wasm_model_namespace(&namespace_struct, model, &model.view_name(), &model.livequery_name(), &pojo_interface);
+    let namespace_class = wasm_component_namespace(&namespace_struct, model, &model.view_name(), &model.livequery_name(), &pojo_interface);
     let resultset_wrapper = wasm_resultset_wrapper(&model.resultset_name(), &model.view_name());
     let changeset_wrapper = wasm_changeset_wrapper(&model.changeset_name(), &model.view_name(), &model.resultset_name());
     let livequery_wrapper =
@@ -89,7 +89,7 @@ pub fn wasm_impl(input: &syn::DeriveInput, model: &crate::model::description::Mo
         // Uses short wasm_bindgen path from module-level import in lib.rs
         #ref_wrapper
 
-        impl ::ankurah::model::wasm::WasmModel for #model_name {
+        impl ::ankurah::component::wasm::WasmComponent for #model_name {
             type RefWrapper = #ref_name;
         }
 
@@ -136,7 +136,7 @@ pub fn wasm_resultset_wrapper(resultset_name: &Ident, view_name: &Ident) -> Toke
             }
             /// Call the provided callback on each item in the resultset, returning a new array of the results
             pub fn map(&self, callback: ::ankurah::derive_deps::js_sys::Function) -> ::ankurah::derive_deps::js_sys::Array {
-                ::ankurah::core::model::js_resultset_map(&self.0, &callback)
+                ::ankurah::core::component::js_resultset_map(&self.0, &callback)
             }
         }
 
@@ -251,7 +251,7 @@ pub fn wasm_livequery_wrapper(livequery_name: &Ident, view_name: &Ident, results
                 self.0.broadcast_id().into()
             }
             pub fn map(&self, callback: ::ankurah::derive_deps::js_sys::Function) -> ::ankurah::derive_deps::js_sys::Array {
-                ::ankurah::core::model::js_resultset_map(&self.0.resultset(), &callback)
+                ::ankurah::core::component::js_resultset_map(&self.0.resultset(), &callback)
             }
 
             #[wasm_bindgen(getter)]
@@ -292,7 +292,7 @@ pub fn wasm_livequery_wrapper(livequery_name: &Ident, view_name: &Ident, results
 
             #[wasm_bindgen(skip_typescript)]
             pub fn subscribe(&self, callback: ::ankurah::derive_deps::js_sys::Function, immediate: Option<bool>) -> ::ankurah::signals::SubscriptionGuard {
-                ::ankurah::core::model::js_livequery_subscribe(
+                ::ankurah::core::component::js_livequery_subscribe(
                     &self.0,
                     callback,
                     immediate.unwrap_or(true),
@@ -307,7 +307,7 @@ pub fn wasm_livequery_wrapper(livequery_name: &Ident, view_name: &Ident, results
 
                 // Convert the variadic JsValue (which is an array) and pass directly to populate
                 selection.predicate =
-                    ::ankurah::core::model::js_populate_predicate(selection.predicate, substitution_values)?;
+                    ::ankurah::core::component::js_populate_predicate(selection.predicate, substitution_values)?;
 
                 self.0.update_selection_wait(selection)
                     .await
@@ -319,7 +319,7 @@ pub fn wasm_livequery_wrapper(livequery_name: &Ident, view_name: &Ident, results
 
 /// SessionRef(Ref<Session>) - Typed entity reference wrapper
 ///
-/// Wraps `Ref<Model>` with methods for TypeScript consumption:
+/// Wraps `Ref<Component>` with methods for TypeScript consumption:
 /// - `get(ctx)` - Fetch the referenced entity, returns Promise<ModelView>
 /// - `id` getter - Get the raw EntityId (use `.id().to_base64()` for string)
 /// - `from(view)` - Create from a View (static method)
@@ -335,7 +335,7 @@ pub fn wasm_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident)
             /// Fetch the referenced entity
             #[wasm_bindgen]
             pub async fn get(&self, ctx: &::ankurah::core::context::Context) -> Result<#view_name, JsValue> {
-                use ::ankurah::model::Model;
+                use ::ankurah::component::Component;
                 self.0.get(ctx).await.map_err(|e| JsValue::from(e.to_string()))
             }
 
@@ -352,14 +352,14 @@ pub fn wasm_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident)
             }
         }
 
-        // Allow constructing RefModel from Ref<Model>
+        // Allow constructing RefModel from Ref<Component>
         impl From<::ankurah::property::Ref<#model_name>> for #ref_name {
             fn from(r: ::ankurah::property::Ref<#model_name>) -> Self {
                 #ref_name(r)
             }
         }
 
-        // Allow extracting Ref<Model> from RefModel
+        // Allow extracting Ref<Component> from RefModel
         impl From<#ref_name> for ::ankurah::property::Ref<#model_name> {
             fn from(r: #ref_name) -> Self {
                 r.0
@@ -376,9 +376,9 @@ pub fn wasm_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident)
 /// TypeScript interface merging rules don't allow multiple interfaces to merge
 /// with the same class, so we skip wasm-bindgen's auto-generation and provide
 /// our own complete TypeScript definition.
-pub fn wasm_model_namespace(
+pub fn wasm_component_namespace(
     namespace_struct: &Ident,
-    model: &crate::model::description::ModelDescription,
+    model: &crate::component::description::ComponentDescription,
     view_name: &Ident,
     livequery_name: &Ident,
     pojo_interface: &Ident,
@@ -390,7 +390,7 @@ pub fn wasm_model_namespace(
         .iter()
         .map(|field_name| {
             quote! {
-                ::ankurah::core::model::js_preprocess_ref_field(&js_value, #field_name)?;
+                ::ankurah::core::component::js_preprocess_ref_field(&js_value, #field_name)?;
             }
         })
         .collect();
@@ -420,10 +420,10 @@ pub fn wasm_model_namespace(
         #[wasm_bindgen(js_name = #name, skip_typescript)]
         pub struct #namespace_struct {}
 
-        fn js_to_model(me: ::wasm_bindgen::JsValue) -> Result<#name, ::wasm_bindgen::JsValue> {
+        fn js_to_component(me: ::wasm_bindgen::JsValue) -> Result<#name, ::wasm_bindgen::JsValue> {
             let js_value = me;
             #(#preprocess_calls)*
-            <#name as ::ankurah::core::model::tsify::Tsify>::from_js(js_value)
+            <#name as ::ankurah::core::component::tsify::Tsify>::from_js(js_value)
                 .map_err(|e| ::wasm_bindgen::JsValue::from_str(&e.to_string()))
         }
 
@@ -443,7 +443,7 @@ pub fn wasm_model_namespace(
 
                 // Convert the variadic JsValue (which is an array) and pass directly to populate
                 selection.predicate =
-                    ::ankurah::core::model::js_populate_predicate(selection.predicate, substitution_values)?;
+                    ::ankurah::core::component::js_populate_predicate(selection.predicate, substitution_values)?;
 
                 let items = context
                     .fetch::<#view_name>(selection)
@@ -458,7 +458,7 @@ pub fn wasm_model_namespace(
 
                 // Convert the variadic JsValue (which is an array) and pass directly to populate
                 selection.predicate =
-                    ::ankurah::core::model::js_populate_predicate(selection.predicate, substitution_values)?;
+                    ::ankurah::core::component::js_populate_predicate(selection.predicate, substitution_values)?;
 
                 let livequery = context.query::<#view_name>(selection)
                     .map_err(|e| ::wasm_bindgen::JsValue::from(e.to_string()))?;
@@ -475,7 +475,7 @@ pub fn wasm_model_namespace(
 
                 // Convert the variadic JsValue (which is an array) and pass directly to populate
                 selection.predicate =
-                    ::ankurah::core::model::js_populate_predicate(selection.predicate, substitution_values)?;
+                    ::ankurah::core::component::js_populate_predicate(selection.predicate, substitution_values)?;
 
                 let args = ::ankurah::MatchArgs { selection, cache_policy: ::ankurah::CachePolicy::Durable };
                 let livequery = context.query::<#view_name>(args)
@@ -484,14 +484,14 @@ pub fn wasm_model_namespace(
             }
 
             pub async fn create(transaction: &::ankurah::transaction::Transaction, me: ::wasm_bindgen::JsValue) -> Result<#mutable_name, ::wasm_bindgen::JsValue> {
-                let model = js_to_model(me)?;
+                let model = js_to_component(me)?;
                 Ok(transaction.create(&model).await?.into_core())
             }
 
             pub async fn create_one(context: &::ankurah::core::context::Context, me: ::wasm_bindgen::JsValue) -> Result<#view_name, ::wasm_bindgen::JsValue> {
                 use ankurah::Mutable;
                 let tx = context.begin();
-                let model = js_to_model(me)?;
+                let model = js_to_component(me)?;
                 let mutable_entity = tx.create(&model).await?;
                 let read = mutable_entity.read()?;
                 tx.commit().await.map_err(|e| ::wasm_bindgen::JsValue::from(e.to_string()))?;
@@ -503,7 +503,7 @@ pub fn wasm_model_namespace(
 
 /// We have incorporated the code from the `tsify` crate into this crate, with the intention to modify it to better fit the needs of the Ankurah project.
 /// The original license files are preserved in the `tsify` directory.
-pub fn expand_ts_model_type(input: &DeriveInput, interface_name: String) -> syn::Result<proc_macro2::TokenStream> {
+pub fn expand_ts_component_type(input: &DeriveInput, interface_name: String) -> syn::Result<proc_macro2::TokenStream> {
     let cont = crate::tsify::container::Container::from_derive_input(input)?;
 
     let parser = crate::tsify::parser::Parser::new(&cont);

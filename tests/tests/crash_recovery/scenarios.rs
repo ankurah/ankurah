@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use ankurah::core::storage::StorageEngine;
 use ankurah::proto::{self, Attested};
-use ankurah::{policy::DEFAULT_CONTEXT as c, Model, Node, PermissiveAgent, View};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Component, Node, PermissiveAgent, View};
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;

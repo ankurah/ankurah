@@ -4,7 +4,7 @@ use ankurah_core::{
     policy::{PermissiveAgent, DEFAULT_CONTEXT},
     property::backend::PropertyBackend,
     proto::{EntityId, PropertyId, SystemProperty},
-    schema::ModelStructDescriptor,
+    schema::ComponentStructDescriptor,
     value::Value,
 };
 use ankurah_storage_sled::SledStorageEngine;
@@ -24,7 +24,7 @@ pub struct Album {
 }
 
 /// The properties `descriptor`'s struct declares, as a person would state them to be minted.
-fn declared(descriptor: &ModelStructDescriptor) -> Vec<PropertyDeclaration<'static>> {
+fn declared(descriptor: &ComponentStructDescriptor) -> Vec<PropertyDeclaration<'static>> {
     let declare = |property: &ankurah_core::schema::StructProperty| PropertyDeclaration {
         name: property.name,
         backend: property.backend,

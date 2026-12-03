@@ -226,7 +226,7 @@ impl Expr<Resolved> {
 }
 
 impl<S: Stage> Predicate<S> {
-    /// Model references mentioned by membership predicates, regardless of AND/OR/NOT.
+    /// Component references mentioned by membership predicates, regardless of AND/OR/NOT.
     pub fn referenced_models(&self) -> std::collections::BTreeSet<S::ModelId> {
         self.walk(std::collections::BTreeSet::new(), &mut |mut models, predicate| {
             if let Self::MemberOf(model) = predicate {

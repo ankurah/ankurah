@@ -88,7 +88,7 @@ caller handles ids one way:
 UniFFI carries an Object in a Record field, an `Option` or an owned argument only as `Arc<T>`, so
 the Input record's fields and the Mutable's field wrappers take `Arc<EntityId>` and `Arc<TRef>`,
 and the View's getters and the wrappers' `get` return them. The derive names T's Ref object as
-`<T as UniffiModel>::RefObject`, so a `Ref<T>` field needs only `T` in scope.
+`<T as UniffiComponent>::RefObject`, so a `Ref<T>` field needs only `T` in scope.
 
 ```rust
 #[derive(uniffi::Record)]

@@ -9,7 +9,7 @@
 //     core::{context::Context, node::ContextData},
 //     policy::{AccessDenied, PolicyAgent},
 //     proto::{self, ModelId},
-//     Model, Mutable, Node, PermissiveAgent, ResultSet,
+//     Component, Mutable, Node, PermissiveAgent, ResultSet,
 // };
 // use ankurah_connector_local_process::LocalProcessConnection;
 // use ankurah_storage_sled::SledStorageEngine;

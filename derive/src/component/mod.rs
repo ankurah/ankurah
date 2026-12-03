@@ -1,8 +1,8 @@
 pub(crate) mod backend;
 pub(crate) mod backend_registry;
+pub(crate) mod component;
 pub(crate) mod description;
 pub(crate) mod mint;
-pub(crate) mod model;
 pub(crate) mod mutable;
 pub(crate) mod schema;
 #[cfg(all(feature = "uniffi", not(feature = "wasm")))]

@@ -17,7 +17,7 @@ type TestNode = Node<SledStorageEngine, PermissiveAgent>;
 /// Whether this compiled shape's identity cells are resolved for the node's
 /// current system epoch -- the registered-right-now probe, read from the
 /// descriptor itself.
-fn schema_registered(node: &TestNode, schema: &'static ankurah::core::schema::ModelStructDescriptor) -> bool {
+fn schema_registered(node: &TestNode, schema: &'static ankurah::core::schema::ComponentStructDescriptor) -> bool {
     node.system.system_epoch().is_some_and(|epoch| schema.resolved.get(epoch).is_ok())
 }
 

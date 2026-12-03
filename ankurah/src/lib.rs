@@ -19,7 +19,7 @@
 //!
 //! ## Key Features
 //!
-//! - **Schema-First Design**: Define data models using Rust structs with an ActiveRecord-style interface - [View](Model::View)/[Mutable](Model::Mutable)
+//! - **Schema-First Design**: Define data models using Rust structs with an ActiveRecord-style interface - [View](Component::View)/[Mutable](Component::Mutable)
 //! - **Content-filtered pub/sub**: Subscribe to changes with a SQL-like query through [`Context::query`]
 //! - **Real-Time Observability**: Signal-based pattern for tracking entity changes
 //! - **Distributed Architecture**: Multi-node synchronization with event sourcing
@@ -28,7 +28,7 @@
 //!
 //! ## Core Concepts
 //!
-//! - **Model**: A named schema used to create, query, and project entities
+//! - **Component**: A named schema used to create, query, and project entities
 //! - **Entity**: A durable identity and canonical event-sourced state, independent of any one model
 //! - **View**: A read-only representation of an entity - Typed by the model
 //! - **Mutable**: A mutable state representation of an entity - Typed by the model
@@ -72,7 +72,7 @@
 //! # // Skip when uniffi feature is enabled (UniFFI derive requires scaffolding not available in doctests)
 //! # #[cfg(all(feature="derive", not(feature="uniffi")))]
 //! # mod doctest {
-//! # use ankurah::{Node,Component, Model};
+//! # use ankurah::{Node,Component};
 //! # use ankurah_storage_sled::SledStorageEngine;
 //! # use ankurah_connector_local_process::LocalProcessConnection;
 //! # use std::sync::Arc;
@@ -142,13 +142,12 @@ pub use ankurah_signals as signals;
 pub use proto::{EntityId, ModelId, PropertyId};
 // Re-export commonly used types
 pub use ankurah_core::{
-    changes,
+    changes, component,
+    component::View,
+    component::{Component, Mutable},
     context::Context,
     entity, error,
     livequery::LiveQuery,
-    model,
-    model::View,
-    model::{Model, Mutable},
     node::{CachePolicy, MatchArgs, Node, NodeState},
     policy::{self, PermissiveAgent},
     property::{self, Property, Ref},

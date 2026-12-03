@@ -1,8 +1,8 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-/// Generate the Model trait implementation
-pub fn model_impl(model: &crate::model::description::ModelDescription) -> TokenStream {
+/// Generate the Component trait implementation
+pub fn component_impl(model: &crate::component::description::ComponentDescription) -> TokenStream {
     let base = model.base();
     let name = model.name();
     let view_name = model.view_name();
@@ -15,7 +15,7 @@ pub fn model_impl(model: &crate::model::description::ModelDescription) -> TokenS
     };
 
     // Shared by registration and accessors inside this model's private derive module.
-    let schema = match crate::model::schema::schema_impl(model) {
+    let schema = match crate::component::schema::schema_impl(model) {
         Ok(tokens) => tokens,
         Err(e) => return e.into_compile_error(),
     };
@@ -23,11 +23,11 @@ pub fn model_impl(model: &crate::model::description::ModelDescription) -> TokenS
     quote! {
         #schema
 
-        impl #base::model::Model for #name {
+        impl #base::component::Component for #name {
             type View = #view_name;
             type Mutable = #mutable_name;
 
-            fn descriptor() -> &'static #base::schema::ModelStructDescriptor { &__ANKURAH_MODEL_SCHEMA }
+            fn descriptor() -> &'static #base::schema::ComponentStructDescriptor { &__ANKURAH_MODEL_SCHEMA }
 
             fn initialize_new_entity(
                 &self,

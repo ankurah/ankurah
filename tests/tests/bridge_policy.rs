@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use common::{Album, Model, Pet, PetView};
+use common::{Album, Component, Pet, PetView};
 
 #[tokio::test]
 async fn peer_get_preserves_denial_and_absence_even_with_a_cached_entity() -> Result<()> {
@@ -64,7 +64,7 @@ async fn peer_get_preserves_denial_and_absence_even_with_a_cached_entity() -> Re
 
 #[tokio::test]
 async fn state_read_hook_filters_fetch_cache_and_live_updates() -> Result<()> {
-    use ankurah::{core::error::RetrievalError, model::View};
+    use ankurah::{component::View, core::error::RetrievalError};
     use ankurah_signals::Peek;
 
     let agent = BridgePolicyAgent::new();

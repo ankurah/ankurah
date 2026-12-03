@@ -8,7 +8,7 @@ use ankurah::entity::LocalTrxEntity;
 use ankurah::error::{ComponentScopeError, RetrievalError};
 use ankurah::policy::DEFAULT_CONTEXT;
 use ankurah::property::{Json, PropertyError};
-use ankurah::{Component, Context, EntityId, Model, ModelId, Mutable, Node, PermissiveAgent};
+use ankurah::{Component, Context, EntityId, ModelId, Mutable, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
@@ -99,7 +99,7 @@ impl Fixture {
     }
 
     /// Create one entity with each given component and its values, in one transaction: `Transaction::create`
-    /// stages the Task, and `Model::initialize_new_entity` each further component (no typed call takes several).
+    /// stages the Task, and `Component::initialize_new_entity` each further component (no typed call takes several).
     pub async fn create(
         &mut self,
         name: &'static str,
@@ -157,7 +157,7 @@ impl Fixture {
     }
 
     /// Commit one change to a component's property on an existing entity.
-    pub async fn edit<M: Model>(&self, name: &str, change: impl FnOnce(&M::Mutable) -> anyhow::Result<()>) -> anyhow::Result<()> {
+    pub async fn edit<M: Component>(&self, name: &str, change: impl FnOnce(&M::Mutable) -> anyhow::Result<()>) -> anyhow::Result<()> {
         let trx = self.ctx.begin();
         let record = trx.get::<M>(&self.id(name)).await?;
         change(&record)?;
@@ -166,7 +166,7 @@ impl Fixture {
     }
 
     /// Commit a further component, with its values, on an existing entity.
-    pub async fn add<M: Model>(&self, name: &str, component: &M) -> anyhow::Result<()> {
+    pub async fn add<M: Component>(&self, name: &str, component: &M) -> anyhow::Result<()> {
         let model = self.ctx.resolve_model_id::<M>().await?;
         let trx = self.ctx.begin();
         let record = trx.get::<Task>(&self.id(name)).await?;
@@ -176,6 +176,6 @@ impl Fixture {
     }
 }
 
-pub fn stage<M: Model>(entity: &LocalTrxEntity, component: &M, model: ModelId) -> Result<(), PropertyError> {
+pub fn stage<M: Component>(entity: &LocalTrxEntity, component: &M, model: ModelId) -> Result<(), PropertyError> {
     component.initialize_new_entity(entity, model, entity.system_epoch())
 }

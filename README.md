@@ -189,7 +189,7 @@ Then open http://localhost:5173/ in two browser tabs (one regular, one incognito
 
 | Concept | Description |
 |---------|-------------|
-| **Model** | A struct describing fields and types for entities in a collection |
+| **Component** | A struct describing fields and types for entities in a collection |
 | **Collection** | A group of entities of the same type (like a database table) |
 | **Entity** | A discrete identity in a collection with dynamic schema |
 | **View** | A read-only, typed representation of an entity |

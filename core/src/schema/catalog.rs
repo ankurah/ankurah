@@ -17,10 +17,10 @@ use ankurah_signals::{
 use futures::FutureExt;
 
 use crate::{
+    component::{Component, View},
     context::Context,
     error::{CatalogStartError, NodeDropped, RetrievalError},
     livequery::LiveQuery,
-    model::{Model, View},
     node::{CachePolicy, MatchArgs, WeakNode},
     policy::PolicyAgent,
     session::SessionSet,
@@ -76,20 +76,20 @@ impl Default for CatalogManager {
     }
 }
 
-fn rows<R: View + Clone + 'static>(query: &LiveQuery<R>) -> Vec<(EntityId, R::Model)> {
+fn rows<R: View + Clone + 'static>(query: &LiveQuery<R>) -> Vec<(EntityId, R::Component)> {
     // Resultset changes precede readiness; the query notification may follow it.
     ankurah_signals::CurrentObserver::track(&query.resultset());
     if let Some(error) = query.error().get().filter(|error| !query.resultset().is_loaded() || local_read_failure(error)) {
-        tracing::warn!("cannot read {} catalog rows: {error}", R::Model::descriptor().label);
+        tracing::warn!("cannot read {} catalog rows: {error}", R::Component::descriptor().label);
         return Vec::new();
     }
     query
         .get()
         .into_iter()
-        .filter_map(|row| match row.to_model() {
+        .filter_map(|row| match row.to_component() {
             Ok(model) => Some((row.id(), model)),
             Err(error) => {
-                tracing::warn!("skipping unreadable {} row {}: {error}", R::Model::descriptor().label, row.id());
+                tracing::warn!("skipping unreadable {} row {}: {error}", R::Component::descriptor().label, row.id());
                 None
             }
         })
@@ -332,7 +332,7 @@ impl crate::storage::CatalogResolver for CatalogManager {
 mod tests {
     use super::*;
     use crate::{
-        model::Model,
+        component::Component,
         node::Node,
         policy::{PermissiveAgent, DEFAULT_CONTEXT},
         storage::StorageEngine,
@@ -354,7 +354,7 @@ mod tests {
 
     #[tokio::test]
     async fn unreadable_catalog_rows_are_skipped() -> anyhow::Result<()> {
-        use crate::{model::Mutable, property::backend::LWWBackend};
+        use crate::{component::Mutable, property::backend::LWWBackend};
         use proto::{SystemModel, SystemProperty};
 
         for (table, field) in [

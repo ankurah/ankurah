@@ -8,17 +8,17 @@ use tracing::Level;
 #[allow(unused)]
 pub use ankurah::{
     changes::{ChangeKind, ChangeSet},
+    component::View,
     core::node::nocache,
     core::storage::StorageEngine,
     error::MutationError,
-    model::View,
     policy::DEFAULT_CONTEXT,
     proto,
     signals::{
         broadcast::{BroadcastListener, IntoBroadcastListener},
         subscribe::IntoSubscribeListener,
     },
-    Component, Context, EntityId, LiveQuery, Model, Node, NodeState, PermissiveAgent,
+    Component, Context, EntityId, LiveQuery, Node, NodeState, PermissiveAgent,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -715,7 +715,7 @@ pub async fn start_test_server() -> anyhow::Result<(Node<SledStorageEngine, Perm
 #[allow(dead_code)]
 pub fn resolved_prop<SE, PA>(
     node: &ankurah::Node<SE, PA>,
-    schema: &'static ankurah::core::schema::ModelStructDescriptor,
+    schema: &'static ankurah::core::schema::ComponentStructDescriptor,
     name: &str,
 ) -> ankurah::proto::PropertyId
 where

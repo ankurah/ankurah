@@ -9,9 +9,9 @@ use ankurah_proto::{EntityId, Event, ModelId, PropertyId, RegisterModel, Registe
 
 use crate::error::RetrievalError;
 
-/// A compiled Model struct's field declarations and per-system catalog bindings.
+/// A compiled Component struct's field declarations and per-system catalog bindings.
 #[derive(Debug)]
-pub struct ModelStructDescriptor {
+pub struct ComponentStructDescriptor {
     /// Source-level registration label, currently the lowercased struct name.
     pub label: &'static str,
     /// Display name, initially the struct name
@@ -79,7 +79,7 @@ impl RegistrantProperty for StructProperty {
     fn optional(&self) -> bool { self.optional }
 }
 
-impl ModelStructDescriptor {
+impl ComponentStructDescriptor {
     /// Return this struct's bound model identity for `epoch`.
     pub fn model_id(&self, epoch: SystemEpoch) -> Result<ModelId, RetrievalError> {
         self.resolved.get(epoch).map_err(|_| RetrievalError::UnboundDeclaration { label: self.label.into() })
@@ -116,7 +116,7 @@ impl ModelStructDescriptor {
 }
 
 pub(crate) struct DescriptorRegistrant {
-    schema: &'static ModelStructDescriptor,
+    schema: &'static ComponentStructDescriptor,
     epoch: SystemEpoch,
     model: Option<EntityId>,
     properties: Vec<Option<EntityId>>,
@@ -185,8 +185,8 @@ impl Registrant for DescriptorRegistrant {
 }
 
 /// Build the portable registration request for a compiled descriptor.
-impl From<&ModelStructDescriptor> for RegisterModel {
-    fn from(schema: &ModelStructDescriptor) -> Self {
+impl From<&ComponentStructDescriptor> for RegisterModel {
+    fn from(schema: &ComponentStructDescriptor) -> Self {
         RegisterModel {
             label: schema.label.to_string(),
             name: schema.name.to_string(),
@@ -222,7 +222,7 @@ mod tests {
     fn local_resolution_distinguishes_unbound_from_invalid_declarations() {
         let catalog = CatalogManager::default();
         for label in ["local_resolution", "_ankurah_reserved"] {
-            let schema = Box::leak(Box::new(ModelStructDescriptor {
+            let schema = Box::leak(Box::new(ComponentStructDescriptor {
                 label,
                 name: label,
                 properties: &[],

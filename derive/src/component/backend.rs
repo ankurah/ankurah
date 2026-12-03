@@ -19,12 +19,12 @@ use syn::Type;
 
 // --- Type string helpers for Ref<T> handling in WASM wrappers ---
 
-/// Rewrite `Ref<Model>` to its associated WASM reference wrapper.
+/// Rewrite `Ref<Component>` to its associated WASM reference wrapper.
 #[cfg(feature = "wasm")]
 fn convert_ref_to_wrapper(type_str: &str) -> String {
     Regex::new(r"Ref<(\w+)>")
         .unwrap()
-        .replace_all(type_str, |caps: &regex::Captures| format!("<{} as ::ankurah::model::wasm::WasmModel>::RefWrapper", &caps[1]))
+        .replace_all(type_str, |caps: &regex::Captures| format!("<{} as ::ankurah::component::wasm::WasmComponent>::RefWrapper", &caps[1]))
         .to_string()
 }
 
@@ -36,9 +36,9 @@ fn has_option_ref(type_str: &str) -> bool { Regex::new(r"Option<\s*Ref<\w+>").un
 #[cfg(feature = "wasm")]
 fn has_bare_ref(type_str: &str) -> bool { type_str.contains("Ref<") && !has_option_ref(type_str) }
 
-/// Extract model name from `Ref<Model>` (e.g., `"Ref<User>"` → `Some("User")`).
+/// Extract model name from `Ref<Component>` (e.g., `"Ref<User>"` → `Some("User")`).
 #[cfg(feature = "wasm")]
-fn extract_ref_model_name(type_str: &str) -> Option<String> {
+fn extract_ref_component_name(type_str: &str) -> Option<String> {
     Regex::new(r"Ref<(\w+)>").unwrap().captures(type_str).map(|caps| caps[1].to_string())
 }
 
@@ -114,7 +114,7 @@ impl ActiveTypeDesc {
     /// This includes the model name to avoid collisions when multiple models use
     /// the same custom type (e.g., Ref<Artist> in both Album and Track).
     /// Format: {ModelName}_{BaseWrapperName} e.g., "Album_LWWRefArtist"
-    pub fn wrapper_type_name_for_model(&self, model_name: &str) -> String { format!("{}_{}", model_name, self.wrapper_type_name()) }
+    pub fn wrapper_type_name_for_component(&self, model_name: &str) -> String { format!("{}_{}", model_name, self.wrapper_type_name()) }
 
     /// Get the fully qualified wrapper type path for FFI bindings
     pub fn wrapper_type_path(&self, context: &str) -> String {
@@ -217,7 +217,7 @@ impl ActiveTypeDesc {
                     method.args.iter().find_map(|(_, arg_type)| {
                         let substituted = substitute_fn(self, arg_type);
                         if has_bare_ref(&substituted) {
-                            extract_ref_model_name(&substituted)
+                            extract_ref_component_name(&substituted)
                         } else {
                             None
                         }
@@ -338,7 +338,7 @@ impl ActiveTypeDesc {
     #[cfg(feature = "wasm")]
     pub fn wasm_wrapper(&self, context: &str, model_scope: Option<&str>) -> TokenStream {
         let wrapper_name_str = match model_scope {
-            Some(model) => self.wrapper_type_name_for_model(model),
+            Some(model) => self.wrapper_type_name_for_component(model),
             None => self.wrapper_type_name(),
         };
         let wrapper_name = format_ident!("{}", wrapper_name_str);
@@ -377,7 +377,7 @@ impl ActiveTypeDesc {
     #[cfg(all(feature = "uniffi", not(feature = "wasm")))]
     pub fn uniffi_wrapper(&self, context: &str, model_scope: Option<&str>) -> TokenStream {
         let wrapper_name_str = match model_scope {
-            Some(model) => self.wrapper_type_name_for_model(model),
+            Some(model) => self.wrapper_type_name_for_component(model),
             None => self.wrapper_type_name(),
         };
         let wrapper_name = format_ident!("{}", wrapper_name_str);
@@ -429,7 +429,7 @@ impl ActiveTypeDesc {
                 });
                 if let Some((value_type, id)) = id_arg {
                     let carried_type = id.carried_type();
-                    let value = id.to_model(quote! { value });
+                    let value = id.to_component(quote! { value });
                     return quote! {
                         pub fn set(&self, value: #carried_type) -> Result<(), ::ankurah::property::PropertyError> {
                             let value: #value_type = #value;
