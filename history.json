@@ -37590,8 +37590,7 @@
     {
       "id": "ankurah-tests/lane_perf",
       "package": "ankurah-tests",
-      "reason": "Cannot compile lane_perf with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "registered",
       "target": "lane_perf",
       "workloads": [
         {
@@ -37654,8 +37653,7 @@
     {
       "id": "ankurah-digest-tree/digest",
       "package": "ankurah-digest-tree",
-      "reason": "Cannot compile digest with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "registered",
       "target": "digest",
       "workloads": [
         {
@@ -37713,8 +37711,7 @@
     {
       "id": "ankurah-digest-tree/tree",
       "package": "ankurah-digest-tree",
-      "reason": "Cannot compile tree with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "registered",
       "target": "tree",
       "workloads": [
         {
@@ -55203,7 +55200,7 @@
       "publications": [
         {
           "label": "ankurah-core@0.5.2",
-          "published_at": "2025-07-28T21:18:21.289700Z"
+          "published_at": "2025-07-28T21:18:21.2897Z"
         }
       ],
       "reason": "Crates.io publication has no unambiguous matching source tag; locate its .cargo_vcs_info.json before measuring",
@@ -55456,7 +55453,7 @@
       "publications": [
         {
           "label": "ankurah-storage-indexeddb-wasm@0.5.4",
-          "published_at": "2025-08-06T18:10:39.162780Z"
+          "published_at": "2025-08-06T18:10:39.16278Z"
         }
       ],
       "reason": "Crates.io publication has no unambiguous matching source tag; locate its .cargo_vcs_info.json before measuring",
@@ -55479,7 +55476,7 @@
       "publications": [
         {
           "label": "ankurah-storage-postgres@0.1.0",
-          "published_at": "2025-01-20T01:15:09.904640Z"
+          "published_at": "2025-01-20T01:15:09.90464Z"
         }
       ],
       "reason": "Crates.io publication has no unambiguous matching source tag; locate its .cargo_vcs_info.json before measuring",
@@ -55778,7 +55775,7 @@
       "publications": [
         {
           "label": "ankurah-websocket-client-wasm@0.5.4",
-          "published_at": "2025-08-06T18:25:54.400990Z"
+          "published_at": "2025-08-06T18:25:54.40099Z"
         }
       ],
       "reason": "Crates.io publication has no unambiguous matching source tag; locate its .cargo_vcs_info.json before measuring",
@@ -55870,7 +55867,7 @@
       "publications": [
         {
           "label": "ankurah-websocket-server@0.5.0",
-          "published_at": "2025-05-28T03:08:28.951090Z"
+          "published_at": "2025-05-28T03:08:28.95109Z"
         }
       ],
       "reason": "Crates.io publication has no unambiguous matching source tag; locate its .cargo_vcs_info.json before measuring",
@@ -55893,7 +55890,7 @@
       "publications": [
         {
           "label": "ankurah-websocket-server@0.5.2",
-          "published_at": "2025-07-28T21:19:32.284360Z"
+          "published_at": "2025-07-28T21:19:32.28436Z"
         }
       ],
       "reason": "Crates.io publication has no unambiguous matching source tag; locate its .cargo_vcs_info.json before measuring",
@@ -55916,7 +55913,7 @@
       "publications": [
         {
           "label": "ankurah@0.1.0",
-          "published_at": "2025-01-20T00:27:45.897210Z"
+          "published_at": "2025-01-20T00:27:45.89721Z"
         }
       ],
       "reason": "Crates.io publication has no unambiguous matching source tag; locate its .cargo_vcs_info.json before measuring",
@@ -55939,7 +55936,7 @@
       "publications": [
         {
           "label": "ankurah@0.1.1",
-          "published_at": "2025-01-20T00:52:48.137240Z"
+          "published_at": "2025-01-20T00:52:48.13724Z"
         }
       ],
       "reason": "Crates.io publication has no unambiguous matching source tag; locate its .cargo_vcs_info.json before measuring",
@@ -57718,7 +57715,7 @@
         },
         {
           "label": "ankurah-core@0.2.1",
-          "published_at": "2025-03-11T05:10:54.546380Z"
+          "published_at": "2025-03-11T05:10:54.54638Z"
         },
         {
           "label": "ankurah-derive@0.2.1",
@@ -57913,11 +57910,11 @@
         },
         {
           "label": "ankurah-derive@0.2.2",
-          "published_at": "2025-03-12T07:01:23.967940Z"
+          "published_at": "2025-03-12T07:01:23.96794Z"
         },
         {
           "label": "ankurah-proto@0.2.2",
-          "published_at": "2025-03-12T07:01:40.865360Z"
+          "published_at": "2025-03-12T07:01:40.86536Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.2.2",
@@ -58383,7 +58380,7 @@
         },
         {
           "label": "ankurah@0.3.1",
-          "published_at": "2025-03-25T00:08:07.758260Z"
+          "published_at": "2025-03-25T00:08:07.75826Z"
         },
         {
           "label": "ankurah-connector-local-process@0.3.1",
@@ -58618,7 +58615,7 @@
         },
         {
           "label": "ankurah-connector-local-process@0.3.2",
-          "published_at": "2025-03-30T21:56:37.529660Z"
+          "published_at": "2025-03-30T21:56:37.52966Z"
         },
         {
           "label": "ankurah-core@0.3.2",
@@ -58885,11 +58882,11 @@
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.3.3",
-          "published_at": "2025-04-01T22:42:01.354110Z"
+          "published_at": "2025-04-01T22:42:01.35411Z"
         },
         {
           "label": "ankurah-storage-postgres@0.3.3",
-          "published_at": "2025-04-01T22:43:50.824470Z"
+          "published_at": "2025-04-01T22:43:50.82447Z"
         },
         {
           "label": "ankurah-storage-sled@0.3.3",
@@ -59116,7 +59113,7 @@
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.3.4",
-          "published_at": "2025-04-06T04:59:58.602250Z"
+          "published_at": "2025-04-06T04:59:58.60225Z"
         },
         {
           "label": "ankurah-storage-postgres@0.3.4",
@@ -59335,7 +59332,7 @@
         },
         {
           "label": "ankurah-core@0.3.5",
-          "published_at": "2025-04-14T02:55:59.587690Z"
+          "published_at": "2025-04-14T02:55:59.58769Z"
         },
         {
           "label": "ankurah-derive@0.3.5",
@@ -59351,7 +59348,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.3.5",
-          "published_at": "2025-04-14T02:58:22.030580Z"
+          "published_at": "2025-04-14T02:58:22.03058Z"
         },
         {
           "label": "ankurah-storage-sled@0.3.5",
@@ -60113,7 +60110,7 @@
         },
         {
           "label": "ankurah-core@0.4.2",
-          "published_at": "2025-05-01T07:33:34.326790Z"
+          "published_at": "2025-05-01T07:33:34.32679Z"
         },
         {
           "label": "ankurah-derive@0.4.2",
@@ -60125,7 +60122,7 @@
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.4.2",
-          "published_at": "2025-05-01T07:34:27.787440Z"
+          "published_at": "2025-05-01T07:34:27.78744Z"
         },
         {
           "label": "ankurah-storage-postgres@0.4.2",
@@ -60340,7 +60337,7 @@
         },
         {
           "label": "ankurah-connector-local-process@0.4.3",
-          "published_at": "2025-05-14T19:56:03.961920Z"
+          "published_at": "2025-05-14T19:56:03.96192Z"
         },
         {
           "label": "ankurah-core@0.4.3",
@@ -60352,7 +60349,7 @@
         },
         {
           "label": "ankurah-proto@0.4.3",
-          "published_at": "2025-05-14T19:53:57.994970Z"
+          "published_at": "2025-05-14T19:53:57.99497Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.4.3",
@@ -60368,7 +60365,7 @@
         },
         {
           "label": "ankurah-websocket-client-wasm@0.4.3",
-          "published_at": "2025-05-14T19:55:46.854410Z"
+          "published_at": "2025-05-14T19:55:46.85441Z"
         },
         {
           "label": "ankurah-websocket-server@0.4.3",
@@ -60591,7 +60588,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.4.4",
-          "published_at": "2025-05-17T04:25:23.675570Z"
+          "published_at": "2025-05-17T04:25:23.67557Z"
         },
         {
           "label": "ankurah-storage-sled@0.4.4",
@@ -60599,7 +60596,7 @@
         },
         {
           "label": "ankurah-websocket-client-wasm@0.4.4",
-          "published_at": "2025-05-17T04:24:11.793050Z"
+          "published_at": "2025-05-17T04:24:11.79305Z"
         },
         {
           "label": "ankurah-websocket-server@0.4.4",
@@ -60810,7 +60807,7 @@
         },
         {
           "label": "ankurah-derive@0.4.5",
-          "published_at": "2025-05-26T20:44:24.795350Z"
+          "published_at": "2025-05-26T20:44:24.79535Z"
         },
         {
           "label": "ankurah-proto@0.4.5",
@@ -61013,7 +61010,7 @@
         },
         {
           "label": "ankurah-connector-local-process@0.4.6",
-          "published_at": "2025-05-26T23:13:35.962340Z"
+          "published_at": "2025-05-26T23:13:35.96234Z"
         },
         {
           "label": "ankurah-core@0.4.6",
@@ -61033,7 +61030,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.4.6",
-          "published_at": "2025-05-26T23:14:34.214650Z"
+          "published_at": "2025-05-26T23:14:34.21465Z"
         },
         {
           "label": "ankurah-storage-sled@0.4.6",
@@ -61235,7 +61232,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.4.7",
-          "published_at": "2025-05-27T02:07:08.485460Z"
+          "published_at": "2025-05-27T02:07:08.48546Z"
         },
         {
           "label": "ankurah-storage-sled@0.4.7",
@@ -61477,7 +61474,7 @@
         },
         {
           "label": "ankurah-websocket-server@0.5.1",
-          "published_at": "2025-06-13T18:34:44.166780Z"
+          "published_at": "2025-06-13T18:34:44.16678Z"
         }
       ],
       "reason": "No audited adapter: the event_dag comparison primitive does not exist in this source; earlier algorithms require a separate workload contract",
@@ -61784,11 +61781,11 @@
       "publications": [
         {
           "label": "ankql@0.5.4",
-          "published_at": "2025-08-06T17:54:33.562420Z"
+          "published_at": "2025-08-06T17:54:33.56242Z"
         },
         {
           "label": "ankurah@0.5.4",
-          "published_at": "2025-08-06T17:56:02.381990Z"
+          "published_at": "2025-08-06T17:56:02.38199Z"
         },
         {
           "label": "ankurah-connector-local-process@0.5.4",
@@ -62218,7 +62215,7 @@
         },
         {
           "label": "ankurah-core@0.6.0",
-          "published_at": "2025-10-11T15:23:48.188230Z"
+          "published_at": "2025-10-11T15:23:48.18823Z"
         },
         {
           "label": "ankurah-signals@0.6.0",
@@ -62562,7 +62559,7 @@
       "publications": [
         {
           "label": "ankql@0.6.1",
-          "published_at": "2025-10-16T08:46:12.427630Z"
+          "published_at": "2025-10-16T08:46:12.42763Z"
         },
         {
           "label": "ankurah@0.6.1",
@@ -62590,7 +62587,7 @@
         },
         {
           "label": "ankurah-storage-common@0.6.1",
-          "published_at": "2025-10-16T08:47:17.368720Z"
+          "published_at": "2025-10-16T08:47:17.36872Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.6.1",
@@ -62784,7 +62781,7 @@
         },
         {
           "label": "ankurah@0.6.2",
-          "published_at": "2025-10-19T04:43:08.458840Z"
+          "published_at": "2025-10-19T04:43:08.45884Z"
         },
         {
           "label": "ankurah-connector-local-process@0.6.2",
@@ -63026,7 +63023,7 @@
         },
         {
           "label": "ankurah-storage-common@0.6.3",
-          "published_at": "2025-10-24T02:53:29.880130Z"
+          "published_at": "2025-10-24T02:53:29.88013Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.6.3",
@@ -63034,7 +63031,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.6.3",
-          "published_at": "2025-10-24T02:55:00.833190Z"
+          "published_at": "2025-10-24T02:55:00.83319Z"
         },
         {
           "label": "ankurah-storage-sled@0.6.3",
@@ -63260,7 +63257,7 @@
         },
         {
           "label": "ankurah-websocket-client@0.6.4",
-          "published_at": "2025-10-28T05:27:19.248900Z"
+          "published_at": "2025-10-28T05:27:19.2489Z"
         },
         {
           "label": "ankurah-websocket-client-wasm@0.6.4",
@@ -63918,7 +63915,7 @@
         },
         {
           "label": "ankurah-storage-common@0.6.7",
-          "published_at": "2025-11-04T03:21:53.280200Z"
+          "published_at": "2025-11-04T03:21:53.2802Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.6.7",
@@ -64369,15 +64366,15 @@
         },
         {
           "label": "ankurah-storage-common@0.7.0",
-          "published_at": "2025-11-14T00:37:48.755760Z"
+          "published_at": "2025-11-14T00:37:48.75576Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.7.0",
-          "published_at": "2025-11-14T00:39:54.220220Z"
+          "published_at": "2025-11-14T00:39:54.22022Z"
         },
         {
           "label": "ankurah-storage-postgres@0.7.0",
-          "published_at": "2025-11-14T00:39:24.642020Z"
+          "published_at": "2025-11-14T00:39:24.64202Z"
         },
         {
           "label": "ankurah-storage-sled@0.7.0",
@@ -64575,7 +64572,7 @@
         },
         {
           "label": "ankurah-derive@0.7.1",
-          "published_at": "2025-11-17T20:58:00.660700Z"
+          "published_at": "2025-11-17T20:58:00.6607Z"
         },
         {
           "label": "ankurah-proto@0.7.1",
@@ -64595,7 +64592,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.7.1",
-          "published_at": "2025-11-17T21:00:13.527470Z"
+          "published_at": "2025-11-17T21:00:13.52747Z"
         },
         {
           "label": "ankurah-storage-sled@0.7.1",
@@ -64797,7 +64794,7 @@
         },
         {
           "label": "ankurah-proto@0.7.2",
-          "published_at": "2025-11-17T23:31:48.701560Z"
+          "published_at": "2025-11-17T23:31:48.70156Z"
         },
         {
           "label": "ankurah-signals@0.7.2",
@@ -65015,7 +65012,7 @@
         },
         {
           "label": "ankurah-proto@0.7.3",
-          "published_at": "2025-11-26T20:23:16.502290Z"
+          "published_at": "2025-11-26T20:23:16.50229Z"
         },
         {
           "label": "ankurah-signals@0.7.3",
@@ -65039,7 +65036,7 @@
         },
         {
           "label": "ankurah-websocket-client@0.7.3",
-          "published_at": "2025-11-26T20:25:26.090480Z"
+          "published_at": "2025-11-26T20:25:26.09048Z"
         },
         {
           "label": "ankurah-websocket-client-wasm@0.7.3",
@@ -65447,11 +65444,11 @@
         },
         {
           "label": "ankurah-derive@0.7.5",
-          "published_at": "2025-12-15T21:46:19.352270Z"
+          "published_at": "2025-12-15T21:46:19.35227Z"
         },
         {
           "label": "ankurah-proto@0.7.5",
-          "published_at": "2025-12-15T21:46:08.390500Z"
+          "published_at": "2025-12-15T21:46:08.3905Z"
         },
         {
           "label": "ankurah-signals@0.7.5",
@@ -65459,7 +65456,7 @@
         },
         {
           "label": "ankurah-storage-common@0.7.5",
-          "published_at": "2025-12-15T21:46:57.631740Z"
+          "published_at": "2025-12-15T21:46:57.63174Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.7.5",
@@ -65689,7 +65686,7 @@
         },
         {
           "label": "ankurah-storage-sled@0.7.6",
-          "published_at": "2025-12-16T01:00:50.939020Z"
+          "published_at": "2025-12-16T01:00:50.93902Z"
         },
         {
           "label": "ankurah-websocket-client@0.7.6",
@@ -65701,7 +65698,7 @@
         },
         {
           "label": "ankurah-websocket-server@0.7.6",
-          "published_at": "2025-12-16T01:01:18.689870Z"
+          "published_at": "2025-12-16T01:01:18.68987Z"
         }
       ],
       "reason": "No audited adapter: the event_dag comparison primitive does not exist in this source; earlier algorithms require a separate workload contract",
@@ -66089,7 +66086,7 @@
         },
         {
           "label": "ankurah@0.7.8",
-          "published_at": "2025-12-21T06:30:45.959270Z"
+          "published_at": "2025-12-21T06:30:45.95927Z"
         },
         {
           "label": "ankurah-connector-local-process@0.7.8",
@@ -66101,7 +66098,7 @@
         },
         {
           "label": "ankurah-derive@0.7.8",
-          "published_at": "2025-12-21T06:30:12.116540Z"
+          "published_at": "2025-12-21T06:30:12.11654Z"
         },
         {
           "label": "ankurah-proto@0.7.8",
@@ -66977,7 +66974,7 @@
       "publications": [
         {
           "label": "ankql@0.7.12",
-          "published_at": "2025-12-30T03:36:46.200680Z"
+          "published_at": "2025-12-30T03:36:46.20068Z"
         },
         {
           "label": "ankurah@0.7.12",
@@ -66989,7 +66986,7 @@
         },
         {
           "label": "ankurah-core@0.7.12",
-          "published_at": "2025-12-30T03:37:30.795680Z"
+          "published_at": "2025-12-30T03:37:30.79568Z"
         },
         {
           "label": "ankurah-derive@0.7.12",
@@ -67009,7 +67006,7 @@
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.7.12",
-          "published_at": "2025-12-30T03:40:38.933030Z"
+          "published_at": "2025-12-30T03:40:38.93303Z"
         },
         {
           "label": "ankurah-storage-postgres@0.7.12",
@@ -67219,7 +67216,7 @@
         },
         {
           "label": "ankurah-signals@0.7.13",
-          "published_at": "2026-01-07T22:09:52.277460Z"
+          "published_at": "2026-01-07T22:09:52.27746Z"
         },
         {
           "label": "ankurah-storage-common@0.7.13",
@@ -67239,11 +67236,11 @@
         },
         {
           "label": "ankurah-websocket-client@0.7.13",
-          "published_at": "2026-01-07T22:11:36.594930Z"
+          "published_at": "2026-01-07T22:11:36.59493Z"
         },
         {
           "label": "ankurah-websocket-client-wasm@0.7.13",
-          "published_at": "2026-01-07T22:12:36.732750Z"
+          "published_at": "2026-01-07T22:12:36.73275Z"
         },
         {
           "label": "ankurah-websocket-server@0.7.13",
@@ -67659,7 +67656,7 @@
         },
         {
           "label": "ankurah-storage-common@0.7.15",
-          "published_at": "2026-01-17T00:49:21.336300Z"
+          "published_at": "2026-01-17T00:49:21.3363Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.7.15",
@@ -67683,7 +67680,7 @@
         },
         {
           "label": "ankurah-websocket-server@0.7.15",
-          "published_at": "2026-01-17T00:50:03.998570Z"
+          "published_at": "2026-01-17T00:50:03.99857Z"
         }
       ],
       "reason": "No audited adapter: the event_dag comparison primitive does not exist in this source; earlier algorithms require a separate workload contract",
@@ -67863,7 +67860,7 @@
         },
         {
           "label": "ankurah@0.7.16",
-          "published_at": "2026-01-18T09:55:53.422930Z"
+          "published_at": "2026-01-18T09:55:53.42293Z"
         },
         {
           "label": "ankurah-connector-local-process@0.7.16",
@@ -67895,7 +67892,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.7.16",
-          "published_at": "2026-01-18T09:57:35.928060Z"
+          "published_at": "2026-01-18T09:57:35.92806Z"
         },
         {
           "label": "ankurah-storage-sled@0.7.16",
@@ -67903,7 +67900,7 @@
         },
         {
           "label": "ankurah-storage-sqlite@0.7.16",
-          "published_at": "2026-01-18T09:56:23.422490Z"
+          "published_at": "2026-01-18T09:56:23.42249Z"
         },
         {
           "label": "ankurah-websocket-client@0.7.16",
@@ -68151,11 +68148,11 @@
         },
         {
           "label": "ankurah-storage-sled@0.7.17",
-          "published_at": "2026-01-23T00:29:29.833620Z"
+          "published_at": "2026-01-23T00:29:29.83362Z"
         },
         {
           "label": "ankurah-storage-sqlite@0.7.17",
-          "published_at": "2026-01-23T00:29:47.050070Z"
+          "published_at": "2026-01-23T00:29:47.05007Z"
         },
         {
           "label": "ankurah-websocket-client@0.7.17",
@@ -68167,7 +68164,7 @@
         },
         {
           "label": "ankurah-websocket-server@0.7.17",
-          "published_at": "2026-01-23T00:30:17.400060Z"
+          "published_at": "2026-01-23T00:30:17.40006Z"
         }
       ],
       "reason": "No audited adapter: the event_dag comparison primitive does not exist in this source; earlier algorithms require a separate workload contract",
@@ -68363,7 +68360,7 @@
         },
         {
           "label": "ankurah-proto@0.7.18",
-          "published_at": "2026-01-26T21:51:00.570130Z"
+          "published_at": "2026-01-26T21:51:00.57013Z"
         },
         {
           "label": "ankurah-signals@0.7.18",
@@ -68379,7 +68376,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.7.18",
-          "published_at": "2026-01-26T21:53:19.989500Z"
+          "published_at": "2026-01-26T21:53:19.9895Z"
         },
         {
           "label": "ankurah-storage-sled@0.7.18",
@@ -68583,7 +68580,7 @@
         },
         {
           "label": "ankurah-connector-local-process@0.7.19",
-          "published_at": "2026-01-30T02:04:36.652710Z"
+          "published_at": "2026-01-30T02:04:36.65271Z"
         },
         {
           "label": "ankurah-core@0.7.19",
@@ -68611,7 +68608,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.7.19",
-          "published_at": "2026-01-30T02:05:37.546420Z"
+          "published_at": "2026-01-30T02:05:37.54642Z"
         },
         {
           "label": "ankurah-storage-sled@0.7.19",
@@ -68835,7 +68832,7 @@
         },
         {
           "label": "ankurah-storage-common@0.7.20",
-          "published_at": "2026-01-30T05:57:51.254650Z"
+          "published_at": "2026-01-30T05:57:51.25465Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.7.20",
@@ -69047,7 +69044,7 @@
         },
         {
           "label": "ankurah-connector-local-process@0.7.21",
-          "published_at": "2026-02-01T07:04:42.296330Z"
+          "published_at": "2026-02-01T07:04:42.29633Z"
         },
         {
           "label": "ankurah-core@0.7.21",
@@ -69055,7 +69052,7 @@
         },
         {
           "label": "ankurah-derive@0.7.21",
-          "published_at": "2026-02-01T07:03:18.065250Z"
+          "published_at": "2026-02-01T07:03:18.06525Z"
         },
         {
           "label": "ankurah-proto@0.7.21",
@@ -69307,7 +69304,7 @@
         },
         {
           "label": "ankurah-derive@0.7.22",
-          "published_at": "2026-02-13T00:53:23.169810Z"
+          "published_at": "2026-02-13T00:53:23.16981Z"
         },
         {
           "label": "ankurah-proto@0.7.22",
@@ -69319,7 +69316,7 @@
         },
         {
           "label": "ankurah-storage-common@0.7.22",
-          "published_at": "2026-02-13T00:54:00.064180Z"
+          "published_at": "2026-02-13T00:54:00.06418Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.7.22",
@@ -69523,7 +69520,7 @@
       "publications": [
         {
           "label": "ankql@0.7.23",
-          "published_at": "2026-02-17T18:56:42.241180Z"
+          "published_at": "2026-02-17T18:56:42.24118Z"
         },
         {
           "label": "ankurah@0.7.23",
@@ -69543,7 +69540,7 @@
         },
         {
           "label": "ankurah-proto@0.7.23",
-          "published_at": "2026-02-17T18:56:51.196740Z"
+          "published_at": "2026-02-17T18:56:51.19674Z"
         },
         {
           "label": "ankurah-signals@0.7.23",
@@ -69567,7 +69564,7 @@
         },
         {
           "label": "ankurah-storage-sqlite@0.7.23",
-          "published_at": "2026-02-17T18:58:08.978380Z"
+          "published_at": "2026-02-17T18:58:08.97838Z"
         },
         {
           "label": "ankurah-websocket-client@0.7.23",
@@ -69735,7 +69732,7 @@
       "publications": [
         {
           "label": "ankql@0.8.0",
-          "published_at": "2026-07-03T00:35:27.313520Z"
+          "published_at": "2026-07-03T00:35:27.31352Z"
         },
         {
           "label": "ankurah@0.8.0",
@@ -69767,7 +69764,7 @@
         },
         {
           "label": "ankurah-storage-postgres@0.8.0",
-          "published_at": "2026-07-03T00:38:08.303400Z"
+          "published_at": "2026-07-03T00:38:08.3034Z"
         },
         {
           "label": "ankurah-storage-sled@0.8.0",
@@ -70001,7 +69998,7 @@
         },
         {
           "label": "ankurah-storage-common@0.8.1",
-          "published_at": "2026-07-03T01:18:05.775900Z"
+          "published_at": "2026-07-03T01:18:05.7759Z"
         },
         {
           "label": "ankurah-storage-indexeddb-wasm@0.8.1",
@@ -70021,11 +70018,11 @@
         },
         {
           "label": "ankurah-websocket-client@0.8.1",
-          "published_at": "2026-07-03T01:19:27.249790Z"
+          "published_at": "2026-07-03T01:19:27.24979Z"
         },
         {
           "label": "ankurah-websocket-client-wasm@0.8.1",
-          "published_at": "2026-07-03T01:20:22.864740Z"
+          "published_at": "2026-07-03T01:20:22.86474Z"
         },
         {
           "label": "ankurah-websocket-server@0.8.1",
@@ -71111,7 +71108,7 @@
         },
         {
           "label": "ankurah-proto@0.9.1",
-          "published_at": "2026-08-07T01:36:46.196280Z"
+          "published_at": "2026-08-07T01:36:46.19628Z"
         },
         {
           "label": "ankurah-signals@0.9.1",
@@ -71396,7 +71393,7 @@
         },
         {
           "label": "ankurah-proto@0.9.2",
-          "published_at": "2026-08-07T20:27:06.107350Z"
+          "published_at": "2026-08-07T20:27:06.10735Z"
         },
         {
           "label": "ankurah-signals@0.9.2",
@@ -71424,7 +71421,7 @@
         },
         {
           "label": "ankurah-websocket-client@0.9.2",
-          "published_at": "2026-08-07T20:29:23.957320Z"
+          "published_at": "2026-08-07T20:29:23.95732Z"
         },
         {
           "label": "ankurah-websocket-client-wasm@0.9.2",
@@ -71795,7 +71792,7 @@
         },
         {
           "label": "ankurah-signals@0.9.3",
-          "published_at": "2026-08-26T02:34:14.483330Z"
+          "published_at": "2026-08-26T02:34:14.48333Z"
         },
         {
           "label": "ankurah-storage-common@0.9.3",
@@ -72223,9 +72220,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48470505597-1",
-        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-10T04:15:43.849240+00:00"
+        "id": "48762738571-1",
+        "reason": "Some benchmark targets remain incomplete",
+        "recorded_at": "2026-12-11T10:21:37.688991+00:00"
       },
       "markers": [
         {
@@ -72234,7 +72231,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/535"
         }
       ],
-      "retry_after": "2026-12-11T04:15:43.849240+00:00",
+      "retry_after": "2026-12-12T10:21:37.688991+00:00",
       "source": {
         "committed_at": "2026-11-10T12:38:30-08:00",
         "label": "PR #535",
@@ -72273,9 +72270,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48470508582-1",
+        "id": "48762743474-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-10T04:15:56.590494+00:00"
+        "recorded_at": "2026-12-11T10:21:32.792929+00:00"
       },
       "markers": [
         {
@@ -72284,7 +72281,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/537"
         }
       ],
-      "retry_after": "2026-12-11T04:15:56.590494+00:00",
+      "retry_after": "2026-12-12T10:21:32.792929+00:00",
       "source": {
         "committed_at": "2026-11-12T21:28:47-08:00",
         "label": "PR #537",
@@ -72298,9 +72295,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48470511558-1",
-        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-10T04:15:47.831801+00:00"
+        "id": "48762747022-1",
+        "reason": "Some benchmark targets remain incomplete",
+        "recorded_at": "2026-12-11T10:21:40.334609+00:00"
       },
       "markers": [
         {
@@ -72309,7 +72306,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/538"
         }
       ],
-      "retry_after": "2026-12-11T04:15:47.831801+00:00",
+      "retry_after": "2026-12-12T10:21:40.334609+00:00",
       "source": {
         "committed_at": "2026-11-13T01:20:45-08:00",
         "label": "PR #538",
@@ -72323,9 +72320,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48470514476-1",
+        "id": "48762750625-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-10T04:15:43.702207+00:00"
+        "recorded_at": "2026-12-11T10:21:43.531557+00:00"
       },
       "markers": [
         {
@@ -72334,7 +72331,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/539"
         }
       ],
-      "retry_after": "2026-12-11T04:15:43.702207+00:00",
+      "retry_after": "2026-12-12T10:21:43.531557+00:00",
       "source": {
         "committed_at": "2026-11-13T16:34:41-08:00",
         "label": "PR #539",
@@ -72348,9 +72345,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48470517739-1",
+        "id": "48762754108-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-10T04:15:48.455096+00:00"
+        "recorded_at": "2026-12-11T10:21:32.824500+00:00"
       },
       "markers": [
         {
@@ -72359,7 +72356,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/540"
         }
       ],
-      "retry_after": "2026-12-11T04:15:48.455096+00:00",
+      "retry_after": "2026-12-12T10:21:32.824500+00:00",
       "source": {
         "committed_at": "2026-11-16T18:58:44-08:00",
         "label": "PR #540",
@@ -72373,9 +72370,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48470521946-1",
+        "id": "48762757635-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-10T04:15:49.957710+00:00"
+        "recorded_at": "2026-12-11T10:21:39.220142+00:00"
       },
       "markers": [
         {
@@ -72384,7 +72381,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/542"
         }
       ],
-      "retry_after": "2026-12-11T04:15:49.957710+00:00",
+      "retry_after": "2026-12-12T10:21:39.220142+00:00",
       "source": {
         "committed_at": "2026-11-18T14:56:01-08:00",
         "label": "PR #542",
@@ -72398,9 +72395,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48470525108-1",
+        "id": "48762760817-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-10T04:15:56.480166+00:00"
+        "recorded_at": "2026-12-11T10:21:42.773423+00:00"
       },
       "markers": [
         {
@@ -72409,7 +72406,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/543"
         }
       ],
-      "retry_after": "2026-12-11T04:15:56.480166+00:00",
+      "retry_after": "2026-12-12T10:21:42.773423+00:00",
       "source": {
         "committed_at": "2026-11-18T15:57:12-08:00",
         "label": "PR #543",
