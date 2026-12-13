@@ -73806,9 +73806,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48762738571-1",
-        "reason": "Some benchmark targets remain incomplete",
-        "recorded_at": "2026-12-11T10:21:37.688991+00:00"
+        "id": "49018720306-1",
+        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
+        "recorded_at": "2026-12-12T19:52:42.437949+00:00"
       },
       "markers": [
         {
@@ -73817,7 +73817,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/535"
         }
       ],
-      "retry_after": "2026-12-12T10:21:37.688991+00:00",
+      "retry_after": "2026-12-13T19:52:42.437949+00:00",
       "source": {
         "committed_at": "2026-11-10T12:38:30-08:00",
         "label": "PR #535",
@@ -73856,9 +73856,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48762743474-1",
-        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-11T10:21:32.792929+00:00"
+        "id": "49018722614-1",
+        "reason": "Some benchmark targets remain incomplete",
+        "recorded_at": "2026-12-12T19:52:45.643260+00:00"
       },
       "markers": [
         {
@@ -73867,7 +73867,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/537"
         }
       ],
-      "retry_after": "2026-12-12T10:21:32.792929+00:00",
+      "retry_after": "2026-12-13T19:52:45.643260+00:00",
       "source": {
         "committed_at": "2026-11-12T21:28:47-08:00",
         "label": "PR #537",
@@ -73881,9 +73881,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48762747022-1",
-        "reason": "Some benchmark targets remain incomplete",
-        "recorded_at": "2026-12-11T10:21:40.334609+00:00"
+        "id": "49018724262-1",
+        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
+        "recorded_at": "2026-12-12T19:52:46.999730+00:00"
       },
       "markers": [
         {
@@ -73892,7 +73892,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/538"
         }
       ],
-      "retry_after": "2026-12-12T10:21:40.334609+00:00",
+      "retry_after": "2026-12-13T19:52:46.999730+00:00",
       "source": {
         "committed_at": "2026-11-13T01:20:45-08:00",
         "label": "PR #538",
@@ -73906,9 +73906,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48762750625-1",
+        "id": "49018725992-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-11T10:21:43.531557+00:00"
+        "recorded_at": "2026-12-12T19:52:49.830901+00:00"
       },
       "markers": [
         {
@@ -73917,7 +73917,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/539"
         }
       ],
-      "retry_after": "2026-12-12T10:21:43.531557+00:00",
+      "retry_after": "2026-12-13T19:52:49.830901+00:00",
       "source": {
         "committed_at": "2026-11-13T16:34:41-08:00",
         "label": "PR #539",
@@ -73931,9 +73931,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48762754108-1",
+        "id": "49018727593-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-11T10:21:32.824500+00:00"
+        "recorded_at": "2026-12-12T19:52:41.540495+00:00"
       },
       "markers": [
         {
@@ -73942,7 +73942,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/540"
         }
       ],
-      "retry_after": "2026-12-12T10:21:32.824500+00:00",
+      "retry_after": "2026-12-13T19:52:41.540495+00:00",
       "source": {
         "committed_at": "2026-11-16T18:58:44-08:00",
         "label": "PR #540",
@@ -73956,9 +73956,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48762757635-1",
+        "id": "49018729476-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-11T10:21:39.220142+00:00"
+        "recorded_at": "2026-12-12T19:52:49.951406+00:00"
       },
       "markers": [
         {
@@ -73967,7 +73967,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/542"
         }
       ],
-      "retry_after": "2026-12-12T10:21:39.220142+00:00",
+      "retry_after": "2026-12-13T19:52:49.951406+00:00",
       "source": {
         "committed_at": "2026-11-18T14:56:01-08:00",
         "label": "PR #542",
@@ -73981,9 +73981,9 @@
       "harness_sha256": "0a938f845c1f2abb994481282bfcfb36d3ef7c3112df6d34fbaaf1a63a839103",
       "kind": "hosted",
       "last_failure": {
-        "id": "48762760817-1",
-        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-11T10:21:42.773423+00:00"
+        "id": "49018731253-1",
+        "reason": "Some benchmark targets remain incomplete",
+        "recorded_at": "2026-12-12T19:52:47.170388+00:00"
       },
       "markers": [
         {
@@ -73992,7 +73992,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/543"
         }
       ],
-      "retry_after": "2026-12-12T10:21:42.773423+00:00",
+      "retry_after": "2026-12-13T19:52:47.170388+00:00",
       "source": {
         "committed_at": "2026-11-18T15:57:12-08:00",
         "label": "PR #543",
