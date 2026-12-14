@@ -52,7 +52,8 @@ every write and every component and property occurrence, including repeats.
 Each value begins with a one-byte tag: 0 = i16, 1 = i32, 2 = i64 (two's complement,
 big endian); 3 = f64 (exact IEEE-754 bits, big endian); 4 = bool (one flag byte);
 5 = UTF-8 string; 6 = EntityId[32]; 7 = opaque object bytes; 8 = binary bytes;
-9 = canonical JSON UTF-8; 10 = anonymous slot u32. Variable-width values occupy
+9 = canonical JSON UTF-8; 10 = anonymous slot u32. Tag 11 carries a 32-byte NodeId.
+Variable-width values occupy
 all their remaining value bytes. Floats compare their exact bits, including signed
 zero and NaN payloads. JSON is compact, object keys are recursively sorted by
 Rust UTF-8 string order, and strings use serde_json escaping. Write integers

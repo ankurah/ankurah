@@ -69,7 +69,7 @@ impl PolicyAgent for AccessAgent {
     fn validate_received_event<SE: StorageEngine>(
         &self,
         _: &Node<SE, Self>,
-        _: &EntityId,
+        _: &proto::NodeId,
         _: &proto::Attested<proto::Event>,
     ) -> Result<(), AccessDenied> {
         Ok(())
@@ -80,7 +80,7 @@ impl PolicyAgent for AccessAgent {
     fn validate_received_state<SE: StorageEngine>(
         &self,
         _: &Node<SE, Self>,
-        _: &EntityId,
+        _: &proto::NodeId,
         _: &proto::Attested<proto::EntityState>,
     ) -> Result<(), AccessDenied> {
         Ok(())
@@ -111,7 +111,7 @@ impl PolicyAgent for AccessAgent {
     fn validate_causal_assertion<SE: StorageEngine>(
         &self,
         _: &Node<SE, Self>,
-        _: &EntityId,
+        _: &proto::NodeId,
         _: &proto::CausalAssertion,
     ) -> Result<(), AccessDenied> {
         Ok(())

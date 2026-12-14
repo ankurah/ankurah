@@ -1,6 +1,6 @@
 //! Portable property conversions, independent of nodes and transaction backends.
 
-use crate::{CastError, EntityId, LocalReferenceError, Ref, RefTarget, Value};
+use crate::{CastError, EntityId, LocalReferenceError, NodeId, Ref, RefTarget, Value};
 
 /// A conversion failure; database lookup and transaction failures belong to Core.
 #[derive(Debug, thiserror::Error)]
@@ -104,6 +104,7 @@ impl_property!(i64 => I64, "i64");
 impl_property!(f64 => F64, "f64");
 impl_property!(bool => Bool, "bool");
 impl_property!(EntityId => Ref, "entityid");
+impl_property!(NodeId => NodeId, "nodeid");
 impl_property!(Vec<u8> => Binary, "binary");
 
 impl<'a> Property for std::borrow::Cow<'a, str> {

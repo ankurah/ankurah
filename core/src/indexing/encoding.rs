@@ -83,7 +83,7 @@ fn encode_value_component(value: &Value, expected_type: ValueType, descending: b
             let b = value.to_bytes()[0];
             Ok(vec![if !descending { b } else { 0xFFu8.wrapping_sub(b) }])
         }
-        (Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. }, ValueType::Ref) => {
+        (Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. }, ValueType::Ref) | (Value::NodeId(_), ValueType::NodeId) => {
             let mut bytes = value.to_bytes();
             if descending {
                 bytes.iter_mut().for_each(|byte| *byte = !*byte);

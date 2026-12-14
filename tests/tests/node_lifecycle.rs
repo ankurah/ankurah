@@ -9,16 +9,17 @@ use common::*;
 use std::{sync::Arc, time::Duration};
 
 #[tokio::test]
-async fn durable_startup_uses_a_fresh_epoch_without_creating_a_root() -> anyhow::Result<()> {
+async fn durable_startup_restores_keys_and_uses_a_fresh_epoch_without_creating_a_root() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(15), async {
         let storage = Arc::new(SledStorageEngine::new_test()?);
-        let epoch = {
+        let (id, epoch) = {
             let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
             node.wait_ready().await?;
-            node.epoch()
+            (node.id(), node.epoch())
         };
         let node = Node::new_durable(storage, PermissiveAgent::new());
         node.wait_ready().await?;
+        assert_eq!(node.id(), id);
         assert_ne!(node.epoch(), epoch);
         let legacy = ankql::ast::Predicate::MemberOf(proto::ComponentId::System(proto::SystemComponent::System)).into();
         assert!(node.storage.fetch_states(&legacy).await?.is_empty());
@@ -57,7 +58,7 @@ async fn reset_wipes_storage_and_requires_a_new_node() -> anyhow::Result<()> {
         let trx = context.begin();
         let id = trx.create(&Pet { name: "removed".into(), age: "3".into() }).await?.id();
         trx.commit().await?;
-        let old_id = node.id;
+        let old_id = node.id();
         let epoch = node.epoch();
         node.reset().await?;
         assert_eq!(node.check_ready(), Err(NodeReadinessError::Halted(NodeHaltReason::Reset)));
@@ -66,11 +67,11 @@ async fn reset_wipes_storage_and_requires_a_new_node() -> anyhow::Result<()> {
         assert!(context.fetch::<PetView>("true").await.is_err());
         let fresh = Node::new_durable(storage, PermissiveAgent::new());
         fresh.wait_ready().await?;
-        assert_ne!(fresh.id, old_id);
+        assert_ne!(fresh.id(), old_id);
         assert_ne!(fresh.epoch(), epoch);
         // An already successful reset is idempotent, including after its successor starts.
         node.reset().await?;
-        assert!(fresh.check_ready().is_ok());
+        assert_eq!(fresh.wait_id().await?, fresh.id().unwrap());
         Ok(())
     })
     .await?

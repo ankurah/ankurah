@@ -72,6 +72,7 @@ impl From<Value> for SqliteValue {
             Value::F64(f) => SqliteValue::Real(f),
             Value::Bool(b) => SqliteValue::Integer(if b { 1 } else { 0 }),
             Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => SqliteValue::Text(value.to_string()),
+            Value::NodeId(id) => SqliteValue::Blob(id.to_bytes().to_vec()),
             Value::Object(bytes) => SqliteValue::Blob(bytes),
             Value::Binary(bytes) => SqliteValue::Blob(bytes),
             Value::Json(json) => SqliteValue::Jsonb(json),

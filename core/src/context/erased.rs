@@ -22,8 +22,8 @@ pub(crate) trait DynContextInner: LocalEntitySource {
     /// Access this context's descriptor binding and selection resolution.
     fn schema_resolver(&self) -> &dyn SchemaResolver;
 
-    /// Return the node's identity, even if its weak handle can no longer upgrade.
-    fn node_id(&self) -> proto::EntityId;
+    /// The node's id, even if its weak handle can no longer upgrade: `None` while the node is unkeyed.
+    fn node_id(&self) -> Option<proto::NodeId>;
 
     /// Check whether this context may write the entity.
     fn check_write(&self, entity: &Entity) -> Result<(), AccessDenied>;

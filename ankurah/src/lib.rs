@@ -150,7 +150,7 @@ pub use ankql;
 #[cfg(feature = "core")]
 pub use ankurah_core as core;
 pub use ankurah_core_types as types;
-pub use ankurah_core_types::{BaseComponent, ComponentId, EntityId, Property, PropertyId, Ref, Value, ValueType};
+pub use ankurah_core_types::{BaseComponent, ComponentId, EntityId, NodeId, Property, PropertyId, Ref, Value, ValueType};
 #[cfg(feature = "derive")]
 pub mod derive {
     #[cfg(not(feature = "wasm"))]
@@ -201,7 +201,7 @@ pub use ankurah_core::{
     context::Context,
     entity, error,
     livequery::LiveQuery,
-    node::{CachePolicy, MatchArgs, Node, NodeState, Replication, ReplicationState},
+    node::{CachePolicy, MatchArgs, Node, NodeKey, NodeState, Replication, ReplicationState},
     policy::{self, PermissiveAgent},
     property,
     query_value::QueryValue,

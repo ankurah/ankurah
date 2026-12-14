@@ -120,7 +120,7 @@ impl Drop for Operation {
 }
 
 impl<SE: crate::storage::StorageEngine + 'static, PA: crate::policy::PolicyAgent> Node<SE, PA> {
-    /// Permanently halt this Node and empty its storage, including digest trees.
+    /// Permanently halt this Node and empty its storage, including its persisted key and digest trees.
     /// Construct a new Node afterward. Coordinate any other Nodes or direct users of the same storage first.
     /// Concurrent callers share the attempt; dropping a caller does not cancel it. A failed wipe may be retried.
     /// The shared error retains the storage failure for every caller.
@@ -200,7 +200,7 @@ mod reset_tests {
         let storage = Arc::new(TestStorage::default());
         let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
         node.wait_ready().await.unwrap();
-        let epoch = node.epoch();
+        let old_id = node.id();
         let (entered, entered_rx) = oneshot::channel();
         let (release, release_rx) = oneshot::channel();
         *storage.hold_reset.lock().unwrap() = Some((entered, release_rx));
@@ -217,10 +217,10 @@ mod reset_tests {
         second.await.unwrap();
         let fresh = Node::new_durable(storage, PermissiveAgent::new());
         fresh.wait_ready().await.unwrap();
-        assert_ne!(fresh.epoch(), epoch);
-        // A completed reset stays idempotent.
+        assert_ne!(fresh.id(), old_id);
         node.reset().await.unwrap();
-        assert!(fresh.check_ready().is_ok());
+        // Idempotence includes not wiping a successor's newly stored key.
+        assert_eq!(Node::new_durable(fresh.storage.clone(), PermissiveAgent::new()).wait_id().await.unwrap(), fresh.id().unwrap());
     }
 
     #[tokio::test]
@@ -228,11 +228,26 @@ mod reset_tests {
         let storage = Arc::new(TestStorage::default());
         let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
         node.wait_ready().await.unwrap();
-        let epoch = node.epoch();
+        let old_id = node.id();
         storage.fail_reset.store(true, Ordering::SeqCst);
         assert!(matches!(*node.reset().await.unwrap_err(), MutationError::WriteConflict));
         assert_eq!(node.state().value(), NodeState::Halted(NodeHaltReason::Reset));
         node.reset().await.unwrap();
-        assert_ne!(Node::new_durable(storage, PermissiveAgent::new()).epoch(), epoch);
+        assert_ne!(Some(Node::new_durable(storage, PermissiveAgent::new()).wait_id().await.unwrap()), old_id);
+    }
+
+    #[tokio::test]
+    async fn reset_during_key_lookup_cancels_the_lookup_before_installing_a_key() {
+        let storage = Arc::new(TestStorage::default());
+        let (entered, entered_rx) = oneshot::channel();
+        let (release, release_rx) = oneshot::channel();
+        *storage.hold_map_write.lock().unwrap() = Some((entered, release_rx));
+        let node = Node::new(storage.clone(), PermissiveAgent::new());
+        entered_rx.await.unwrap();
+        node.reset().await.unwrap();
+        assert_eq!(node.id(), None);
+        assert!(release.send(()).is_err(), "reset cancelled the old lookup");
+        assert_eq!(node.wait_id().await, Err(NodeHaltReason::Reset));
+        Node::new_durable(storage, PermissiveAgent::new()).wait_ready().await.unwrap();
     }
 }

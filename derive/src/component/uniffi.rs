@@ -108,7 +108,7 @@ pub fn uniffi_mutable_field_methods(model: &crate::component::description::Compo
 }
 
 /// How the bindings carry an entity id a model holds, so that a foreign caller handles every id as
-/// an object and never as a string: a plain `EntityId` crosses as the EntityId Object and a `Ref<T>`
+/// an object and never as a string: a plain `EntityId` or `NodeId` crosses as its own Object and a `Ref<T>`
 /// as T's generated Ref object, each behind the `Arc` that UniFFI needs to put an Object in a
 /// Record, an `Option` or an owned argument; an `Option` of either crosses as an `Option` of that.
 pub(crate) struct IdBinding {
@@ -137,11 +137,12 @@ impl IdBinding {
         }
         let syn::Type::Path(path) = ty else { return None };
         let segment = path.path.segments.last()?;
-        (segment.ident == "EntityId" && segment.arguments.is_none()).then(|| Self {
-            object: quote! { ::ankurah::proto::EntityId },
-            is_ref: false,
-            optional: false,
-        })
+        let object = match segment.ident.to_string().as_str() {
+            "EntityId" => quote! { ::ankurah::proto::EntityId },
+            "NodeId" => quote! { ::ankurah::proto::NodeId },
+            _ => return None,
+        };
+        segment.arguments.is_none().then(|| Self { object, is_ref: false, optional: false })
     }
 
     /// The type the bindings carry the value as
@@ -336,7 +337,7 @@ fn uniffi_input_record(model: &crate::component::description::ComponentDescripti
 
     quote! {
         /// Input record for creating new entities.
-        /// Its entity id fields carry EntityId and Ref objects, so an id is never a string.
+        /// Its entity id fields carry EntityId, NodeId and Ref objects, so an id is never a string.
         #[derive(::uniffi::Record)]
         pub struct #input_name {
             #(#input_fields),*
@@ -440,7 +441,7 @@ fn uniffi_ops_wrapper(
             }
 
             /// Create a new entity within a transaction, returning its Mutable
-            /// Use the Input record type, whose id fields take EntityId and Ref objects
+            /// Use the Input record type, whose id fields take EntityId, NodeId and Ref objects
             pub async fn create(
                 &self,
                 trx: &::ankurah::transaction::Transaction,
@@ -451,7 +452,7 @@ fn uniffi_ops_wrapper(
             }
 
             /// Create a new entity with an auto-committed transaction
-            /// Use the Input record type, whose id fields take EntityId and Ref objects
+            /// Use the Input record type, whose id fields take EntityId, NodeId and Ref objects
             pub async fn create_one(
                 &self,
                 ctx: &::ankurah::core::context::Context,

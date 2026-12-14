@@ -17,6 +17,7 @@ impl Collatable for Value {
             Value::Ref(id) => [&[0][..], &id.to_bytes()].concat(),
             Value::LocalRef { scope, index } => [&[1][..], &scope.0, &index.to_be_bytes()].concat(),
             Value::StreamRef { id, index } => [&[2][..], &id.to_bytes(), &index.to_be_bytes()].concat(),
+            Value::NodeId(node_id) => node_id.to_bytes().to_vec(),
             // For binary/object, return raw bytes; tuple framing will add type-tag/len for cross-type ordering
             Value::Object(bytes) | Value::Binary(bytes) => bytes.clone(),
             // For JSON, serialize to bytes
@@ -55,6 +56,19 @@ impl Collatable for Value {
                 }
             }
             Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => adjacent_ref(self.to_bytes(), true),
+            Value::NodeId(_) => {
+                let mut bytes = self.to_bytes();
+                // Increment the byte array (big-endian arithmetic)
+                for i in (0..bytes.len()).rev() {
+                    if bytes[i] == 0xFF {
+                        bytes[i] = 0;
+                    } else {
+                        bytes[i] += 1;
+                        return Some(bytes.to_vec());
+                    }
+                }
+                None // Overflow - already at maximum
+            }
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => None,
         }
     }
@@ -93,6 +107,23 @@ impl Collatable for Value {
                 }
             }
             Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => adjacent_ref(self.to_bytes(), false),
+            Value::NodeId(_) => {
+                let mut bytes = self.to_bytes();
+                if bytes == [0u8; EntityId::BYTE_LEN] {
+                    None // Already at minimum
+                } else {
+                    // Decrement the byte array (big-endian arithmetic)
+                    for i in (0..bytes.len()).rev() {
+                        if bytes[i] == 0 {
+                            bytes[i] = 0xFF;
+                        } else {
+                            bytes[i] -= 1;
+                            return Some(bytes.to_vec());
+                        }
+                    }
+                    None // Should never reach here since we checked for zero above
+                }
+            }
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => None,
         }
     }
@@ -107,6 +138,7 @@ impl Collatable for Value {
             Value::Bool(b) => !b,
             Value::Ref(id) => id.is_minimum(),
             Value::LocalRef { .. } | Value::StreamRef { .. } => false,
+            Value::NodeId(node_id) => node_id.to_bytes() == [0u8; 32],
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => false,
         }
     }
@@ -121,6 +153,7 @@ impl Collatable for Value {
             Value::Bool(b) => *b,
             Value::StreamRef { id, index } => id.to_bytes() == [0xFF; crate::StreamId::BYTE_LEN] && *index == u32::MAX,
             Value::Ref(_) | Value::LocalRef { .. } => false,
+            Value::NodeId(node_id) => node_id.to_bytes() == [0xFFu8; 32],
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => false,
         }
     }
