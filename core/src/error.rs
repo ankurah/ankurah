@@ -177,7 +177,7 @@ pub enum RequestError {
     #[error("Internal channel closed")]
     InternalChannelClosed,
     #[error("Unexpected response: {0:?}")]
-    UnexpectedResponse(ankurah_proto::NodeResponseBody),
+    UnexpectedResponse(Box<ankurah_proto::NodeResponseBody>),
     #[error("Access denied: {0}")]
     AccessDenied(AccessDenied),
 }

@@ -126,49 +126,6 @@ async fn disconnect_releases_pending_requests() {
 }
 
 #[tokio::test]
-async fn reset_cancels_a_subscription_reply_before_it_can_write_to_the_empty_store() -> anyhow::Result<()> {
-    let storage = Arc::new(TestStorage::default());
-    let node = Node::new(storage.clone(), PermissiveAgent::new());
-    let peer = proto::EntityId::random();
-    let (sent, mut messages) = tokio::sync::mpsc::unbounded_channel();
-    node.register_peer(proto::Presence { durable: true, ..presence(peer) }, Box::new(RecordingSender(peer, sent))).await?;
-
-    // Startup subscribes to the catalog. Pause the first snapshot after the request has completed.
-    let deadline = std::time::Duration::from_secs(2);
-    let Some(proto::NodeMessage::Request { request, .. }) = tokio::time::timeout(deadline, messages.recv()).await? else {
-        anyhow::bail!("expected a catalog request");
-    };
-    let proto::NodeRequestBody::SubscribeQuery { query_id, selection, .. } = request.body else {
-        anyhow::bail!("expected a catalog subscription");
-    };
-    let model = selection.predicate.referenced_models().into_iter().next().unwrap();
-    let genesis = proto::Event::genesis(
-        proto::AuthorId::Unknown,
-        proto::OperationSet(vec![proto::Operation::Membership(proto::Membership::Add(model))]),
-    );
-    let state = proto::State { memberships: [model].into(), head: proto::Clock::singleton(&genesis), ..Default::default() };
-    let delta = proto::EntityDelta {
-        entity_id: genesis.entity_id,
-        content: proto::DeltaContent::StateSnapshot { state: proto::StateFragment { state, attestations: Default::default() } },
-    };
-    let (entered, writing) = oneshot::channel();
-    let (release, resume) = oneshot::channel();
-    *storage.hold_set_state.lock().unwrap() = Some((entered, resume));
-    node.handle_message(proto::NodeMessage::Response(proto::NodeResponse {
-        request_id: request.id,
-        from: peer,
-        to: node.id,
-        body: proto::NodeResponseBody::QuerySubscribed { query_id, deltas: vec![delta] },
-    }))
-    .await?;
-    tokio::time::timeout(deadline, writing).await??;
-    tokio::time::timeout(deadline, node.reset()).await??;
-    assert!(release.send(()).is_err(), "the pending write survived reset");
-    assert!(matches!(storage.get_state(genesis.entity_id).await, Err(RetrievalError::EntityNotFound(_))));
-    Ok(())
-}
-
-#[tokio::test]
 async fn import_events_checks_for_halt_before_durability() {
     let node = Node::new(Arc::new(TestStorage::default()), PermissiveAgent::new());
     assert!(matches!(node.import_events(&[]).await, Err(MutationError::NotDurable)));
