@@ -151,18 +151,14 @@ impl StorageEngine for SledStorageEngine {
         &self,
         selection: &ankql::ast::Selection<ankql::ast::Resolved>,
     ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-        let selection = ankurah_storage_common::selection::deterministic_limit_order(selection);
+        let selection = ankql::selection::deterministic_order(selection);
         let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(&selection);
         // Queries can open materialization trees or create/backfill indexes.
         // Their native workers keep this stable gate across database resets.
         let reset = self.map_locks.share_reset().await;
         if let Some((model, selection)) = plan.indexed_materialization() {
-            let resolver = self.resolver.lock().unwrap().as_ref().and_then(std::sync::Weak::upgrade);
-            let sort_in_rust = ankurah_storage_common::selection::needs_reference_sort(&selection, |id| {
-                resolver.as_ref().and_then(|r| r.property_value_type(&id))
-            });
             return match self.materialization(&model)? {
-                Some(materialization) => materialization.fetch_states(selection, sort_in_rust, reset).await,
+                Some(materialization) => materialization.fetch_states(&selection, reset).await,
                 None => Ok(Vec::new()),
             };
         }

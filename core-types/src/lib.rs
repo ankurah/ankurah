@@ -13,6 +13,7 @@ mod component_id;
 mod entity_id;
 mod error;
 pub mod key_spec;
+pub mod ordering;
 mod path;
 mod property;
 mod property_id;
