@@ -2,6 +2,7 @@ mod common;
 
 use ankql::ast::{ComparisonOperator, Expr, OrderByItem, OrderDirection, Predicate, PropertyPath, Selection};
 use ankurah::core::storage::StorageEngine;
+use ankurah::BaseComponent;
 use ankurah::{policy::DEFAULT_CONTEXT as c, proto::EntityId, Component, Node, PermissiveAgent};
 use ankurah_core_types::Value;
 use ankurah_storage_sled::SledStorageEngine;
@@ -115,12 +116,12 @@ async fn test_id_range_with_where_clause() -> Result<()> {
 
     // Query with WHERE id >= start_id ORDER BY id. Hand-built storage-level
     // selections carry the canonical resolved literal: name resolution casts
-    // an id comparison's string to Value::EntityId before storage sees it.
+    // an id comparison's string to Value::Ref before storage sees it.
     let selection = Selection {
         predicate: Predicate::Comparison {
             left: Box::new(Expr::Path(PropertyPath::id())),
             operator: ComparisonOperator::GreaterThanOrEqual,
-            right: Box::new(Expr::Literal(Value::EntityId(start_id))),
+            right: Box::new(Expr::Literal(Value::Ref(start_id))),
         },
         order_by: Some(vec![OrderByItem { path: PropertyPath::id(), direction: OrderDirection::Asc }]),
         limit: Some(3),

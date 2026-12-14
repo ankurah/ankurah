@@ -83,14 +83,12 @@ fn encode_value_component(value: &Value, expected_type: ValueType, descending: b
             let b = value.to_bytes()[0];
             Ok(vec![if !descending { b } else { 0xFFu8.wrapping_sub(b) }])
         }
-        (Value::EntityId(entity_id), ValueType::EntityId) => {
-            // Fixed-width EntityId: no terminator needed
-            let bytes = entity_id.to_bytes();
-            if !descending {
-                Ok(bytes.to_vec())
-            } else {
-                Ok(bytes.into_iter().map(|b| 0xFFu8.wrapping_sub(b)).collect())
+        (Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. }, ValueType::Ref) => {
+            let mut bytes = value.to_bytes();
+            if descending {
+                bytes.iter_mut().for_each(|byte| *byte = !*byte);
             }
+            Ok(bytes)
         }
         (Value::Object(bytes) | Value::Binary(bytes), ValueType::Binary | ValueType::Object) => {
             if !descending {

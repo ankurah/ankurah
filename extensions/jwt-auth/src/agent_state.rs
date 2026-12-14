@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use ankurah::{
-    proto::ModelId,
+    proto::ComponentId,
     signals::{Mut, Wait},
     Context,
 };
@@ -20,7 +20,7 @@ pub struct AgentState {
     pub keys: Option<JwtKeys>,
     pub(crate) config_loaded: bool,
     pub(crate) policy: Option<Arc<BoundPolicy>>,
-    pub(crate) policy_models: BTreeSet<ModelId>,
+    pub(crate) policy_models: BTreeSet<ComponentId>,
 }
 
 impl AgentState {

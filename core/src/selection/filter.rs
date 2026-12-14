@@ -47,7 +47,7 @@ impl ExprOutput<Value> {
 /// An item whose properties can be evaluated by identity.
 pub trait Filterable {
     fn value(&self, property: &PropertyId) -> Option<Value>;
-    fn is_member_of(&self, _model: &ankurah_proto::ModelId) -> Result<bool, Error> {
+    fn is_member_of(&self, _model: &ankurah_proto::ComponentId) -> Result<bool, Error> {
         Err(Error::UnsupportedExpression("model membership is unavailable"))
     }
 }
@@ -55,13 +55,13 @@ pub trait Filterable {
 /// Supplies values at a selection stage's paths, for predicate evaluation and sorting.
 pub trait ValueLookup<S: Stage> {
     fn value_at(&self, path: &S::Path) -> Option<Value>;
-    fn is_member_of(&self, _model: &S::ModelId) -> Result<bool, Error> {
+    fn is_member_of(&self, _model: &S::ComponentId) -> Result<bool, Error> {
         Err(Error::UnsupportedExpression("model membership is unavailable"))
     }
 }
 
 impl<T: Filterable> ValueLookup<Resolved> for T {
-    fn is_member_of(&self, model: &ankurah_proto::ModelId) -> Result<bool, Error> { Filterable::is_member_of(self, model) }
+    fn is_member_of(&self, model: &ankurah_proto::ComponentId) -> Result<bool, Error> { Filterable::is_member_of(self, model) }
 
     fn value_at(&self, path: &PropertyPath) -> Option<Value> {
         let value = self.value(&path.property_id())?;
@@ -237,8 +237,8 @@ mod tests {
     use crate::value::ValueType;
     use ankql::ast::{Resolved, Selection, SystemProperty};
     use ankql::parser::parse_selection;
+    use ankurah_proto::ComponentId;
     use ankurah_proto::EntityId;
-    use ankurah_proto::ModelId;
 
     fn prop_id(name: &str) -> PropertyId {
         let mut bytes = [0u8; 32];
@@ -248,14 +248,14 @@ mod tests {
         PropertyId::EntityId(EntityId::from_bytes(bytes))
     }
 
-    fn model() -> ModelId { ModelId::EntityId(EntityId::from_bytes([0x77; 32])) }
+    fn model() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([0x77; 32])) }
 
     struct FixtureResolver(&'static [(&'static str, ValueType)]);
 
     impl ModelResolver for FixtureResolver {
-        fn resolve_model(&self, name: &str) -> Result<Option<ModelId>, ModelResolutionError> { Ok((name == "tracks").then(model)) }
+        fn resolve_model(&self, name: &str) -> Result<Option<ComponentId>, ModelResolutionError> { Ok((name == "tracks").then(model)) }
 
-        fn resolve_property(&self, _model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+        fn resolve_property(&self, _model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
             let Some((field, value_type)) = self.0.iter().find(|(field, _)| *field == name) else { return Ok(None) };
             Ok(Some(ResolvedProperty { id: prop_id(field), value_type: *value_type }))
         }
@@ -497,12 +497,12 @@ mod tests {
         owner: ankurah_proto::EntityId,
     }
 
-    const RECORDS: &[(&str, ValueType)] = &[("owner", ValueType::EntityId)];
+    const RECORDS: &[(&str, ValueType)] = &[("owner", ValueType::Ref)];
 
     impl Filterable for OwnedItem {
         fn value(&self, property: &PropertyId) -> Option<Value> {
             if *property == prop_id("owner") {
-                Some(Value::EntityId(self.owner))
+                Some(Value::Ref(self.owner))
             } else {
                 None
             }
@@ -542,7 +542,7 @@ mod tests {
         // it with the row's own identity.
         struct Row(EntityId);
         impl Filterable for Row {
-            fn value(&self, property: &PropertyId) -> Option<Value> { (*property == PropertyId::Id).then(|| Value::EntityId(self.0)) }
+            fn value(&self, property: &PropertyId) -> Option<Value> { (*property == PropertyId::Id).then(|| Value::Ref(self.0)) }
         }
         let row = Row(EntityId::from_bytes([9u8; 32]));
         let query = format!("id = '{}'", row.0.to_base64());
@@ -562,7 +562,7 @@ mod tests {
         }
         struct SystemResolver;
         impl ModelResolver for SystemResolver {
-            fn resolve_property(&self, _model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+            fn resolve_property(&self, _model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
                 Ok(SystemProperty::from_name(name)
                     .map(|system| ResolvedProperty { id: PropertyId::System(system), value_type: ValueType::String }))
             }

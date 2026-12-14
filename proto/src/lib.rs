@@ -24,7 +24,7 @@ pub mod registration;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
-pub use ankurah_core_types::{ModelId, PropertyId, SystemModel, SystemProperty};
+pub use ankurah_core_types::{ComponentId, PropertyId, SystemComponent, SystemProperty};
 
 pub use auth::*;
 pub use author::*;

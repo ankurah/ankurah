@@ -50,7 +50,7 @@ impl EntityId {
     }
 
     /// Construct an identity from its exact 32-byte representation.
-    pub fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
 
     /// Return the exact 32-byte representation.
     pub fn to_bytes(&self) -> [u8; 32] { self.0 }

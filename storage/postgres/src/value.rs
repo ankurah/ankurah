@@ -40,7 +40,7 @@ impl From<Value> for PGValue {
             Value::I64(integer) => PGValue::BigInt(integer),
             Value::F64(float) => PGValue::DoublePrecision(float),
             Value::Bool(bool) => PGValue::Boolean(bool),
-            Value::EntityId(entity_id) => PGValue::CharacterVarying(entity_id.to_base64()),
+            Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => PGValue::CharacterVarying(property.to_string()),
             Value::Object(items) => PGValue::Bytea(items),
             Value::Binary(items) => PGValue::Bytea(items),
             // Value::Json already contains serde_json::Value
@@ -82,3 +82,21 @@ impl From<Value> for PGValue {
 //         todo!()
 //     }
 // }
+
+#[test]
+fn reference_columns_preserve_the_target_in_text() {
+    use ankurah_core_types::{EntityId, LocalRefScope, RefTarget, StreamId};
+
+    let id = EntityId::from_bytes([23; 32]);
+    for target in [
+        RefTarget::Entity(id),
+        RefTarget::Local { scope: LocalRefScope::new(), index: 3 },
+        RefTarget::IdentifiedStream { id: StreamId::random(), index: 3 },
+    ] {
+        let PGValue::CharacterVarying(text) = PGValue::from(Value::from(target)) else { panic!("expected text") };
+        if target == RefTarget::Entity(id) {
+            assert_eq!(text, id.to_base64());
+        }
+        assert_eq!(text.parse::<RefTarget>().unwrap(), target);
+    }
+}

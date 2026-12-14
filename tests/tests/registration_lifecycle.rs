@@ -8,6 +8,7 @@ use ankurah::core::{
     session::{Session, SessionSet},
 };
 use ankurah::proto::PropertyId;
+use ankurah::BaseComponent;
 use common::*;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -72,7 +73,7 @@ mod wrong_explicit_widget {
     use serde::{Deserialize, Serialize};
 
     #[derive(Component, Debug, Serialize, Deserialize)]
-    #[component(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    #[component(id = "ep_UTuziff-9WfNOtMLDYaDcdd2-iTBL-GNeCtckG28")]
     pub struct Widget {
         pub label: String,
         pub size: i32,
@@ -439,8 +440,10 @@ async fn offline_create_unregistered_is_strict_registered_proceeds() -> anyhow::
 
     // An explicit model id is part of the exact binding. The ordinary Widget
     // model and its compatible fields must not satisfy a declaration bound to
-    // a different, nonexistent model id.
+    // a different Widget definition absent from this catalog.
     {
+        let other = ankurah_tests::catalog_forge::forge_catalog("widget", "Widget", &[("label", "yrs", "string")], b"explicit-id");
+        assert_eq!(wrong_explicit_widget::Widget::descriptor().explicit_id, Some(other.model));
         let trx = ctx.begin();
         let err = trx
             .create(&wrong_explicit_widget::Widget { label: "wrong-model".into(), size: 2 })
@@ -911,7 +914,7 @@ async fn catalog_lookup_waits_for_subscription_delivery() -> anyhow::Result<()> 
     let epoch = server.system.system_epoch().unwrap();
     let model = schema.resolved.get(epoch).unwrap();
     let property = schema.field_by_name("value").unwrap().resolved.get(epoch).unwrap();
-    let proto::ModelId::EntityId(model_id) = model else { unreachable!() };
+    let proto::ComponentId::EntityId(model_id) = model else { unreachable!() };
     let PropertyId::EntityId(property_id) = property else { unreachable!() };
     assert!(client.catalog.model_by_id(&model_id)?.is_none());
     assert!(client.catalog.property_by_id(&property_id)?.is_none());
@@ -927,7 +930,7 @@ async fn catalog_lookup_waits_for_subscription_delivery() -> anyhow::Result<()> 
     assert_eq!(labels.await, (Some("ColdCatalog".to_owned()), Some("value".to_owned())));
     assert_eq!(reads.load(Ordering::Relaxed), reads_before, "label lookups must not issue Get or Fetch requests");
 
-    let unknown_model = proto::ModelId::EntityId(EntityId::from_bytes([0xfe; 32]));
+    let unknown_model = proto::ComponentId::EntityId(EntityId::from_bytes([0xfe; 32]));
     let unknown_property = PropertyId::EntityId(EntityId::from_bytes([0xfd; 32]));
     let missing =
         async { futures_util::join!(client.catalog.get_model_label(&unknown_model), client.catalog.get_property_label(&unknown_property)) };

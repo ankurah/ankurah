@@ -57,17 +57,21 @@ fn try_resolve_fixture(
     use ankurah_core::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
     struct FixtureResolver;
     impl ModelResolver for FixtureResolver {
-        fn resolve_property(&self, _model: &ankurah_proto::ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+        fn resolve_property(
+            &self,
+            _model: &ankurah_proto::ComponentId,
+            name: &str,
+        ) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
             let id = prop(name);
             let value_type = if id == prop("owner") || id == prop("reviewer") {
-                ankurah_core::value::ValueType::EntityId
+                ankurah_core::value::ValueType::Ref
             } else {
                 ankurah_core::value::ValueType::String
             };
             Ok(Some(ResolvedProperty { id, value_type }))
         }
     }
-    let model = ankurah_proto::ModelId::EntityId(EntityId::from_bytes([0x77; 32]));
+    let model = ankurah_proto::ComponentId::EntityId(EntityId::from_bytes([0x77; 32]));
     Ok(resolve_selection(&model, &FixtureResolver, predicate.into())?.predicate)
 }
 
@@ -96,14 +100,14 @@ struct NoteRow {
 }
 
 impl Filterable for NoteRow {
-    fn is_member_of(&self, model: &ankurah_proto::ModelId) -> Result<bool, ankurah_core::selection::filter::Error> {
+    fn is_member_of(&self, model: &ankurah_proto::ComponentId) -> Result<bool, ankurah_core::selection::filter::Error> {
         Ok(*model == common::model("note"))
     }
     fn value(&self, property: &ankql::ast::PropertyId) -> Option<Value> {
         if *property == prop("owner") {
-            Some(Value::EntityId(self.owner))
+            Some(Value::Ref(self.owner))
         } else if *property == prop("reviewer") {
-            Some(Value::EntityId(self.reviewer))
+            Some(Value::Ref(self.reviewer))
         } else if *property == prop("visibility") {
             Some(Value::String(self.visibility.to_string()))
         } else {
@@ -138,7 +142,7 @@ fn test_or_composed_scope_with_a_non_id_subject_is_a_type_error() {
             if property == common::prop("visibility") {
                 ankurah_core_types::ValueType::String
             } else {
-                ankurah_core_types::ValueType::EntityId
+                ankurah_core_types::ValueType::Ref
             }
         },
     }));

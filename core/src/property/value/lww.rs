@@ -4,7 +4,7 @@ use crate::{
     entity::LocalTrxEntity,
     property::{
         backend::{LWWBackend, PropertyBackend},
-        traits::{FromLocalTrxEntity, PropertyError},
+        traits::{FromLocalTrxEntity, PropertyAccessError},
         InitializeWith, Property, PropertyId, Value,
     },
 };
@@ -29,7 +29,7 @@ impl<T: Property> std::fmt::Debug for LWWMut<T> {
 }
 
 impl<T: Property> LWWMut<T> {
-    pub fn set(&self, value: &T) -> Result<(), PropertyError> {
+    pub fn set(&self, value: &T) -> Result<(), PropertyAccessError> {
         self.entity.check_open()?;
         let value = value.into_value()?;
         self.backend.set(self.property.clone(), value);
@@ -37,9 +37,9 @@ impl<T: Property> LWWMut<T> {
         Ok(())
     }
 
-    pub fn get(&self) -> Result<T, PropertyError> {
+    pub fn get(&self) -> Result<T, PropertyAccessError> {
         let value = self.get_value();
-        T::from_value(value)
+        T::from_value(value).map_err(Into::into)
     }
 
     pub fn get_value(&self) -> Option<Value> { self.backend.get(&self.property) }
@@ -50,16 +50,20 @@ impl<T: Property> crate::property::traits::ActiveType for LWWMut<T> {
 }
 
 impl<T: Property> FromLocalTrxEntity for LWWMut<T> {
-    fn from_local_entity(property: PropertyId, entity: &LocalTrxEntity) -> Result<Self, PropertyError> {
+    fn from_local_entity(property: PropertyId, entity: &LocalTrxEntity) -> Result<Self, PropertyAccessError> {
         let backend = entity.get_backend::<LWWBackend>()?;
         Ok(Self { property, backend, entity: entity.clone(), phantom: PhantomData })
     }
 }
 
 impl<T: Property> InitializeWith<T> for LWWMut<T> {
-    fn initialize_with(entity: &LocalTrxEntity, property: PropertyId, value: &T) {
-        let backend = entity.get_backend::<LWWBackend>().expect("LWW Backend should exist");
-        backend.set(property, value.into_value().unwrap());
+    type Prepared = Option<Value>;
+    fn prepare(value: &T) -> Result<Self::Prepared, crate::property::PropertyError> { value.into_value() }
+    fn initialize_with(entity: &LocalTrxEntity, property: PropertyId, value: Self::Prepared) -> Result<(), PropertyAccessError> {
+        entity.check_open()?;
+        let backend = entity.get_backend::<LWWBackend>()?;
+        backend.set(property, value);
+        Ok(())
     }
 }
 

@@ -3,7 +3,7 @@ use crate::storage::{
     transaction_call, CommittedEntityWrite, LockName, LockTable, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageCommitResult,
     StorageEngine, StorageTransaction,
 };
-use ankurah_proto::{Attested, Clock, EntityId, EntityState, Event, EventId, ModelId};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityId, EntityState, Event, EventId};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -24,7 +24,7 @@ type Pause = (tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<(
 pub(crate) struct TestStorage {
     data: Mutex<TestData>,
     locks: LockTable,
-    pub hold_fetch: Mutex<BTreeMap<ModelId, Pause>>,
+    pub hold_fetch: Mutex<BTreeMap<ComponentId, Pause>>,
     pub hold_set_state: Mutex<Option<Pause>>,
     pub hold_commit: Mutex<Option<Pause>>,
     pub hold_after_commit: Mutex<Option<Pause>>,
@@ -303,7 +303,7 @@ impl StorageEngine for TestStorage {
         Ok(true)
     }
 
-    async fn list_materializations(&self) -> Result<Vec<ModelId>, RetrievalError> {
+    async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> {
         Ok(self
             .data
             .lock()

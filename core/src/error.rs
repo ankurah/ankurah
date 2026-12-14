@@ -63,8 +63,10 @@ pub enum RetrievalError {
     ParseError(ankql::error::ParseError),
     #[error("Entity not found: {0:?}")]
     EntityNotFound(EntityId),
+    #[error("Core cannot resolve the stream reference {0}")]
+    UnresolvedReference(ankurah_core_types::RefTarget),
     #[error("Entity {entity_id} does not have component {model_id}")]
-    MissingComponent { entity_id: EntityId, model_id: ModelId },
+    MissingComponent { entity_id: EntityId, model_id: ComponentId },
     #[error("Event not found: {0:?}")]
     EventNotFound(EventId),
     #[error(transparent)]
@@ -72,7 +74,7 @@ pub enum RetrievalError {
     #[error("Storage error: {0}")]
     StorageError(Arc<dyn std::error::Error + Send + Sync + 'static>),
     #[error("Model not found: {0}")]
-    ModelNotFound(ModelId),
+    ModelNotFound(ComponentId),
     #[error("Update failed: {0}")]
     FailedUpdate(Arc<dyn std::error::Error + Send + Sync + 'static>),
     #[error("Deserialization error: {0}")]
@@ -98,7 +100,7 @@ pub enum RetrievalError {
     #[error("Mutation error: {0}")]
     MutationError(Arc<MutationError>),
     #[error("Property error: {0}")]
-    PropertyError(Arc<crate::property::PropertyError>),
+    PropertyAccessError(Arc<crate::property::PropertyAccessError>),
     #[error("Request error: {0}")]
     RequestError(RequestError),
     #[error("Apply error: {0}")]
@@ -122,8 +124,8 @@ impl From<RequestError> for RetrievalError {
     fn from(err: RequestError) -> Self { RetrievalError::RequestError(err) }
 }
 
-impl From<crate::property::PropertyError> for RetrievalError {
-    fn from(err: crate::property::PropertyError) -> Self { RetrievalError::PropertyError(Arc::new(err)) }
+impl From<crate::property::PropertyAccessError> for RetrievalError {
+    fn from(err: crate::property::PropertyAccessError) -> Self { RetrievalError::PropertyAccessError(Arc::new(err)) }
 }
 
 impl From<tokio::task::JoinError> for RetrievalError {
@@ -223,6 +225,10 @@ pub enum MutationError {
     NotDurable,
     #[error("the entity belongs to another node's system epoch")]
     ForeignEntity,
+    #[error("component {0} cannot be added twice")]
+    DuplicateComponent(ComponentId),
+    #[error("property {0} cannot be initialized twice")]
+    SharedProperty(ankurah_proto::PropertyId),
     #[error("node halted: {0}")]
     NodeHalted(#[from] NodeHaltReason),
     #[error("access denied")]
@@ -283,7 +289,7 @@ pub enum MutationError {
     #[error("invalid update: {0}")]
     InvalidUpdate(&'static str),
     #[error("property error: {0}")]
-    PropertyError(crate::property::PropertyError),
+    PropertyAccessError(crate::property::PropertyAccessError),
     #[error("future join: {0}")]
     FutureJoin(tokio::task::JoinError),
     #[error("anyhow error: {0}")]
@@ -423,8 +429,8 @@ impl From<StateError> for MutationError {
     fn from(err: StateError) -> Self { MutationError::StateError(err) }
 }
 
-impl From<crate::property::PropertyError> for MutationError {
-    fn from(err: crate::property::PropertyError) -> Self { MutationError::PropertyError(err) }
+impl From<crate::property::PropertyAccessError> for MutationError {
+    fn from(err: crate::property::PropertyAccessError) -> Self { MutationError::PropertyAccessError(err) }
 }
 
 impl From<StateError> for RetrievalError {
@@ -447,7 +453,7 @@ pub enum ValidationError {
 #[derive(Debug)]
 pub enum ApplyError {
     Items(Vec<ApplyErrorItem>),
-    ModelNotFound(ModelId),
+    ModelNotFound(ComponentId),
     RetrievalError(Box<RetrievalError>),
     MutationError(Box<MutationError>),
 }
@@ -502,4 +508,11 @@ impl From<MutationError> for ApplyError {
 
 impl From<ApplyError> for RetrievalError {
     fn from(err: ApplyError) -> Self { RetrievalError::ApplyError(Arc::new(err)) }
+}
+
+impl From<ankurah_core_types::PropertyError> for RetrievalError {
+    fn from(error: ankurah_core_types::PropertyError) -> Self { crate::property::PropertyAccessError::from(error).into() }
+}
+impl From<ankurah_core_types::PropertyError> for MutationError {
+    fn from(error: ankurah_core_types::PropertyError) -> Self { crate::property::PropertyAccessError::from(error).into() }
 }

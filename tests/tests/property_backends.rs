@@ -1,5 +1,5 @@
 mod common;
-use ankurah::{policy::DEFAULT_CONTEXT as c, Component, Node, PermissiveAgent, Property};
+use ankurah::{policy::DEFAULT_CONTEXT as c, types::PropertyError, Component, Node, PermissiveAgent, Property, Value};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
 
@@ -65,4 +65,22 @@ async fn property_backends() -> Result<()> {
     assert_eq!(video.attribution()?, Some("Author".into()));
 
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize, Property)]
+#[property(no_ffi)]
+enum State {
+    Pending,
+    Complete { attempts: u32 },
+}
+
+#[test]
+fn derived_property_round_trips_as_a_json_string() {
+    let state = State::Complete { attempts: 3 };
+    let value = state.into_value().unwrap();
+    assert_eq!(value, Some(Value::String(r#"{"Complete":{"attempts":3}}"#.into())));
+    assert_eq!(State::from_value(value).unwrap(), state);
+    assert!(matches!(State::from_value(None), Err(PropertyError::Missing)));
+    assert!(matches!(State::from_value(Some(Value::Bool(false))), Err(PropertyError::InvalidVariant { .. })));
+    assert!(matches!(State::from_value(Some(Value::String("invalid".into()))), Err(PropertyError::DeserializeError(_))));
 }

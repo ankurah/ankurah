@@ -3,9 +3,9 @@ use common::*;
 
 async fn catalog_definition_events(node: &Node<SledStorageEngine, PermissiveAgent>) -> anyhow::Result<Vec<proto::Attested<proto::Event>>> {
     let mut events = Vec::new();
-    for model in [proto::SystemModel::Model, proto::SystemModel::Property, proto::SystemModel::ModelProperty] {
+    for model in [proto::SystemComponent::Model, proto::SystemComponent::Property, proto::SystemComponent::ModelProperty] {
         let selection = ankurah::ankql::ast::Selection {
-            predicate: ankurah::ankql::ast::Predicate::MemberOf(proto::ModelId::System(model)),
+            predicate: ankurah::ankql::ast::Predicate::MemberOf(proto::ComponentId::System(model)),
             order_by: None,
             limit: None,
         };

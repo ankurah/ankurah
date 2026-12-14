@@ -13,7 +13,9 @@ use ankurah::core::{
     sync::{CacheSettings, TreeId, TreeManager},
     value::{Value, ValueType},
 };
-use ankurah::proto::{Attested, Clock, EntityId, EntityState, ModelId, PropertyId, State, StateBuffers, SystemModel, SystemProperty};
+use ankurah::proto::{
+    Attested, Clock, ComponentId, EntityId, EntityState, PropertyId, State, StateBuffers, SystemComponent, SystemProperty,
+};
 use ankurah_digest_tree::{Ristretto255, Span};
 use ankurah_storage_sled::SledStorageEngine;
 use futures_util::TryStreamExt;
@@ -47,13 +49,13 @@ async fn a_trees_commits_outlive_its_databases_closing() -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_manager_builds_maintains_and_rebuilds_from_canonical_sled_states() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let model = ModelId::EntityId(EntityId::from_bytes([80; 32]));
+    let model = ComponentId::EntityId(EntityId::from_bytes([80; 32]));
     let score = PropertyId::EntityId(EntityId::from_bytes([90; 32]));
     let active = PropertyId::EntityId(EntityId::from_bytes([91; 32]));
     let definition = |id, name: &str, value_type: &str| {
         canonical_state(
             id,
-            ModelId::System(SystemModel::Property),
+            ComponentId::System(SystemComponent::Property),
             [
                 (PropertyId::System(SystemProperty::Name), Value::String(name.into())),
                 (PropertyId::System(SystemProperty::Backend), Value::String("lww".into())),
@@ -166,7 +168,7 @@ async fn a_manager_builds_maintains_and_rebuilds_from_canonical_sled_states() ->
 
 fn canonical_state(
     id: EntityId,
-    model: ModelId,
+    model: ComponentId,
     values: impl IntoIterator<Item = (PropertyId, Value)>,
     seed: u8,
 ) -> anyhow::Result<Attested<EntityState>> {

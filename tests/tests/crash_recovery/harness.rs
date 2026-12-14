@@ -35,7 +35,7 @@ use std::sync::Arc;
 use ankurah::core::error::{MutationError, RetrievalError};
 use ankurah::core::storage::{LockName, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageEngine, StorageTransaction};
 use ankurah::proto::{self, Attested, EntityId, EntityState, Event, EventId};
-use ankurah::ModelId;
+use ankurah::ComponentId;
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -206,7 +206,7 @@ impl<E: StorageEngine + CrashFlushable + 'static> StorageEngine for CrashStorage
 
     async fn delete_all(&self) -> Result<bool, MutationError> { self.inner.delete_all().await }
 
-    async fn list_materializations(&self) -> Result<Vec<ModelId>, RetrievalError> { self.inner.list_materializations().await }
+    async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> { self.inner.list_materializations().await }
 
     // A wrapper must FORWARD the resolver injection: the trait default is a
     // no-op, and swallowing it leaves the inner engine unable to write model

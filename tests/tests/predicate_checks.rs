@@ -85,13 +85,13 @@ fn fixture_prop(name: &str) -> ankql::ast::PropertyId {
 /// is the Json-typed `data` property.
 struct FixtureResolver;
 impl ModelResolver for FixtureResolver {
-    fn resolve_property(&self, _model: &ankurah::proto::ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+    fn resolve_property(&self, _model: &ankurah::proto::ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         Ok(Some(ResolvedProperty { id: fixture_prop(name), value_type: ankurah::core::value::ValueType::Json }))
     }
 }
 
 fn verify_filterable(case: &TestCase) {
-    let model = ankurah::proto::ModelId::EntityId(ankurah::proto::EntityId::from_bytes([0x77; 32]));
+    let model = ankurah::proto::ComponentId::EntityId(ankurah::proto::EntityId::from_bytes([0x77; 32]));
     for entity in &case.entities {
         let f = MockFilterable::new("QueryTest").with_json("data", entity.data.clone());
         for exp in &case.expectations {

@@ -7,8 +7,8 @@
 use ankurah::entity::LocalTrxEntity;
 use ankurah::error::{ComponentScopeError, RetrievalError};
 use ankurah::policy::DEFAULT_CONTEXT;
-use ankurah::property::{Json, PropertyError};
-use ankurah::{Component, Context, EntityId, ModelId, Mutable, Node, PermissiveAgent};
+use ankurah::property::{Json, PropertyAccessError};
+use ankurah::{Component, ComponentId, Context, EntityId, Mutable, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
@@ -176,6 +176,6 @@ impl Fixture {
     }
 }
 
-pub fn stage<M: Component>(entity: &LocalTrxEntity, component: &M, model: ModelId) -> Result<(), PropertyError> {
+pub fn stage<M: Component>(entity: &LocalTrxEntity, component: &M, model: ComponentId) -> Result<(), PropertyAccessError> {
     component.initialize_new_entity(entity, model, entity.system_epoch())
 }

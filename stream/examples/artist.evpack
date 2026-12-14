@@ -1,0 +1,23 @@
+[oQ148MHiim0_W9OzR6e7VRfxXpzO-UDGeCSjdTGMjDw]
+nonce: iRRwumpgzWPVl9rcdeKMyVsXbWPwsB7Dx4KXN_m0lnQ, timestamp: 2026-12-11T20:54:45.336Z
+lww: { label: "test.envelope.artist", name: "Artist" }, member: system:model
+
+[U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w]
+nonce: FygHcyqav02dKE57_PvUxm_Ww5XD-xgDIV12HHTE7lo, timestamp: 2026-12-11T20:54:45.336Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $test.envelope.artist
+    target_model: none
+}
+member: system:property
+
+[8PNzd-GwbvUkqPPIn9iwtNIc9ipnfZJh5Sa2t5QoEWs]
+nonce: Or1Z6qOkcJIKBV8YI_VsIY63olzukY5cnfMlKJ7Qf-I, timestamp: 2026-12-11T20:54:45.337Z
+lww: {
+    model: $test.envelope.artist
+    property: $name
+    optional: false
+}
+member: system:model-property

@@ -8,7 +8,7 @@
 //     changes::{ChangeKind, ChangeSet},
 //     core::{context::Context, node::ContextData},
 //     policy::{AccessDenied, PolicyAgent},
-//     proto::{self, ModelId},
+//     proto::{self, ComponentId},
 //     Component, Mutable, Node, PermissiveAgent, ResultSet,
 // };
 // use ankurah_connector_local_process::LocalProcessConnection;
@@ -219,11 +219,11 @@
 //     fn check_read(&self, cdata: &MyContextData, entity: &Entity) -> Result<(), AccessDenied> { Ok(()) }
 //     fn check_write(&self, cdata: &MyContextData, entity: &Entity, event: Option<&proto::Event>) -> Result<(), AccessDenied> { Ok(()) }
 
-//     fn can_access_collection(&self, _context: &MyContextData, _collection: &ModelId) -> Result<(), AccessDenied> { Ok(()) }
+//     fn can_access_collection(&self, _context: &MyContextData, _collection: &ComponentId) -> Result<(), AccessDenied> { Ok(()) }
 //     fn filter_predicate(
 //         &self,
 //         _cdata: &MyContextData,
-//         _collection: &ModelId,
+//         _collection: &ComponentId,
 //         predicate: Predicate,
 //     ) -> Result<Predicate, AccessDenied> {
 //         Ok(predicate)
@@ -338,12 +338,12 @@
 //         Err(AccessDenied::InsufficientAttestation)
 //     }
 
-//     fn can_access_collection(&self, data: &Self::ContextData, collection: &ankurah::ModelId) -> Result<(), AccessDenied>;
+//     fn can_access_collection(&self, data: &Self::ContextData, collection: &ankurah::ComponentId) -> Result<(), AccessDenied>;
 
 //     fn filter_predicate(
 //         &self,
 //         cdata: &MyContextData,
-//         collection: &ModelId,
+//         collection: &ComponentId,
 //         mut predicate: Predicate,
 //     ) -> Result<Predicate, AccessDenied> {
 //         match cdata {

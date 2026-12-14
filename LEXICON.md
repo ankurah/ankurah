@@ -13,8 +13,8 @@ book wins.
 The nouns you will reach for most. These match the README.
 
 - **Component**: an entity-membership set with an associated property schema.
-  An entity can have multiple components. The derive and runtime trait are
-  `Component`; catalog identities retain the name `ModelId`.
+  An entity can have multiple components. The derive and runtime trait are `Component`; the portable contract is
+  `BaseComponent`. The catalog identifies each component by its `ComponentId`.
 - **Component struct**: a concrete, typed representation of a component's properties
   for one entity.
 - **Entity**: one canonical identity and state, with a dynamic schema and a set

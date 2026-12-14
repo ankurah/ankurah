@@ -31,7 +31,7 @@ struct EntityRow {
     entity_id: EntityId,
     expected_head: Clock,
     head: Clock,
-    memberships: BTreeSet<ModelId>,
+    memberships: BTreeSet<ComponentId>,
     state_buffers: Vec<u8>,
     attestations: Vec<Vec<u8>>,
     materializations: Vec<PreparedMaterialization>,

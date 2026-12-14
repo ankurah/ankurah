@@ -7,7 +7,7 @@ use std::{
 };
 
 use ankurah_core::{
-    proto::{ModelId, PropertyId, SystemModel, SystemProperty},
+    proto::{ComponentId, PropertyId, SystemComponent, SystemProperty},
     value::Value,
 };
 use ankurah_evpack::{BackendOperations, Genesis, Operations, LWW};
@@ -21,17 +21,17 @@ const ALBUM: [&str; 9] =
     ["mint", "--label", "example.album", "--name", "Album", "--property", "title:lww:string", "--property", "year:lww:i64:optional"];
 
 /// What a definition states: the system's model it is a member of, and its values.
-fn definition<const N: usize>(model: SystemModel, values: [(SystemProperty, Option<Value>); N]) -> Operations {
+fn definition<const N: usize>(model: SystemComponent, values: [(SystemProperty, Option<Value>); N]) -> Operations {
     let values = values.into_iter().map(|(property, value)| (PropertyId::System(property), value)).collect();
     Operations {
         backends: BTreeMap::from([(LWW.to_owned(), BackendOperations::Values(values))]),
-        memberships: vec![ModelId::System(model)],
+        memberships: vec![ComponentId::System(model)],
     }
 }
 
 fn text(text: &str) -> Option<Value> { Some(Value::String(text.to_owned())) }
 
-fn id(genesis: &Genesis) -> Option<Value> { Some(Value::EntityId(genesis.entity)) }
+fn id(genesis: &Genesis) -> Option<Value> { Some(Value::Ref(genesis.entity)) }
 
 #[test]
 fn mint_prints_the_definitions_of_the_model_its_arguments_declare() {
@@ -42,14 +42,14 @@ fn mint_prints_the_definitions_of_the_model_its_arguments_declare() {
     let file = [(Path::new("album.evpack"), printed.as_str())];
     let stated: Vec<Genesis> = ankurah_evpack::read(&file).unwrap().remove(0).into_iter().map(|block| block.genesis).collect();
     let [model, title, title_link, year, year_link] = &stated[..] else { panic!("{printed}") };
-    assert_eq!(model.operations, definition(SystemModel::Model, [(Label, text("example.album")), (Name, text("Album"))]));
+    assert_eq!(model.operations, definition(SystemComponent::Model, [(Label, text("example.album")), (Name, text("Album"))]));
     let property = |name, value_type| {
         let values =
             [(Name, text(name)), (Backend, text("lww")), (ValueType, text(value_type)), (MintedFor, id(model)), (TargetModel, None)];
-        definition(SystemModel::Property, values)
+        definition(SystemComponent::Property, values)
     };
     let link = |property, optional| {
-        definition(SystemModel::ModelProperty, [(Model, id(model)), (Property, id(property)), (Optional, Some(Value::Bool(optional)))])
+        definition(SystemComponent::ModelProperty, [(Model, id(model)), (Property, id(property)), (Optional, Some(Value::Bool(optional)))])
     };
     assert_eq!((&title.operations, &title_link.operations), (&property("title", "string"), &link(title, false)));
     assert_eq!((&year.operations, &year_link.operations), (&property("year", "i64"), &link(year, true)));

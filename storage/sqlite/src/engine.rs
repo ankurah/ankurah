@@ -16,7 +16,7 @@ use ankurah_core::storage::{
     StorageTransaction,
 };
 use ankurah_proto::{Attested, Clock, EntityId, EntityState, Event, EventBody, EventId, State, StateBuffers, PROTOCOL_VERSION};
-use ankurah_proto::{ModelId, SystemModel};
+use ankurah_proto::{ComponentId, SystemComponent};
 use async_trait::async_trait;
 use rusqlite::{params_from_iter, Connection, OptionalExtension, TransactionBehavior};
 
@@ -54,17 +54,17 @@ const FIXED_STORAGE_TABLES: &[&str] =
 
 fn quote_identifier(identifier: &str) -> String { format!(r#""{}""#, identifier.replace('"', "\"\"")) }
 
-fn system_label(model: SystemModel) -> &'static str {
+fn system_label(model: SystemComponent) -> &'static str {
     match model {
-        SystemModel::System => "_ankurah_system",
-        SystemModel::Model => "_ankurah_model",
-        SystemModel::Property => "_ankurah_property",
-        SystemModel::ModelProperty => "_ankurah_model_property",
+        SystemComponent::System => "_ankurah_system",
+        SystemComponent::Model => "_ankurah_model",
+        SystemComponent::Property => "_ankurah_property",
+        SystemComponent::ModelProperty => "_ankurah_model_property",
     }
 }
 
 fn reserved_system_table_names() -> Vec<String> {
-    [SystemModel::System, SystemModel::Model, SystemModel::Property, SystemModel::ModelProperty]
+    [SystemComponent::System, SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty]
         .into_iter()
         .map(|model| naming::sanitize(system_label(model)))
         .collect()
@@ -77,7 +77,7 @@ fn table_exists(conn: &Connection, table: &str) -> Result<bool, SqliteError> {
 /// SQLite storage engine
 pub struct SqliteStorageEngine {
     /// One shared schema and physical-name map per materialization.
-    materializations: SafeMap<ModelId, Arc<tokio::sync::OnceCell<Arc<Materialization>>>>,
+    materializations: SafeMap<ComponentId, Arc<tokio::sync::OnceCell<Arc<Materialization>>>>,
     pool: bb8::Pool<SqliteConnectionManager>,
     /// Optional labels for first-use physical name assignment.
     resolver: Arc<std::sync::RwLock<Option<std::sync::Weak<dyn CatalogResolver>>>>,
@@ -87,7 +87,7 @@ pub struct SqliteStorageEngine {
 }
 
 impl SqliteStorageEngine {
-    async fn registered_table_name(&self, model: &ModelId) -> Result<Option<String>, RetrievalError> {
+    async fn registered_table_name(&self, model: &ComponentId) -> Result<Option<String>, RetrievalError> {
         let conn = self.pool.get().await.map_err(|e| SqliteError::Pool(e.to_string()))?;
         let model_key = bincode::serialize(model).map_err(RetrievalError::storage)?;
         conn.with_connection(move |c| {
@@ -106,8 +106,8 @@ impl SqliteStorageEngine {
         .map_err(|e| RetrievalError::storage(e))
     }
 
-    async fn catalog_registered_label(&self, model: &ModelId) -> Option<String> {
-        if let ModelId::System(system) = model {
+    async fn catalog_registered_label(&self, model: &ComponentId) -> Option<String> {
+        if let ComponentId::System(system) = model {
             return Some(system_label(*system).to_owned());
         }
         let resolver = self.resolver.read().expect("RwLock poisoned").as_ref().and_then(std::sync::Weak::upgrade)?;
@@ -117,7 +117,7 @@ impl SqliteStorageEngine {
     /// Return the immutable physical table registration for `model`, assigning
     /// it on first use. The SQLite-private map is authoritative, so reopening
     /// an existing model does not require a ready catalog resolver.
-    async fn table_for_model(&self, model: &ModelId) -> Result<String, RetrievalError> {
+    async fn table_for_model(&self, model: &ComponentId) -> Result<String, RetrievalError> {
         if let Some(name) = self.registered_table_name(model).await? {
             return Ok(name);
         }
@@ -171,12 +171,12 @@ impl SqliteStorageEngine {
             let is_taken =
                 |candidate: &str| taken.contains(candidate) || reserved_system_table_names().iter().any(|reserved| reserved == candidate);
             let materialization_table_name = match model {
-                ModelId::EntityId(id) => match desired.as_deref() {
+                ComponentId::EntityId(id) => match desired.as_deref() {
                     Some(label) => naming::dedupe(label, &id, is_taken),
                     None => naming::fallback("m", &id, is_taken),
                 }
                 .map_err(|error| SqliteError::CorruptRecord(error.to_string()))?,
-                ModelId::System(system) => {
+                ComponentId::System(system) => {
                     let fixed = naming::sanitize(system_label(system));
                     if taken.contains(&fixed) {
                         return Err(SqliteError::CorruptRecord(format!(
@@ -295,7 +295,7 @@ impl SqliteStorageEngine {
         .await
     }
 
-    async fn materialization(&self, model: &ModelId) -> Result<Arc<Materialization>, RetrievalError> {
+    async fn materialization(&self, model: &ComponentId) -> Result<Arc<Materialization>, RetrievalError> {
         self.materializations
             .get_or_default(*model)
             .get_or_try_init(|| async { Ok(Arc::new(Materialization::open(self, model).await?)) })
@@ -484,7 +484,7 @@ impl StorageEngine for SqliteStorageEngine {
         .map_err(|e| MutationError::General(Box::new(e)))
     }
 
-    async fn list_materializations(&self) -> Result<Vec<ModelId>, RetrievalError> {
+    async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> {
         let conn = self.pool.get().await.map_err(|e| SqliteError::Pool(e.to_string()))?;
         let models = conn
             .with_connection(|c| {
@@ -495,7 +495,7 @@ impl StorageEngine for SqliteStorageEngine {
                 let models = stmt
                     .query_map([], |row| row.get::<_, Vec<u8>>(0))?
                     .map(|row| row.map_err(SqliteError::from).and_then(|bytes| bincode::deserialize(&bytes).map_err(SqliteError::from)))
-                    .collect::<Result<Vec<ModelId>, SqliteError>>()?;
+                    .collect::<Result<Vec<ComponentId>, SqliteError>>()?;
                 Ok(models)
             })
             .await?;
@@ -511,7 +511,7 @@ fn raw_state_from_sqlite_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawSta
 
 fn decode_state_row(
     (id, state_buffer, head, attestations): RawStateRow,
-    memberships: BTreeSet<ModelId>,
+    memberships: BTreeSet<ComponentId>,
 ) -> Result<Attested<EntityState>, SqliteError> {
     let entity_id = EntityId::from_base64(&id).map_err(|error| SqliteError::CorruptRecord(format!("invalid entity id {id:?}: {error}")))?;
     Ok(Attested {
@@ -557,7 +557,7 @@ fn load_states(snapshot: &rusqlite::Transaction<'_>, ids: &[EntityId]) -> Result
     Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
 }
 
-fn memberships_from_sqlite_connection(conn: &rusqlite::Connection, entity_id: &str) -> Result<BTreeSet<ModelId>, SqliteError> {
+fn memberships_from_sqlite_connection(conn: &rusqlite::Connection, entity_id: &str) -> Result<BTreeSet<ComponentId>, SqliteError> {
     let mut stmt = conn.prepare(&format!(r#"SELECT "model_key" FROM "{ENTITY_MODEL_TABLE}" WHERE "entity_id" = ?"#))?;
     let model_keys = stmt.query_map([entity_id], |row| row.get::<_, Vec<u8>>(0))?.collect::<Result<Vec<_>, _>>()?;
     model_keys.into_iter().map(|key| bincode::deserialize(&key).map_err(SqliteError::from)).collect()
@@ -595,13 +595,13 @@ mod tests {
 
     #[derive(Default)]
     struct TestResolver {
-        model_names: BTreeMap<ModelId, String>,
+        model_names: BTreeMap<ComponentId, String>,
         property_names: BTreeMap<PropertyId, String>,
     }
 
     #[async_trait::async_trait]
     impl CatalogResolver for TestResolver {
-        async fn get_model_label(&self, model: &ModelId) -> Option<String> { self.model_names.get(model).cloned() }
+        async fn get_model_label(&self, model: &ComponentId) -> Option<String> { self.model_names.get(model).cloned() }
 
         async fn get_property_label(&self, property: &PropertyId) -> Option<String> { self.property_names.get(property).cloned() }
     }
@@ -628,12 +628,12 @@ mod tests {
         )
     }
 
-    fn state_for_model(mut state: Attested<EntityState>, model: ModelId) -> Attested<EntityState> {
+    fn state_for_model(mut state: Attested<EntityState>, model: ComponentId) -> Attested<EntityState> {
         state.payload.state.memberships = [model].into();
         state
     }
 
-    fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<Item = ModelId>) -> Attested<EntityState> {
+    fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<Item = ComponentId>) -> Attested<EntityState> {
         state.payload.state.memberships = models.into_iter().collect();
         state
     }
@@ -645,7 +645,7 @@ mod tests {
         assert!(matches!(outcome, StorageCommitOutcome::Committed(_)));
     }
 
-    async fn commit_state(engine: &SqliteStorageEngine, expected_head: Clock, model: ModelId, state: Attested<EntityState>) {
+    async fn commit_state(engine: &SqliteStorageEngine, expected_head: Clock, model: ComponentId, state: Attested<EntityState>) {
         commit_canonical_state(engine, expected_head, state_for_model(state, model)).await;
     }
 
@@ -657,7 +657,7 @@ mod tests {
     #[tokio::test]
     async fn fallback_names_survive_late_labels_and_engine_reopen() {
         let engine = SqliteStorageEngine::open_in_memory().await.unwrap();
-        let model = ModelId::EntityId(entity_id(0xe1));
+        let model = ComponentId::EntityId(entity_id(0xe1));
         let property = PropertyId::EntityId(entity_id(0xe2));
         let entity = entity_id(0xe3);
         let resolver = install_resolver(&engine, Arc::new(TestResolver::default()));
@@ -712,8 +712,8 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("snapshot.sqlite");
         let engine = SqliteStorageEngine::open(&path).await?;
-        let model = ModelId::System(SystemModel::Model);
-        let second_model = ModelId::System(SystemModel::Property);
+        let model = ComponentId::System(SystemComponent::Model);
+        let second_model = ComponentId::System(SystemComponent::Property);
         let property = PropertyId::EntityId(entity_id(0xd1));
         let id = entity_id(0xd2);
         let before = state_for_model(state_with_strings(id, 1, &[(property, "before")]), model);
@@ -807,7 +807,7 @@ mod tests {
     async fn concurrent_first_writes_share_ddl_coordination() {
         let directory = tempfile::tempdir().unwrap();
         let engine = SqliteStorageEngine::open(directory.path().join("concurrent.sqlite")).await.unwrap();
-        let model = ModelId::EntityId(entity_id(0xe4));
+        let model = ComponentId::EntityId(entity_id(0xe4));
         let property = PropertyId::EntityId(entity_id(0xe5));
         tokio::join!(
             commit_state(&engine, Clock::default(), model, state_with_strings(entity_id(0xe6), 1, &[(property, "first")])),
@@ -835,14 +835,14 @@ mod tests {
         let engine = SqliteStorageEngine::new(pool).await?;
 
         // The model map must already exist: creating it would take the write lock before any read.
-        engine.materialization(&ModelId::EntityId(entity_id(0xa1))).await?;
+        engine.materialization(&ComponentId::EntityId(entity_id(0xa1))).await?;
 
         let writer = Connection::open(&path)?;
         writer.execute_batch("BEGIN IMMEDIATE")?;
         *WRITER.lock().unwrap() = Some(writer);
         engine.pool.get().await?.with_connection(|c| Ok(c.busy_handler(Some(commit_writer))?)).await?;
 
-        engine.materialization(&ModelId::EntityId(entity_id(0xa2))).await?;
+        engine.materialization(&ComponentId::EntityId(entity_id(0xa2))).await?;
         assert!(WRITER.lock().unwrap().is_none(), "the registration waited for the writer to commit");
         Ok(())
     }
@@ -851,7 +851,7 @@ mod tests {
     async fn test_open_in_memory() {
         let engine = SqliteStorageEngine::open_in_memory().await.unwrap();
         let all = ankql::ast::Selection::<Resolved> { predicate: ankql::ast::Predicate::True, order_by: None, limit: None };
-        assert!(engine.fetch_states(&all.clone().and_member_of(ModelId::System(SystemModel::System))).await.unwrap().is_empty());
+        assert!(engine.fetch_states(&all.clone().and_member_of(ComponentId::System(SystemComponent::System))).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -859,7 +859,7 @@ mod tests {
         let engine = SqliteStorageEngine::open_in_memory().await.unwrap();
         assert!(engine.list_materializations().await.unwrap().is_empty());
 
-        let expected = [SystemModel::System, SystemModel::Model, SystemModel::Property].map(ModelId::System);
+        let expected = [SystemComponent::System, SystemComponent::Model, SystemComponent::Property].map(ComponentId::System);
         for model in &expected {
             engine.materialization(model).await.unwrap();
         }
@@ -885,8 +885,8 @@ mod tests {
         .await
         .unwrap();
         drop(conn);
-        let model_a = ModelId::EntityId(entity_id(0x11));
-        let model_b = ModelId::EntityId(entity_id(0x22));
+        let model_a = ComponentId::EntityId(entity_id(0x11));
+        let model_b = ComponentId::EntityId(entity_id(0x22));
         let property_a = PropertyId::EntityId(entity_id(0x33));
         let property_b = PropertyId::EntityId(entity_id(0x44));
         let resolver: Arc<dyn CatalogResolver> = Arc::new(TestResolver {
@@ -933,8 +933,8 @@ mod tests {
     #[tokio::test]
     async fn write_refreshes_every_canonical_membership_materialization() {
         let engine = SqliteStorageEngine::open_in_memory().await.unwrap();
-        let model_a = ModelId::EntityId(entity_id(0x61));
-        let model_b = ModelId::EntityId(entity_id(0x62));
+        let model_a = ComponentId::EntityId(entity_id(0x61));
+        let model_b = ComponentId::EntityId(entity_id(0x62));
         let property_a = PropertyId::EntityId(entity_id(0x71));
         let property_b = PropertyId::EntityId(entity_id(0x72));
         let resolver: Arc<dyn CatalogResolver> = Arc::new(TestResolver {
@@ -966,8 +966,8 @@ mod tests {
     #[tokio::test]
     async fn stale_head_rolls_back_the_complete_batch() {
         let engine = SqliteStorageEngine::open_in_memory().await.unwrap();
-        let model_a = ModelId::EntityId(entity_id(0x81));
-        let model_b = ModelId::EntityId(entity_id(0x82));
+        let model_a = ComponentId::EntityId(entity_id(0x81));
+        let model_b = ComponentId::EntityId(entity_id(0x82));
         let property = PropertyId::EntityId(entity_id(0x83));
         let resolver: Arc<dyn CatalogResolver> = Arc::new(TestResolver {
             model_names: BTreeMap::from([(model_a, "Alpha".to_owned()), (model_b, "Beta".to_owned())]),

@@ -9,7 +9,10 @@ homepage      = "https://github.com/ankurah/ankurah"
 repository    = "https://github.com/ankurah/ankurah"
 
 [features]
+# The facade selects the views. Internal users of this crate supply paths directly.
 default = []
+core    = []             # Core views and mutables
+stream  = []             # Read-only stream views
 wasm    = ["ankql/wasm"]
 uniffi  = []             # Generate UniFFI bindings for React Native
 js      = []             # Do not use - to be removed when we removed the vendored tsify internals

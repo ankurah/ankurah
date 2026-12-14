@@ -1,10 +1,11 @@
 use crate::internal::prelude::*;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ankurah_proto::{Attested, EntityId, EntityState, Event};
+use ankurah_proto::{Attested, EntityId, EntityState, Event, PropertyId};
 
-use crate::component::{Component, MutableBorrow};
+use crate::component::{Component, Components, MutableBorrow};
 use crate::context::{ContextAuth, DynContextInner};
 use crate::entity::{LocalTrxEntity, RemoteTrxEntity};
 use crate::node::event_admissibility::check_genesis_membership;
@@ -31,6 +32,8 @@ pub struct Transaction {
     /// Prevents concurrent get/edit calls from appending separate snapshots of the same EntityId
     /// to `entities`; AppendOnlyVec makes appends thread-safe, but does not enforce uniqueness.
     snapshot_creation_lock: Mutex<()>,
+    /// Two borrows of the same entity must not both initialize the same component or property.
+    component_addition_lock: futures::lock::Mutex<()>,
     pub(crate) alive: Arc<AtomicBool>,
 }
 
@@ -51,6 +54,7 @@ impl Transaction {
             id: proto::TransactionId::new(),
             entities: AppendOnlyVec::new(),
             snapshot_creation_lock: Mutex::new(()),
+            component_addition_lock: futures::lock::Mutex::new(()),
             alive: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -58,6 +62,100 @@ impl Transaction {
     pub(crate) fn add_entity(&self, entity: LocalTrxEntity) -> &LocalTrxEntity {
         let index = self.entities.push(entity);
         &self.entities[index]
+    }
+
+    pub(crate) fn context(&self) -> crate::context::Context { crate::context::Context(self.dyncontext.clone()) }
+
+    /// This transaction's snapshot of an entity if it has one, else the entity as this context may read it.
+    async fn get_entity(&self, id: &EntityId) -> Result<Entity, RetrievalError> {
+        Ok(match self.get_trx_entity(id) {
+            Some(entity) => entity.read(),
+            None => self.dyncontext.get_entity(*id, false).await?,
+        })
+    }
+
+    /// Get the views from this transaction or fetch the entity through its context. Requires only read permission.
+    #[cfg(feature = "stream")]
+    pub(crate) async fn get_views<T: Components>(&self, id: EntityId) -> Result<T::Views, RetrievalError> {
+        self.dyncontext.schema_resolver().ensure_components_registered(&T::descriptors()).await?;
+        T::views(&self.get_entity(&id).await?, &self.context())
+    }
+
+    /// Return views of this transaction's copy, or `None` if it has no copy.
+    #[cfg(feature = "stream")]
+    pub(crate) fn views<T: Components>(&self, id: EntityId) -> Result<Option<T::Views>, RetrievalError> {
+        self.get_trx_entity(&id).map(|entity| T::views(&entity.read(), &self.context())).transpose()
+    }
+
+    /// Create one entity with the selected components. Refuse duplicate memberships or shared property IDs
+    /// before initialization; attach the entity only after initialization, policy checks and View construction succeed.
+    #[cfg(feature = "stream")]
+    pub(crate) async fn create_components<T: Components>(&self, components: &T) -> Result<T::Views, MutationError> {
+        let (models, _, epoch) = self.resolve_components::<T>().await?;
+        let system = self.dyncontext.system_id().ok_or(MutationError::SystemNotReady)?;
+        let entity = LocalTrxEntity::new(Some(system), proto::AuthorId::Unknown, epoch, self.alive.clone());
+        components.initialize_fields(&entity, epoch)?;
+        entity.stage_memberships(&models)?;
+        self.dyncontext.check_write(&entity.read())?;
+        let views = T::views(&entity.read(), &self.context())?;
+        self.add_entity(entity);
+        Ok(views)
+    }
+
+    async fn resolve_components<T: Components>(&self) -> Result<(Vec<ComponentId>, BTreeSet<PropertyId>, SystemEpoch), MutationError> {
+        use crate::schema::StructPropertyExt;
+
+        let mut models = Vec::new();
+        let mut properties = BTreeSet::new();
+        let mut epoch = None;
+        for descriptor in T::descriptors() {
+            let (model, model_epoch) = self.dyncontext.schema_resolver().ensure_registered(descriptor).await?;
+            if models.contains(&model) {
+                return Err(MutationError::DuplicateComponent(model));
+            }
+            // A backend initializer may append rather than replace. Do not initialize a shared fact twice.
+            for field in descriptor.properties {
+                let property = field.resolved_id(model_epoch)?;
+                if !properties.insert(property.clone()) {
+                    return Err(MutationError::SharedProperty(property));
+                }
+            }
+            if epoch.replace(model_epoch).is_some_and(|epoch| epoch != model_epoch) {
+                return Err(MutationError::ForeignEntity);
+            }
+            models.push(model);
+        }
+        Ok((models, properties, epoch.expect("component sets are nonempty")))
+    }
+
+    pub(crate) async fn add_components<C: Components>(&self, entity: &LocalTrxEntity, components: &C) -> Result<(), MutationError> {
+        if !entity.belongs_to(self) {
+            return Err(MutationError::ForeignEntity);
+        }
+        let (models, properties, epoch) = self.resolve_components::<C>().await?;
+        if entity.system_epoch() != epoch {
+            return Err(MutationError::ForeignEntity);
+        }
+        let source = entity.read();
+        self.dyncontext.check_write(&source)?;
+        {
+            let _guard = self.component_addition_lock.lock().await;
+            let existing = entity.memberships();
+            for model in &models {
+                if existing.contains(model) {
+                    return Err(MutationError::DuplicateComponent(*model));
+                }
+            }
+            for property in properties {
+                if source.property_value(&property)?.is_some() {
+                    return Err(MutationError::SharedProperty(property));
+                }
+            }
+            components.initialize_fields(entity, epoch)?;
+            entity.stage_memberships(&models)?;
+        }
+        entity.notify_changed();
+        Ok(())
     }
 
     /// Mint an entity after registering its model in the current system epoch.
@@ -70,7 +168,7 @@ impl Transaction {
         self.dyncontext.check_write(&entity.read())?;
 
         let entity_ref = self.add_entity(entity);
-        Ok(MutableBorrow::new(entity_ref)?)
+        Ok(MutableBorrow::new(self, entity_ref.clone())?)
     }
     fn get_trx_entity(&self, id: &EntityId) -> Option<&LocalTrxEntity> { self.entities.iter().find(|e| e.assigned_id() == Some(*id)) }
 
@@ -78,10 +176,7 @@ impl Transaction {
     /// Reuses this transaction's existing snapshot when present.
     pub async fn get<'rec, 'trx: 'rec, M: Component>(&'trx self, id: &EntityId) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
         let (model, _) = self.dyncontext.schema_resolver().ensure_registered(M::descriptor()).await?;
-        let source = match self.get_trx_entity(id) {
-            Some(entity) => entity.read(),
-            None => self.dyncontext.get_entity(*id, false).await?,
-        };
+        let source = self.get_entity(id).await?;
         self.authorize_edit(&model, &source)?;
         let entity = {
             let _guard = self.snapshot_creation_lock.lock().unwrap();
@@ -90,13 +185,23 @@ impl Transaction {
                 None => self.add_entity(LocalTrxEntity::edit(&source, proto::AuthorId::Unknown, self.alive.clone())?),
             }
         };
-        MutableBorrow::new(entity)
+        MutableBorrow::new(self, entity.clone())
     }
 
-    /// Edit a committed entity using local model bindings; fails if registration is needed.
+    /// Edit a committed entity or this transaction's own pending View using local model bindings.
+    /// Fails if registration is needed.
     /// Reuses this transaction's existing snapshot when present.
     /// Local edits may outlive node halt; committing them cannot.
     pub fn edit<'rec, 'trx: 'rec, M: Component>(&'trx self, source: &Entity) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
+        if let Some(entity) = source.local_trx_entity() {
+            if !entity.belongs_to(self) {
+                return Err(crate::property::PropertyAccessError::Uncommitted.into());
+            }
+            let model = self.dyncontext.schema_resolver().bind_descriptor_local(M::descriptor(), source)?;
+            self.authorize_edit(&model, source)?;
+            return MutableBorrow::new(self, entity);
+        }
+
         let resident = Entity::from_resident(source.resident()?);
         let model = self.dyncontext.schema_resolver().bind_descriptor_local(M::descriptor(), &resident)?;
         self.authorize_edit(&model, &resident)?;
@@ -109,11 +214,11 @@ impl Transaction {
                 None => self.add_entity(LocalTrxEntity::edit(&resident, proto::AuthorId::Unknown, self.alive.clone())?),
             }
         };
-        MutableBorrow::new(entity)
+        MutableBorrow::new(self, entity.clone())
     }
 
     /// Check that the typed view applies and this context may edit the entity.
-    fn authorize_edit(&self, model: &ModelId, entity: &Entity) -> Result<(), RetrievalError> {
+    fn authorize_edit(&self, model: &ComponentId, entity: &Entity) -> Result<(), RetrievalError> {
         if !entity.has_membership(model) {
             return Err(RetrievalError::MissingComponent { entity_id: entity.id(), model_id: *model });
         }

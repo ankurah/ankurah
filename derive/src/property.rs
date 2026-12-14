@@ -30,35 +30,35 @@ pub fn derive_property_impl(input: TokenStream) -> TokenStream {
             // producing a different Value variant overrides this to match.
             const VALUE_TYPE: &'static str = "string";
 
-            fn into_value(&self) -> std::result::Result<Option<::ankurah::value::Value>, ::ankurah::property::PropertyError> {
+            fn into_value(&self) -> std::result::Result<Option<::ankurah::Value>, ::ankurah::types::PropertyError> {
                 let json_str = match ::ankurah::derive_deps::serde_json::to_string(self) {
                     Ok(s) => s,
-                    Err(err) => return Err(::ankurah::property::PropertyError::SerializeError(Box::new(err))),
+                    Err(err) => return Err(::ankurah::types::PropertyError::SerializeError(Box::new(err))),
                 };
 
-                Ok(Some(::ankurah::value::Value::String(json_str)))
+                Ok(Some(::ankurah::Value::String(json_str)))
             }
 
-            fn from_value(value: Option<::ankurah::value::Value>) -> Result<Self, ::ankurah::property::PropertyError> {
+            fn from_value(value: Option<::ankurah::Value>) -> Result<Self, ::ankurah::types::PropertyError> {
                 match value {
-                    Some(::ankurah::value::Value::String(s)) => {
+                    Some(::ankurah::Value::String(s)) => {
                         match ::ankurah::derive_deps::serde_json::from_str(&s) {
                             Ok(value) => Ok(value),
-                            Err(err) => Err(::ankurah::property::PropertyError::DeserializeError(Box::new(err))),
+                            Err(err) => Err(::ankurah::types::PropertyError::DeserializeError(Box::new(err))),
                         }
                     },
-                    Some(other) => Err(::ankurah::property::PropertyError::InvalidVariant {
+                    Some(other) => Err(::ankurah::types::PropertyError::InvalidVariant {
                         given: other,
                         ty: stringify!(#name).to_owned()
                     }),
-                    None => Err(::ankurah::property::PropertyError::Missing),
+                    None => Err(::ankurah::types::PropertyError::Missing),
                 }
             }
         }
     };
 
     // Generate WASM wrapper types for this custom type
-    let wrapper_impl = if no_ffi {
+    let wrapper_impl = if no_ffi || !cfg!(feature = "core") {
         quote! {}
     } else {
         match crate::wrapper_macros::impl_wrapper_type_impl(&syn::Type::Path(syn::TypePath {

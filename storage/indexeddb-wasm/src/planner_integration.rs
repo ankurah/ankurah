@@ -25,8 +25,8 @@ fn next_upper_bound(value: &Value) -> Option<(Value, bool)> {
             bumped.push('\u{0000}');
             Some((Value::String(bumped), true))
         }
-        Value::EntityId(entity_id) => {
-            let mut bumped = entity_id.to_base64();
+        Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => {
+            let mut bumped = value.to_string();
             bumped.push('\u{0000}');
             Some((Value::String(bumped), true))
         }
@@ -167,7 +167,7 @@ pub fn to_idb_keyrange(canonical_range: &CanonicalRange) -> Result<(web_sys::Idb
     }
 }
 
-/// Build JS key tuples from PropertyValue arrays (section 2.1 of playbook)
+/// Build JS key tuples from Value arrays (section 2.1 of playbook)
 /// Uses canonical IdbValue encoding for symmetric handling across storage, ranges, and guards
 fn idb_key_tuple(parts: &[Value]) -> Result<JsValue> {
     let arr = js_sys::Array::new();
@@ -315,10 +315,10 @@ fn values_to_js_array(values: &[Value]) -> Result<String> {
                 // IndexedDB keys don't support boolean, use 0/1
                 result.push_str(if *b { "1" } else { "0" });
             }
-            Value::EntityId(entity_id) => {
-                // Same as: JsValue::from_str(&entity_id.to_base64())
+            Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => {
+                // Same as: JsValue::from_str(&value.to_string())
                 result.push('"');
-                result.push_str(&entity_id.to_base64());
+                result.push_str(&value.to_string());
                 result.push('"');
             }
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => {

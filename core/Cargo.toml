@@ -25,7 +25,9 @@ uniffi = ["dep:uniffi", "ankurah-proto/uniffi"]
 default = []
 # Detached creation of events for tools that mint definitions outside a node.
 detached-entities = []
-instrument        = []
+# Export entities to streams and save stream entities through transactions.
+stream     = ["dep:ankurah-stream"]
+instrument = []
 # Adversarial test helpers and shared map/storage-adapter conformance suites.
 test-helpers = ["ankurah-digest-tree/test-support"]
 # Exposes narrow wrappers over the crate-internal event DAG engine
@@ -39,6 +41,7 @@ bench-internals = []
 ankurah-derive      = { path = "../derive", version = "=0.10.0" }
 ankql               = { path = "../ankql", version = "=0.10.0" }
 ankurah-core-types  = { path = "../core-types", version = "=0.10.0" }
+ankurah-stream      = { path = "../stream", version = "=0.10.0", optional = true }
 ankurah-digest-tree = { path = "../digest-tree", version = "=0.10.0" }
 ankurah-proto       = { path = "../proto", version = "=0.10.0" }
 ankurah-signals     = { path = "../signals", version = "=0.10.0" }

@@ -1,83 +1,57 @@
-use crate::internal::prelude::*;
-use anyhow::Result;
-
 use crate::entity::LocalTrxEntity;
-use crate::property::PropertyId;
-use crate::value::CastError;
+use crate::error::RetrievalError;
+use crate::property::{PropertyError, PropertyId};
 
-use thiserror::Error;
-
-use super::Value;
-
-/// Write a model field's initial value into the backend that will store it.
-// TODO: Separate backend initialization from the mutable-handle type used to select it.
+/// Prepare a field without mutation, then initialize its backend with the prepared value.
 pub trait InitializeWith<T> {
-    fn initialize_with(entity: &LocalTrxEntity, property: PropertyId, value: &T);
+    /// The checked, owned value used during initialization, without repeating conversion.
+    type Prepared;
+    /// Validate and prepare before any component membership or field is changed.
+    fn prepare(value: &T) -> Result<Self::Prepared, PropertyError>;
+    /// Apply a prepared field. All fields and property bindings must be prepared first.
+    fn initialize_with(entity: &LocalTrxEntity, property: PropertyId, value: Self::Prepared) -> Result<(), PropertyAccessError>;
 }
 
-#[derive(Error, Debug)]
+/// A failure accessing a property through a live node or transaction.
+#[derive(Debug, thiserror::Error)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Error))]
 #[cfg_attr(feature = "uniffi", uniffi(flat_error))]
-pub enum PropertyError {
-    #[error("property is missing")]
-    Missing,
-
-    // #[error("property is missing: {name} in collection: {collection}")]
-    // NotFoundInBackend { backend: &'static str, name: PropertyId },
-    #[error("serialization error: {0}")]
-    SerializeError(Box<dyn std::error::Error + Send + Sync>),
-    #[error("deserialization error: {0}")]
-    DeserializeError(Box<dyn std::error::Error + Send + Sync + 'static>),
+pub enum PropertyAccessError {
+    #[error(transparent)]
+    Property(#[from] PropertyError),
     #[error("retrieval error: {0}")]
-    RetrievalError(crate::error::RetrievalError),
-    #[error("invalid variant `{given}` for `{ty}`")]
-    InvalidVariant { given: Value, ty: String },
-    #[error("invalid value `{value}` for `{ty}`")]
-    InvalidValue { value: String, ty: String },
+    RetrievalError(#[from] RetrievalError),
+    #[error("property backend mutation failed: {0}")]
+    MutationError(Box<crate::error::MutationError>),
     #[error("transaction is no longer alive")]
     TransactionClosed,
-    /// The handle reads a transaction's uncommitted state; only that transaction's Mutable can edit it.
     #[error("entity is still in an uncommitted transaction")]
     Uncommitted,
-
-    /// The field has no usable binding in the system epoch this entity belongs to.
-    #[error("field '{field}' of model '{model}' is not resolved under this entity's system epoch")]
-    Unresolved { model: &'static str, field: &'static str },
-
-    #[error("cast error: {0}")]
-    CastError(CastError),
+    #[error("field '{field}' of component '{component}' is not resolved under this entity's system epoch")]
+    Unresolved { component: &'static str, field: &'static str },
 }
-
-impl PartialEq for PropertyError {
+impl PartialEq for PropertyAccessError {
     fn eq(&self, other: &Self) -> bool { self.to_string() == other.to_string() }
 }
-
-impl From<PropertyError> for std::fmt::Error {
-    fn from(_: PropertyError) -> std::fmt::Error { std::fmt::Error }
+impl From<PropertyAccessError> for std::fmt::Error {
+    fn from(_: PropertyAccessError) -> Self { Self }
 }
-
 #[cfg(feature = "wasm")]
-impl From<PropertyError> for wasm_bindgen::JsValue {
-    fn from(val: PropertyError) -> Self { wasm_bindgen::JsValue::from_str(&val.to_string()) }
+impl From<PropertyAccessError> for wasm_bindgen::JsValue {
+    fn from(error: PropertyAccessError) -> Self { Self::from_str(&error.to_string()) }
 }
 
-impl From<RetrievalError> for PropertyError {
-    fn from(retrieval: RetrievalError) -> Self { PropertyError::RetrievalError(retrieval) }
-}
-
-impl From<serde_json::Error> for PropertyError {
-    fn from(e: serde_json::Error) -> Self { PropertyError::SerializeError(Box::new(e)) }
-}
-
-/// Implemented by every active type (the wrapper a model field compiles
-/// to): names the property backend that stores its data, exactly as that
-/// backend registers itself at runtime. The derive reads this const into
-/// the compiled descriptor's `backend` field, so the fact is declared by
-/// the active type itself and tabulated nowhere.
+/// The storage backend for a Core field. The derive uses this name in the
+/// property descriptor. Without Core it reads the name from the same
+/// backend's derive configuration.
 pub trait ActiveType {
     const BACKEND: &'static str;
 }
 
 pub trait FromLocalTrxEntity: Sized {
-    fn from_local_entity(property: PropertyId, entity: &LocalTrxEntity) -> Result<Self, PropertyError>;
+    fn from_local_entity(property: PropertyId, entity: &LocalTrxEntity) -> Result<Self, PropertyAccessError>;
+}
+
+impl From<crate::error::MutationError> for PropertyAccessError {
+    fn from(error: crate::error::MutationError) -> Self { Self::MutationError(Box::new(error)) }
 }

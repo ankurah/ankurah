@@ -612,7 +612,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ankurah_proto::{EntityId, ModelId};
+    use ankurah_proto::{ComponentId, EntityId};
     use ankurah_signals::Mut;
     use std::sync::{Arc, Mutex};
 
@@ -622,8 +622,8 @@ mod tests {
     // - Direct calls test the setup mechanism itself (error handling, state transitions)
     // - Event-driven calls test the integration and user-facing API
 
-    // For testing, we'll use ModelId as our ContextData
-    impl ContextData for ModelId {}
+    // For testing, we'll use ComponentId as our ContextData
+    impl ContextData for ComponentId {}
 
     /// Mock message sender for testing
     #[derive(Debug)]
@@ -724,12 +724,12 @@ mod tests {
         ankql::ast::Selection { predicate: ankql::ast::Predicate::True, order_by: None, limit: None }
     }
 
-    fn create_test_model_id() -> ModelId { ModelId::EntityId(EntityId::from_bytes([0x01; 32])) }
+    fn create_test_model_id() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([0x01; 32])) }
 
     #[tokio::test]
     async fn stopping_run_cancels_registrations_and_stops_retries() {
         let run = Mut::new(true);
-        let relay = SubscriptionRelay::<ModelId, MockLiveQuery>::new(&run);
+        let relay = SubscriptionRelay::<ComponentId, MockLiveQuery>::new(&run);
         let query_id = proto::QueryId::new();
         relay.subscribe_query(query_id, create_test_selection(), SessionSet::new(), 1, MockLiveQuery);
         let cancel = relay.inner.subscriptions.lock().unwrap().get(&query_id).unwrap().cancel.clone();
@@ -741,16 +741,16 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(2), relay.inner.shutdown_tx.closed()).await.unwrap();
     }
 
-    fn connected_relay() -> (SubscriptionRelay<ModelId, MockLiveQuery>, Arc<MockMessageSender<ModelId>>, EntityId) {
+    fn connected_relay() -> (SubscriptionRelay<ComponentId, MockLiveQuery>, Arc<MockMessageSender<ComponentId>>, EntityId) {
         let relay = SubscriptionRelay::new_test();
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
         relay.set_node(mock_sender.clone()).expect("Failed to set message sender");
         let peer_id = EntityId::random();
         relay.notify_peer_connected(peer_id);
         (relay, mock_sender, peer_id)
     }
 
-    fn subscribe(relay: &SubscriptionRelay<ModelId, MockLiveQuery>, query_id: proto::QueryId) {
+    fn subscribe(relay: &SubscriptionRelay<ComponentId, MockLiveQuery>, query_id: proto::QueryId) {
         let model_id = create_test_model_id();
         relay.subscribe_query(query_id, create_test_selection(), model_id.into(), 1, MockLiveQuery);
     }
@@ -766,7 +766,7 @@ mod tests {
     #[tokio::test]
     async fn test_new_subscription_setup() {
         let relay = SubscriptionRelay::new_test();
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
         relay.set_node(mock_sender.clone()).expect("Failed to set message sender");
 
         let query_id = proto::QueryId::new();
@@ -801,7 +801,7 @@ mod tests {
     async fn test_peer_disconnection_orphans_subscriptions() {
         let relay = SubscriptionRelay::new_test();
 
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
         relay.set_node(mock_sender.clone()).expect("Failed to set message sender");
 
         let query_id = proto::QueryId::new();
@@ -830,7 +830,7 @@ mod tests {
     #[tokio::test]
     async fn test_peer_connection_triggers_setup() {
         let relay = SubscriptionRelay::new_test();
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
         relay.set_node(mock_sender.clone()).expect("Failed to set message sender");
 
         let query_id = proto::QueryId::new();
@@ -864,7 +864,7 @@ mod tests {
     #[tokio::test]
     async fn test_failed_subscription_retry() {
         let relay = SubscriptionRelay::new_test();
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
         relay.set_node(mock_sender.clone()).expect("Failed to set message sender");
 
         let query_id = proto::QueryId::new();
@@ -910,7 +910,7 @@ mod tests {
     #[tokio::test]
     async fn test_retryable_vs_non_retryable_failures() {
         let relay = SubscriptionRelay::new_test();
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
         relay.set_node(mock_sender.clone()).expect("Failed to set message sender");
 
         let retryable_query_id = proto::QueryId::new();
@@ -955,7 +955,7 @@ mod tests {
     #[tokio::test]
     async fn test_subscription_removal() {
         let relay = SubscriptionRelay::new_test();
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
         relay.set_node(mock_sender.clone()).expect("Failed to set message sender");
 
         let query_id = proto::QueryId::new();
@@ -994,7 +994,7 @@ mod tests {
     #[tokio::test]
     async fn test_edge_cases() {
         let relay = SubscriptionRelay::new_test();
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
 
         let query_id = proto::QueryId::new();
         let model_id = create_test_model_id();
@@ -1030,7 +1030,7 @@ mod tests {
     #[tokio::test]
     async fn test_notify_unsubscribe_with_no_established_subscription() {
         let relay = SubscriptionRelay::new_test();
-        let mock_sender = Arc::new(MockMessageSender::<ModelId>::new());
+        let mock_sender = Arc::new(MockMessageSender::<ComponentId>::new());
         relay.set_node(mock_sender.clone()).expect("Failed to set message sender");
 
         let query_id = proto::QueryId::new();
@@ -1147,7 +1147,7 @@ mod tests {
     /// The retry task must not own the relay, or dropping the last handle could never stop it.
     #[tokio::test]
     async fn retry_task_does_not_keep_relay_alive() {
-        let relay = SubscriptionRelay::<ModelId, MockLiveQuery>::new_test();
+        let relay = SubscriptionRelay::<ComponentId, MockLiveQuery>::new_test();
         let weak = relay.weak();
         drop(relay);
         assert!(weak.upgrade().is_none());

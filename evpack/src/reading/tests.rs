@@ -1,6 +1,6 @@
 use super::*;
 use crate::{sample, TimestampError};
-use ankurah_core_types::SystemModel;
+use ankurah_core_types::SystemComponent;
 
 /// A path for the sample to be read under.
 fn path() -> &'static Path { Path::new("cognition/intention.evpack") }
@@ -83,8 +83,7 @@ fn a_name_reads_as_the_id_in_the_header_of_the_block_it_stands_for() {
     let id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     let text =
         format!("[{id}]\nnonce: {id}, timestamp: 1970-01-01T00:00:00.000Z\nlww: {{\n    label: \"loop\"\n    minted_for: $loop\n}}\n");
-    let own =
-        (PropertyId::System(ankurah_core_types::SystemProperty::MintedFor), Some(Value::EntityId(EntityId::from_base64(id).unwrap())));
+    let own = (PropertyId::System(ankurah_core_types::SystemProperty::MintedFor), Some(Value::Ref(EntityId::from_base64(id).unwrap())));
     assert!(matches!(&read_one(&text).unwrap()[0].operations.backends[LWW], BackendOperations::Values(values) if values[1] == own));
 }
 
@@ -127,7 +126,7 @@ fn a_block_without_a_nonce_or_a_timestamp_or_with_a_key_twice_is_refused_naming_
 fn member_may_repeat_and_keeps_the_order_written() {
     let both = sample::TEXT.replacen("member: system:model\n", "member: system:model, member: system:system\n", 1);
     let memberships = read_one(&both).unwrap().remove(0).operations.memberships;
-    assert_eq!(memberships, [ModelId::System(SystemModel::Model), ModelId::System(SystemModel::System)]);
+    assert_eq!(memberships, [ComponentId::System(SystemComponent::Model), ComponentId::System(SystemComponent::System)]);
 }
 
 #[test]

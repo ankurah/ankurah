@@ -1,4 +1,6 @@
+use ankurah::core::schema::ComponentDescriptorExt;
 use ankurah::core::test_helpers::commit_transaction;
+use ankurah::BaseComponent;
 mod common;
 
 use ankurah::{component::Mutable, core::error::RetrievalError};
@@ -43,7 +45,7 @@ async fn local_and_remote_commits_preserve_plural_membership() -> anyhow::Result
     entity.entity().add_membership(pet_model)?;
     let snapshot = entity.entity().clone();
     trx.commit().await?;
-    assert!(matches!(snapshot.add_membership(pet_model), Err(ankurah::core::property::PropertyError::TransactionClosed)));
+    assert!(matches!(snapshot.add_membership(pet_model), Err(ankurah::core::property::PropertyAccessError::TransactionClosed)));
     let membership_events = storage.dump_entity_events(entity_id).await?;
     assert!(membership_events.iter().any(|event| event
         .payload

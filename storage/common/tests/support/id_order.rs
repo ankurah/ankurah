@@ -7,7 +7,7 @@ use ankurah_core::{
     storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
     value::Value,
 };
-use ankurah_proto::{Attested, Clock, EntityId, EntityState, ModelId, State, StateBuffers};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityId, EntityState, State, StateBuffers};
 
 /// First bytes of ids beginning with `A`, `Z`, `a`, `z`, `0`, `9`, `-`, and `_` in base64.
 /// These cover the URL-safe base64 character groups in byte order. Each range comparison
@@ -38,9 +38,9 @@ pub async fn check(engine: &impl StorageEngine) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn model() -> ModelId { ModelId::EntityId(EntityId::from_bytes([101; 32])) }
+fn model() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([101; 32])) }
 
-fn other_model() -> ModelId { ModelId::EntityId(EntityId::from_bytes([102; 32])) }
+fn other_model() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([102; 32])) }
 
 /// Each case's query text, its predicate on `id`, and the range of ids it matches.
 fn cases(x: EntityId) -> [(&'static str, Predicate<Resolved>, (Bound<EntityId>, Bound<EntityId>)); 4] {
@@ -48,7 +48,7 @@ fn cases(x: EntityId) -> [(&'static str, Predicate<Resolved>, (Bound<EntityId>, 
     let compare = |operator| Predicate::Comparison {
         left: Box::new(Expr::Path(PropertyPath::id())),
         operator,
-        right: Box::new(Expr::Literal(Value::EntityId(x))),
+        right: Box::new(Expr::Literal(Value::Ref(x))),
     };
     [
         ("id > X", compare(GreaterThan), (Bound::Excluded(x), Bound::Unbounded)),

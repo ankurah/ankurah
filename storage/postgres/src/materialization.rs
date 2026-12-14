@@ -3,7 +3,7 @@ use ankurah_core::{
     property::backend::backend_from_string,
     schema::CatalogResolver,
 };
-use ankurah_proto::{Attested, EntityId, EntityState, ModelId, PropertyId};
+use ankurah_proto::{Attested, ComponentId, EntityId, EntityState, PropertyId};
 use ankurah_storage_common::naming;
 use bb8_postgres::{tokio_postgres::NoTls, PostgresConnectionManager};
 use std::{
@@ -98,7 +98,7 @@ fn property_key_text(id: &PropertyId) -> String { serde_json::to_string(id).expe
 
 impl Materialization {
     /// Open this model's materialization and restore its persistent column assignments.
-    pub(super) async fn open(engine: &Postgres, model_id: &ModelId) -> Result<Self, RetrievalError> {
+    pub(super) async fn open(engine: &Postgres, model_id: &ComponentId) -> Result<Self, RetrievalError> {
         let materialization_table_name = engine.table_for_model(model_id).await?;
         let pool = engine.pool.clone();
         let resolver = engine.resolver.clone();

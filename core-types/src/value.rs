@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use thiserror::Error;
 
-use crate::{EntityId, ValueType};
+use crate::{EntityId, LocalRefScope, RefTarget, StreamId, ValueType};
 
 mod collatable;
 
@@ -36,8 +36,9 @@ pub enum Value {
     Bool(bool),
     /// A UTF-8 string.
     String(String),
-    /// A durable entity identity.
-    EntityId(EntityId),
+    /// A reference by entity ID. Keep this tag fixed because genesis hashes include it.
+    #[serde(alias = "EntityId")]
+    Ref(EntityId),
     /// Opaque backend-defined object bytes.
     Object(Vec<u8>),
     /// Arbitrary binary bytes.
@@ -45,6 +46,47 @@ pub enum Value {
     /// A structured JSON value.
     #[serde(with = "json_as_bytes")]
     Json(serde_json::Value),
+    /// An entity in one local graph.
+    LocalRef {
+        /// The graph that allocated the slot.
+        scope: LocalRefScope,
+        /// The slot within that graph.
+        index: u32,
+    },
+    /// An entity in an identified stream.
+    StreamRef {
+        /// The stream containing the entity.
+        id: StreamId,
+        /// The slot within that stream.
+        index: u32,
+    },
+}
+
+impl From<RefTarget> for Value {
+    fn from(target: RefTarget) -> Self {
+        match target {
+            RefTarget::Entity(id) => Self::Ref(id),
+            RefTarget::Local { scope, index } => Self::LocalRef { scope, index },
+            RefTarget::IdentifiedStream { id, index } => Self::StreamRef { id, index },
+        }
+    }
+}
+
+impl TryFrom<Value> for RefTarget {
+    type Error = Value;
+    fn try_from(value: Value) -> Result<Self, Self::Error> { value.ref_target().ok_or(value) }
+}
+
+impl Value {
+    /// Return the target of a reference value, if this field is a reference.
+    pub fn ref_target(&self) -> Option<RefTarget> {
+        match *self {
+            Self::Ref(id) => Some(RefTarget::Entity(id)),
+            Self::LocalRef { scope, index } => Some(RefTarget::Local { scope, index }),
+            Self::StreamRef { id, index } => Some(RefTarget::IdentifiedStream { id, index }),
+            _ => None,
+        }
+    }
 }
 
 impl From<&Value> for Value {
@@ -66,7 +108,7 @@ from_value_variant!(i64, I64);
 from_value_variant!(f64, F64);
 from_value_variant!(bool, Bool);
 from_value_variant!(Vec<u8>, Binary);
-from_value_variant!(EntityId, EntityId);
+from_value_variant!(EntityId, Ref);
 
 impl From<&str> for Value {
     fn from(value: &str) -> Self { Self::String(value.to_owned()) }
@@ -170,7 +212,7 @@ impl Value {
             Self::F64(_) => ValueType::F64,
             Self::Bool(_) => ValueType::Bool,
             Self::String(_) => ValueType::String,
-            Self::EntityId(_) => ValueType::EntityId,
+            Self::Ref(_) | Self::LocalRef { .. } | Self::StreamRef { .. } => ValueType::Ref,
             Self::Object(_) => ValueType::Object,
             Self::Binary(_) => ValueType::Binary,
             Self::Json(_) => ValueType::Json,
@@ -189,10 +231,8 @@ impl Value {
         }
 
         match (self, target_type) {
-            (Self::String(s), ValueType::EntityId) => {
-                EntityId::from_base64(s).map(Self::EntityId).map_err(|_| CastError::InvalidFormat { value: s.clone(), target_type })
-            }
-            (Self::EntityId(id), ValueType::String) => Ok(Self::String(id.to_base64())),
+            (Self::String(s), ValueType::Ref) => parse::<RefTarget>(s, target_type, Self::from),
+            (Self::Ref(_) | Self::LocalRef { .. } | Self::StreamRef { .. }, ValueType::String) => Ok(Self::String(self.to_string())),
 
             (Self::I16(n), ValueType::I32) => Ok(Self::I32(*n as i32)),
             (Self::I16(n), ValueType::I64) => Ok(Self::I64(*n as i64)),
@@ -302,7 +342,8 @@ impl PartialOrd for Value {
             (Self::F64(a), Self::F64(b)) => a.partial_cmp(b),
             (Self::Bool(a), Self::Bool(b)) => a.partial_cmp(b),
             (Self::String(a), Self::String(b)) => a.partial_cmp(b),
-            (Self::EntityId(a), Self::EntityId(b)) => a.to_bytes().partial_cmp(&b.to_bytes()),
+            (Self::Ref(a), Self::Ref(b)) => a.partial_cmp(b),
+            (a @ (Self::Ref(_) | Self::LocalRef { .. } | Self::StreamRef { .. }), b) => a.ref_target()?.partial_cmp(&b.ref_target()?),
             (Self::Object(a), Self::Object(b)) | (Self::Binary(a), Self::Binary(b)) => a.partial_cmp(b),
             (Self::Json(a), Self::Json(b)) => a.to_string().partial_cmp(&b.to_string()),
             _ => None,
@@ -319,7 +360,9 @@ impl fmt::Display for Value {
             Self::F64(v) => write!(f, "{v:?}"),
             Self::Bool(v) => write!(f, "{v:?}"),
             Self::String(v) => write!(f, "{v:?}"),
-            Self::EntityId(v) => fmt::Display::fmt(v, f),
+            Self::Ref(id) => fmt::Display::fmt(id, f),
+            Self::LocalRef { scope, index } => fmt::Display::fmt(&RefTarget::Local { scope: *scope, index: *index }, f),
+            Self::StreamRef { id, index } => fmt::Display::fmt(&RefTarget::IdentifiedStream { id: *id, index: *index }, f),
             Self::Object(v) | Self::Binary(v) => write!(f, "{v:?}"),
             Self::Json(v) => fmt::Display::fmt(v, f),
         }
@@ -367,7 +410,7 @@ mod wasm {
                 Value::I64(v) => JsValue::from_f64(*v as f64),
                 Value::F64(v) => JsValue::from_f64(*v),
                 Value::Bool(v) => JsValue::from_bool(*v),
-                Value::EntityId(v) => JsValue::from_str(&v.to_base64()),
+                Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => JsValue::from_str(&value.to_string()),
                 Value::Object(v) | Value::Binary(v) => js_sys::Uint8Array::from(v.as_slice()).into(),
                 Value::Json(v) => serde_wasm_bindgen::to_value(v).unwrap_or(JsValue::NULL),
             }
@@ -411,6 +454,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reference_tags_preserve_existing_ids_and_round_trip_slots() {
+        let id = EntityId::from_bytes([9; 32]);
+        let mut expected = 6u32.to_le_bytes().to_vec();
+        expected.extend_from_slice(&id.to_bytes());
+        assert_eq!(bincode::serialize(&Value::Ref(id)).unwrap(), expected);
+        assert_eq!(bincode::deserialize::<Value>(&expected).unwrap(), Value::Ref(id));
+        for target in [
+            RefTarget::Entity(id),
+            RefTarget::Local { scope: LocalRefScope::new(), index: 7 },
+            RefTarget::IdentifiedStream { id: StreamId::random(), index: 7 },
+        ] {
+            let value = Value::from(target);
+            let bytes = bincode::serialize(&value).unwrap();
+            assert_eq!(bincode::deserialize::<Value>(&bytes).unwrap(), value);
+            assert_eq!(RefTarget::try_from(value.clone()).unwrap(), target);
+            assert_eq!(value.cast_to(ValueType::String).unwrap(), Value::String(target.to_string()));
+            let text = Value::String(target.to_string());
+            assert_eq!(value.value_type(), ValueType::Ref);
+            assert_eq!(text.cast_to(ValueType::Ref).unwrap(), value);
+        }
+        assert_eq!(RefTarget::try_from(Value::Bool(true)), Err(Value::Bool(true)));
+    }
+
+    #[test]
     fn castability_and_cast_implementation_stay_aligned() {
         use ValueType::*;
         let representatives = vec![
@@ -420,16 +487,19 @@ mod tests {
             Value::F64(1.0),
             Value::Bool(true),
             Value::String("1".into()),
-            Value::EntityId(crate::EntityId::random()),
+            Value::Ref(crate::EntityId::random()),
+            Value::LocalRef { scope: LocalRefScope::new(), index: 1 },
+            Value::StreamRef { id: StreamId::random(), index: 2 },
             Value::Object(vec![]),
             Value::Binary(vec![1]),
             Value::Json(serde_json::json!(1)),
             Value::Json(serde_json::json!("s")),
             Value::Json(serde_json::json!(true)),
         ];
-        let types = [I16, I32, I64, F64, Bool, String, EntityId, Object, Binary, Json];
+        let types = [I16, I32, I64, F64, Bool, String, Ref, Object, Binary, Json];
         for source in types {
             let values: Vec<_> = representatives.iter().filter(|value| value.value_type() == source).collect();
+            assert!(!values.is_empty(), "missing representative for {source:?}");
             for target in types {
                 let any = values.iter().any(|value| !matches!(value.cast_to(target), Err(CastError::IncompatibleTypes { .. })));
                 assert_eq!(source.castable_to(target), any, "{source:?} -> {target:?}");
@@ -458,9 +528,9 @@ mod tests {
     #[test]
     fn entity_ids_round_trip_through_their_base64_text() {
         let id = crate::EntityId::random();
-        assert_eq!(Value::String(id.to_base64()).cast_to(ValueType::EntityId).unwrap(), Value::EntityId(id));
-        assert_eq!(Value::EntityId(id).cast_to(ValueType::String).unwrap(), Value::String(id.to_base64()));
-        assert!(matches!(Value::String("invalid-entity-id".to_owned()).cast_to(ValueType::EntityId), Err(CastError::InvalidFormat { .. })));
+        assert_eq!(Value::String(id.to_base64()).cast_to(ValueType::Ref).unwrap(), Value::Ref(id));
+        assert_eq!(Value::Ref(id).cast_to(ValueType::String).unwrap(), Value::String(id.to_base64()));
+        assert!(matches!(Value::String("invalid-entity-id".to_owned()).cast_to(ValueType::Ref), Err(CastError::InvalidFormat { .. })));
     }
 
     #[test]

@@ -4,6 +4,7 @@
 pub mod map_conformance;
 
 use crate::internal::prelude::*;
+use crate::schema::compiled::DescriptorRegistrant;
 use crate::schema::registration::RegistrationError;
 
 pub use crate::node::handler::commit_transaction;
@@ -21,7 +22,7 @@ where
     PA: PolicyAgent + Send + Sync + 'static,
 {
     let epoch = node.system.system_epoch().ok_or(RegistrationError::SystemNotReady)?;
-    crate::schema::catalog::register::accept(&mut schema.registrant(epoch), model)
+    crate::schema::catalog::register::accept(&mut DescriptorRegistrant::new(schema, epoch), model)
 }
 
 /// Apply a fixture event as a direct extension of its parent clock, using the

@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use ankql::ast::{Comparison, ComparisonOperator, Predicate, Resolved, Selection};
 use ankql::selection::map_references;
 use ankurah_core_types::Value;
-use ankurah_proto::{EntityId, ModelId, PropertyId};
+use ankurah_proto::{ComponentId, EntityId, PropertyId};
 
 use crate::{ColumnPath, EngineColumns};
 
 /// An engine's physical table and the property columns actually present in it.
 pub struct MaterializationTable {
-    pub model: ModelId,
+    pub model: ComponentId,
     pub table: String,
     pub columns: BTreeMap<PropertyId, String>,
 }
@@ -46,7 +46,7 @@ impl MaterializationJoin {
     /// LEFT JOIN retains entities outside a materialization, so OR and NOT remain predicates.
     /// Property values are repeated in each of an entity's materializations; COALESCE
     /// reads them from whichever participating table has that entity.
-    pub fn sql(&self, entity_table: &str, properties: &[PropertyId], models: &[ModelId]) -> String {
+    pub fn sql(&self, entity_table: &str, properties: &[PropertyId], models: &[ComponentId]) -> String {
         let mut columns = vec![r#"e."id" AS "id""#.to_owned()];
         let mut joins = Vec::new();
         for model in models.iter().filter(|model| !self.tables.iter().any(|table| table.model == **model)) {
@@ -74,7 +74,7 @@ impl MaterializationJoin {
     }
 }
 
-pub fn membership_column(model: &ModelId) -> String { format!("m_{model}") }
+pub fn membership_column(model: &ComponentId) -> String { format!("m_{model}") }
 
 /// Extract an entity id range bound for SQL comparisons in byte order.
 ///
@@ -84,7 +84,7 @@ pub fn membership_column(model: &ModelId) -> String { format!("m_{model}") }
 pub fn entity_id_bound<'a>(comparison: Comparison<'a, EngineColumns>) -> Option<(ComparisonOperator, &'a EntityId)> {
     use ComparisonOperator::*;
     match comparison.path_op_lit()? {
-        (path, operator @ (GreaterThan | GreaterThanOrEqual | LessThan | LessThanOrEqual), Value::EntityId(id))
+        (path, operator @ (GreaterThan | GreaterThanOrEqual | LessThan | LessThanOrEqual), Value::Ref(id))
             if path.is_simple() && path.column == "id" =>
         {
             Some((operator, id))
@@ -116,7 +116,7 @@ mod tests {
         use ComparisonOperator::*;
         let x = EntityId::from_bytes([7; 32]);
         let column = |name: &str| Expr::Path(ColumnPath::simple(name));
-        let literal = || Expr::Literal(Value::EntityId(x));
+        let literal = || Expr::Literal(Value::Ref(x));
 
         assert_eq!(bound(column("id"), GreaterThanOrEqual, literal()), Some((GreaterThanOrEqual, x)));
         assert_eq!(bound(literal(), GreaterThan, column("id")), Some((LessThan, x)));

@@ -20,7 +20,7 @@ use ankurah_core::{
     },
 };
 use ankurah_proto::{Attestation, AttestationSet, Attested, EntityState, EventBody, EventId, State, StateBuffers, PROTOCOL_VERSION};
-use ankurah_proto::{ModelId, SystemModel};
+use ankurah_proto::{ComponentId, SystemComponent};
 
 mod id_bytes;
 pub mod sql_builder;
@@ -72,19 +72,19 @@ const FIXED_STORAGE_TABLES: &[&str] =
 
 fn quote_identifier(identifier: &str) -> String { format!(r#""{}""#, identifier.replace('"', "\"\"")) }
 
-fn system_label(model: SystemModel) -> &'static str {
+fn system_label(model: SystemComponent) -> &'static str {
     match model {
-        SystemModel::System => "_ankurah_system",
-        SystemModel::Model => "_ankurah_model",
-        SystemModel::Property => "_ankurah_property",
-        SystemModel::ModelProperty => "_ankurah_model_property",
+        SystemComponent::System => "_ankurah_system",
+        SystemComponent::Model => "_ankurah_model",
+        SystemComponent::Property => "_ankurah_property",
+        SystemComponent::ModelProperty => "_ankurah_model_property",
     }
 }
 
 /// Built-in materialization names are reserved even before their rows are
 /// inserted, so assignment order cannot let an ordinary model steal one.
 fn reserved_system_table_names() -> Vec<String> {
-    [SystemModel::System, SystemModel::Model, SystemModel::Property, SystemModel::ModelProperty]
+    [SystemComponent::System, SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty]
         .into_iter()
         .map(|model| naming::sanitize(system_label(model)))
         .collect()
@@ -93,7 +93,7 @@ fn reserved_system_table_names() -> Vec<String> {
 /// PostgreSQL implementation of the model-independent storage contract.
 pub struct Postgres {
     /// One shared schema and physical-name map per materialization.
-    materializations: SafeMap<ModelId, Arc<tokio::sync::OnceCell<Arc<Materialization>>>>,
+    materializations: SafeMap<ComponentId, Arc<tokio::sync::OnceCell<Arc<Materialization>>>>,
     pool: bb8::Pool<PostgresConnectionManager<NoTls>>,
     /// Optional labels for first-use physical name assignment.
     resolver: Arc<RwLock<Option<std::sync::Weak<dyn CatalogResolver>>>>,
@@ -161,8 +161,8 @@ impl Postgres {
         true
     }
 
-    async fn catalog_registered_label(&self, model_id: &ModelId) -> Option<String> {
-        if let ModelId::System(system) = model_id {
+    async fn catalog_registered_label(&self, model_id: &ComponentId) -> Option<String> {
+        if let ComponentId::System(system) = model_id {
             return Some(system_label(*system).to_owned());
         }
         let resolver = self.resolver.read().unwrap().as_ref().and_then(std::sync::Weak::upgrade)?;
@@ -183,7 +183,7 @@ impl Postgres {
     /// Return the immutable physical table registration for `model_id`,
     /// assigning it on first use. The Postgres-private table is authoritative:
     /// the catalog is consulted only after a durable lookup misses.
-    async fn table_for_model(&self, model_id: &ModelId) -> Result<String, RetrievalError> {
+    async fn table_for_model(&self, model_id: &ComponentId) -> Result<String, RetrievalError> {
         let client = self.pool.get().await.map_err(RetrievalError::storage)?;
         self.ensure_shared_tables(&client).await.map_err(RetrievalError::storage)?;
         let model_key = bincode::serialize(model_id).map_err(RetrievalError::storage)?;
@@ -218,12 +218,12 @@ impl Postgres {
             let is_taken =
                 |candidate: &str| taken.contains(candidate) || reserved_system_table_names().iter().any(|reserved| reserved == candidate);
             let materialization_table_name = match model_id {
-                ModelId::EntityId(id) => match desired.as_deref() {
+                ComponentId::EntityId(id) => match desired.as_deref() {
                     Some(label) => naming::dedupe_bounded(label, id, IDENTIFIER_MAX_BYTES, is_taken),
                     None => naming::fallback("m", id, is_taken),
                 }
                 .map_err(|error| RetrievalError::Other(error.to_string()))?,
-                ModelId::System(system) => {
+                ComponentId::System(system) => {
                     let fixed = naming::sanitize(system_label(*system));
                     if taken.contains(&fixed) {
                         return Err(RetrievalError::Other(format!(
@@ -342,7 +342,7 @@ impl Postgres {
     }
 
     /// Open or create the private query surface for a model.
-    async fn materialization(&self, model_id: &ModelId) -> Result<Arc<Materialization>, RetrievalError> {
+    async fn materialization(&self, model_id: &ComponentId) -> Result<Arc<Materialization>, RetrievalError> {
         self.materializations
             .get_or_default(*model_id)
             .get_or_try_init(|| async { Ok(Arc::new(Materialization::open(self, model_id).await?)) })
@@ -350,7 +350,7 @@ impl Postgres {
             .cloned()
     }
 
-    async fn associated_models<C>(&self, client: &C, entity_id: EntityId) -> Result<Vec<ModelId>, RetrievalError>
+    async fn associated_models<C>(&self, client: &C, entity_id: EntityId) -> Result<Vec<ComponentId>, RetrievalError>
     where C: GenericClient + Sync {
         let rows = client
             .query(&format!(r#"SELECT "model_key" FROM "{ENTITY_MODEL_TABLE}" WHERE "entity_id" = $1"#), &[&entity_id])
@@ -588,7 +588,7 @@ impl StorageEngine for Postgres {
     /// Non-creating durable materialization discovery. Physical table names
     /// are deliberately not reverse-resolved; the private registration table
     /// stores the logical model identities directly.
-    async fn list_materializations(&self) -> Result<Vec<ModelId>, RetrievalError> {
+    async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> {
         let client = self.pool.get().await.map_err(RetrievalError::storage)?;
         let exists = client
             .query_opt(
@@ -614,7 +614,7 @@ impl StorageEngine for Postgres {
     }
 }
 
-fn state_from_row(row: &tokio_postgres::Row, memberships: BTreeSet<ModelId>) -> Result<Attested<EntityState>, RetrievalError> {
+fn state_from_row(row: &tokio_postgres::Row, memberships: BTreeSet<ComponentId>) -> Result<Attested<EntityState>, RetrievalError> {
     let entity_id: EntityId = row.try_get("id").map_err(RetrievalError::storage)?;
     let serialized_buffers: Vec<u8> = row.try_get("state_buffer").map_err(RetrievalError::storage)?;
     let state_buffers: BTreeMap<String, Vec<u8>> = bincode::deserialize(&serialized_buffers).map_err(RetrievalError::storage)?;
@@ -790,7 +790,7 @@ mod tests {
                 entity_id: id,
                 state: State {
                     state_buffers: StateBuffers::default(),
-                    memberships: [ModelId::System(SystemModel::Model)].into(),
+                    memberships: [ComponentId::System(SystemComponent::Model)].into(),
                     head: Clock::genesis(EventId::from_bytes([1; 32])),
                 },
             },
@@ -806,7 +806,7 @@ mod tests {
         let selected = snapshot.query_one("SELECT id FROM _ankurah_model", &[]).await?.get(0);
         let mut after = before.clone();
         after.payload.state.head = Clock::new(vec![(2, EventId::from_bytes([2; 32]))]).unwrap();
-        after.payload.state.memberships.insert(ModelId::System(SystemModel::Property));
+        after.payload.state.memberships.insert(ComponentId::System(SystemComponent::Property));
         let mut transaction = engine.transaction();
         transaction.set_state(&before.payload.state.head, &after).await?;
         let result = transaction.commit().await?;

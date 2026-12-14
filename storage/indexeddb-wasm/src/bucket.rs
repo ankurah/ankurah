@@ -11,7 +11,7 @@ use ankurah_core::{
     schema::CatalogResolver,
     selection::filter::evaluate_predicate,
     value::{Value, ValueType},
-    ModelId,
+    ComponentId,
 };
 use ankurah_proto::{self as proto, Attested, EntityState};
 use send_wrapper::SendWrapper;
@@ -34,7 +34,7 @@ use futures::StreamExt;
 /// property fields are likewise addressed through its durable property map.
 pub struct IndexedDBBucket {
     pub(crate) db: Database,
-    pub(crate) model_id: ModelId,
+    pub(crate) model_id: ComponentId,
     pub(crate) materialization_name: String,
     /// Serializes query planning and index creation for this materialization.
     pub(crate) mutex: tokio::sync::Mutex<()>,
@@ -89,7 +89,7 @@ pub(crate) struct PreparedIndexedDbMaterialization {
 const RESERVED_FIELDS: [&str; 2] = ["id", "__materialization"];
 
 /// Store key for a property identity's field-name assignment in a model:
-/// `model\0{serialized ModelId}\0{serialized PropertyId}`. The suffix is the property's durable
+/// `model\0{serialized ComponentId}\0{serialized PropertyId}`. The suffix is the property's durable
 /// serde identity (JSON, see [`property_key_text`]) -- NOT an `EntityId` -- so
 /// the write side (a backend's `property_values()` id) and the read side (a
 /// `PropertyId` off the resolved AST) address the byte-identical row, and a
@@ -98,16 +98,16 @@ const RESERVED_FIELDS: [&str; 2] = ["id", "__materialization"];
 /// whole slice is one prefix range; serialized model ids carry no raw NUL and
 /// JSON escapes any
 /// control byte, so the NUL cleanly separates the scope from the identity suffix.
-fn property_columns_prefix(model: &ModelId) -> String {
-    format!("model\0{}\0", serde_json::to_string(model).expect("ModelId always serializes"))
+fn property_columns_prefix(model: &ComponentId) -> String {
+    format!("model\0{}\0", serde_json::to_string(model).expect("ComponentId always serializes"))
 }
 
-fn property_columns_key(model: &ModelId, id: &PropertyId) -> String {
+fn property_columns_key(model: &ComponentId, id: &PropertyId) -> String {
     format!("{}{}", property_columns_prefix(model), property_key_text(id))
 }
 
-fn property_field_key(model: &ModelId, field: &str) -> String {
-    format!("field\0{}\0{field}", serde_json::to_string(model).expect("ModelId always serializes"))
+fn property_field_key(model: &ComponentId, field: &str) -> String {
+    format!("field\0{}\0{field}", serde_json::to_string(model).expect("ComponentId always serializes"))
 }
 
 fn decode_property_column_row(prefix: &str, key: &str, column: PropertyColumn) -> Result<(PropertyId, PropertyColumn), MutationError> {
@@ -309,7 +309,7 @@ impl IndexedDBBucket {
             let store = transaction.object_store("property_columns").require("get property_columns store")?;
 
             // This model's rows are exactly the keys under its serialized
-            // ModelId prefix; the serialized-PropertyId suffix is JSON
+            // ComponentId prefix; the serialized-PropertyId suffix is JSON
             // (all chars sort below U+FFFF), so this bound captures the slice and
             // nothing else.
             let prefix = property_columns_prefix(&self.model_id);
@@ -632,7 +632,7 @@ struct IdbRecord<'a> {
     field_types: &'a BTreeMap<String, ValueType>,
     id: ankurah_proto::EntityId,
     object: Object,
-    memberships: BTreeSet<ModelId>,
+    memberships: BTreeSet<ComponentId>,
 }
 
 impl IdbRecord<'_> {
@@ -643,10 +643,12 @@ impl IdbRecord<'_> {
 }
 
 impl ankurah_core::selection::filter::ValueLookup<EngineColumns> for IdbRecord<'_> {
-    fn is_member_of(&self, model: &ModelId) -> Result<bool, ankurah_core::selection::filter::Error> { Ok(self.memberships.contains(model)) }
+    fn is_member_of(&self, model: &ComponentId) -> Result<bool, ankurah_core::selection::filter::Error> {
+        Ok(self.memberships.contains(model))
+    }
 
     fn value_at(&self, path: &ColumnPath) -> Option<ankurah_core::value::Value> {
-        let value = if path.column == "id" { ankurah_core::value::Value::EntityId(self.id) } else { self.field_value(&path.column)? };
+        let value = if path.column == "id" { ankurah_core::value::Value::Ref(self.id) } else { self.field_value(&path.column)? };
         if path.subpath.is_empty() {
             Some(value)
         } else {
@@ -666,7 +668,7 @@ mod tests {
 
     #[test]
     fn corrupt_property_column_rows_are_rejected() {
-        let model = ModelId::EntityId(EntityId::from_bytes([4; EntityId::BYTE_LEN]));
+        let model = ComponentId::EntityId(EntityId::from_bytes([4; EntityId::BYTE_LEN]));
         let prefix = property_columns_prefix(&model);
         let error = decode_property_column_row(
             &prefix,

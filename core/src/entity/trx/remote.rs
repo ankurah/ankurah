@@ -9,7 +9,7 @@ use crate::{
     },
     error::{MutationError, RetrievalError, StateError},
     event_dag::EventLayers,
-    property::PropertyError,
+    property::PropertyAccessError,
     retrieval::{GetEvents, GetState},
     schema::SystemEpoch,
 };
@@ -61,7 +61,7 @@ impl RemoteTrxEntity {
     }
 
     /// Fork a resident entity; committing the fork applies its events to that entity.
-    pub(crate) fn edit(entity: &Entity) -> Result<Self, PropertyError> {
+    pub(crate) fn edit(entity: &Entity) -> Result<Self, PropertyAccessError> {
         let upstream = entity.resident()?;
         let data = TrxEntityData::new(upstream.state.fork(), upstream.system_epoch());
         let base_head = data.state.head();

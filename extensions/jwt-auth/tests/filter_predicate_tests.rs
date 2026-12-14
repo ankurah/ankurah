@@ -255,7 +255,7 @@ struct Post {
 }
 
 impl Filterable for Post {
-    fn is_member_of(&self, model: &proto::ModelId) -> Result<bool, ankurah_core::selection::filter::Error> {
+    fn is_member_of(&self, model: &proto::ComponentId) -> Result<bool, ankurah_core::selection::filter::Error> {
         Ok(*model == common::model("post"))
     }
     fn value(&self, property: &ankql::ast::PropertyId) -> Option<Value> {

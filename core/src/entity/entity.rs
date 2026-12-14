@@ -1,12 +1,13 @@
-use super::{proxy::EntityProxy, set::Registration, state::EntityState};
+use super::{proxy::EntityProxy, set::Registration, state::EntityState, EntityAndContext, LocalTrxEntity};
 use crate::{
-    component::View,
+    component::ComponentViews,
+    context::Context,
     error::{MutationError, RetrievalError, StateError},
-    property::PropertyError,
+    property::PropertyAccessError,
     schema::SystemEpoch,
     value::Value,
 };
-use ankurah_proto::{Clock, EntityId, EntityState as ProtoEntityState, ModelId, PropertyId, State};
+use ankurah_proto::{Clock, ComponentId, EntityId, EntityState as ProtoEntityState, PropertyId, State};
 use ankurah_signals::broadcast::Broadcast;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -56,15 +57,20 @@ impl Entity {
 
     /// Component memberships visible through this handle, including transaction-local additions.
     /// A rolled-back creation has none.
-    pub fn memberships(&self) -> BTreeSet<ModelId> { self.with_state(EntityState::memberships).unwrap_or_default() }
+    pub fn memberships(&self) -> BTreeSet<ComponentId> { self.with_state(EntityState::memberships).unwrap_or_default() }
 
-    pub fn has_membership(&self, model: &ModelId) -> bool { self.memberships().contains(model) }
+    pub fn has_membership(&self, model: &ComponentId) -> bool { self.memberships().contains(model) }
 
-    /// This entity seen through `V`'s component. Fails with `MissingComponent` if the entity lacks that component,
-    /// `UnboundDeclaration` if this node has not bound `V`'s model at the entity's epoch, and a `TransactionClosed`
-    /// property error for a creation whose transaction rolled back. A cast cannot register a model: a query
-    /// on `V`, or `Context::resolve_model_id` for its model, must have bound it on this node.
-    pub fn cast<V: View>(&self) -> Result<V, RetrievalError> { V::from_entity(self.clone()) }
+    /// View one component or a tuple of components through the supplied context.
+    /// References on each view use that same context.
+    ///
+    /// A missing component returns `MissingComponent`. Casting does not register components.
+    /// If a binding is missing at this entity's epoch, the cast returns `UnboundDeclaration`.
+    /// Use a query or `Context::resolve_model_id` to bind it first. A rolled-back creation
+    /// returns a `TransactionClosed` property error.
+    pub fn cast<V: ComponentViews>(&self, context: &Context) -> Result<V, RetrievalError> {
+        V::views_of(EntityAndContext::new(self.clone(), context.clone()))
+    }
 
     /// Whether this handle still has an entity to read; false only for a creation whose transaction rolled back.
     pub fn is_alive(&self) -> bool { self.with_state(|_| ()).is_ok() }
@@ -77,17 +83,17 @@ impl Entity {
         Ok(ProtoEntityState { entity_id: self.id(), state: self.to_state()? })
     }
 
-    pub fn values(&self) -> Result<Vec<(PropertyId, Option<Value>)>, PropertyError> { self.with_state(EntityState::values) }
+    pub fn values(&self) -> Result<Vec<(PropertyId, Option<Value>)>, PropertyAccessError> { self.with_state(EntityState::values) }
 
-    pub fn property_value(&self, property: &PropertyId) -> Result<Option<Value>, PropertyError> {
+    pub fn property_value(&self, property: &PropertyId) -> Result<Option<Value>, PropertyAccessError> {
         if *property == PropertyId::Id {
-            return Ok(Some(Value::EntityId(self.id())));
+            return Ok(Some(Value::Ref(self.id())));
         }
         self.with_state(|state| state.value(property))
     }
 
     /// Read a backend's property value through the resident entity or this view's transaction proxy.
-    pub fn read_property(&self, backend: &str, property: &PropertyId) -> Result<Option<Value>, PropertyError> {
+    pub fn read_property(&self, backend: &str, property: &PropertyId) -> Result<Option<Value>, PropertyAccessError> {
         self.with_state(|state| state.read_property(backend, property))
     }
 
@@ -98,15 +104,22 @@ impl Entity {
         }
     }
 
-    pub(super) fn with_state<T>(&self, read: impl FnOnce(&EntityState) -> T) -> Result<T, PropertyError> {
+    pub(super) fn with_state<T>(&self, read: impl FnOnce(&EntityState) -> T) -> Result<T, PropertyAccessError> {
         match &self.0 {
             Handle::Resident(entity) => Ok(read(&entity.state)),
             Handle::Proxy(proxy) => proxy.with_state(read),
         }
     }
 
+    pub(crate) fn local_trx_entity(&self) -> Option<LocalTrxEntity> {
+        match &self.0 {
+            Handle::Proxy(proxy) => proxy.local_trx_entity(),
+            Handle::Resident(_) => None,
+        }
+    }
+
     /// The committed entity this handle reads; fails while it reads uncommitted state or after its creation rolled back.
-    pub(crate) fn resident(&self) -> Result<Arc<EntityInner>, PropertyError> {
+    pub(crate) fn resident(&self) -> Result<Arc<EntityInner>, PropertyAccessError> {
         match &self.0 {
             Handle::Resident(entity) => Ok(entity.clone()),
             Handle::Proxy(proxy) => proxy.resident(),
@@ -140,14 +153,14 @@ impl std::fmt::Display for Entity {
 
 impl crate::reactor::AbstractEntity for Entity {
     fn id(&self) -> EntityId { self.id() }
-    fn memberships(&self) -> BTreeSet<ModelId> { self.memberships() }
+    fn memberships(&self) -> BTreeSet<ComponentId> { self.memberships() }
     fn value(&self, property: &PropertyId) -> Option<Value> { self.property_value(property).ok().flatten() }
 }
 
 impl crate::selection::filter::Filterable for Entity {
     fn value(&self, property: &PropertyId) -> Option<Value> { self.property_value(property).ok().flatten() }
 
-    fn is_member_of(&self, model: &ModelId) -> Result<bool, crate::selection::filter::Error> {
+    fn is_member_of(&self, model: &ComponentId) -> Result<bool, crate::selection::filter::Error> {
         self.with_state(|state| state.memberships().contains(model))
             .map_err(|_| crate::selection::filter::Error::UnsupportedExpression("entity was rolled back"))
     }

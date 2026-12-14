@@ -108,7 +108,7 @@ pub fn build_continuation_predicate<E: AbstractEntity>(
     let id_exclusion = Predicate::Comparison {
         left: Box::new(Expr::Path(ankql::ast::PropertyPath::id())),
         operator: ComparisonOperator::NotEqual,
-        right: Box::new(Expr::Literal(Value::EntityId(last_entity.id()))),
+        right: Box::new(Expr::Literal(Value::Ref(last_entity.id()))),
     };
     gap_conditions.push(id_exclusion);
 
@@ -147,13 +147,13 @@ mod tests {
         use crate::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
         struct FixtureResolver;
         impl ModelResolver for FixtureResolver {
-            fn resolve_property(&self, _model: &proto::ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+            fn resolve_property(&self, _model: &proto::ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
                 let id = prop(name);
                 let value_type = if id == prop("age") { crate::value::ValueType::I32 } else { crate::value::ValueType::String };
                 Ok(Some(ResolvedProperty { id, value_type }))
             }
         }
-        let model = proto::ModelId::EntityId(proto::EntityId::from_bytes([0x77; 32]));
+        let model = proto::ComponentId::EntityId(proto::EntityId::from_bytes([0x77; 32]));
         resolve_selection(&model, &FixtureResolver, selection).unwrap()
     }
 
@@ -172,7 +172,7 @@ mod tests {
     }
 
     impl AbstractEntity for TestEntity {
-        fn memberships(&self) -> std::collections::BTreeSet<proto::ModelId> { Default::default() }
+        fn memberships(&self) -> std::collections::BTreeSet<proto::ComponentId> { Default::default() }
 
         fn id(&self) -> proto::EntityId { self.id }
 

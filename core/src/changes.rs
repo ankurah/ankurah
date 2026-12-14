@@ -1,8 +1,8 @@
 use crate::{
-    component::{Component, ComponentViews, View},
+    component::{ComponentViews, View},
     entity::Entity,
-    error::RetrievalError,
     reactor::ChangeNotification,
+    BaseComponent,
 };
 use ankurah_proto::{Attested, Event};
 
@@ -174,24 +174,6 @@ where I: View + Clone + 'static
         use ankurah_signals::Peek;
         let results = self.resultset.peek().len();
         write!(f, "ChangeSet({results} results): {}", self.changes.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(", "))
-    }
-}
-
-// Note: ChangeSet<Entity> conversion removed since Entity doesn't implement View
-// and ChangeSet is no longer used by Reactor
-
-impl<I> TryFrom<ItemChange<Entity>> for ItemChange<I>
-where I: View
-{
-    type Error = RetrievalError;
-
-    fn try_from(change: ItemChange<Entity>) -> Result<Self, RetrievalError> {
-        Ok(match change {
-            ItemChange::Initial { item } => ItemChange::Initial { item: I::from_entity(item)? },
-            ItemChange::Add { item, events } => ItemChange::Add { item: I::from_entity(item)?, events },
-            ItemChange::Update { item, events } => ItemChange::Update { item: I::from_entity(item)?, events },
-            ItemChange::Remove { item, events } => ItemChange::Remove { item: I::from_entity(item)?, events },
-        })
     }
 }
 

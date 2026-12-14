@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ankurah_core_types::Value;
-use ankurah_proto::{self as proto, EntityId, ModelId, PropertyId, SystemModel};
+use ankurah_proto::{self as proto, ComponentId, EntityId, PropertyId, SystemComponent};
 
 use super::{CatalogManager, SysModelPropertyRow, SysModelRow, SysPropertyRow};
 use crate::error::RetrievalError;
@@ -148,7 +148,7 @@ where
                 if row.name == name {
                     plan.existing.push(id);
                 } else {
-                    plan.updates.push(planned(ModelId::System(SystemModel::Model), id, "name", string(&row.name), string(&name)));
+                    plan.updates.push(planned(ComponentId::System(SystemComponent::Model), id, "name", string(&row.name), string(&name)));
                     transaction.get::<SysModelRow>(&id).await?.name()?.set(&name)?;
                     row.name = name.clone();
                 }
@@ -202,7 +202,7 @@ where
                                 let mutable = transaction.get::<SysPropertyRow>(&id).await?;
                                 let name = property.name().to_string();
                                 plan.updates.push(planned(
-                                    ModelId::System(SystemModel::Property),
+                                    ComponentId::System(SystemComponent::Property),
                                     id,
                                     "name",
                                     string(&row.name),
@@ -364,7 +364,7 @@ pub(super) fn resolve_local<R: Registrant>(catalog: &CatalogManager, registrant:
         let id = match field.explicit_id() {
             Some(id) => id,
             None => match catalog
-                .try_resolve(&proto::ModelId::EntityId(model), field.name())
+                .try_resolve(&proto::ComponentId::EntityId(model), field.name())
                 .map_err(RetrievalError::from)?
                 .ok_or_else(unbound)?
             {
@@ -417,7 +417,7 @@ fn member_property(
     model: EntityId,
     name: &str,
 ) -> Result<Option<((EntityId, SysPropertyRow), (EntityId, bool))>, RegistrationError> {
-    let resolved = catalog.try_resolve(&proto::ModelId::EntityId(model), name)?;
+    let resolved = catalog.try_resolve(&proto::ComponentId::EntityId(model), name)?;
     let Some(PropertyId::EntityId(property)) = resolved else { return Ok(None) };
     let (Some(row), Some((membership, membership_row))) = (catalog.property_by_id(&property)?, catalog.membership(&model, &property)?)
     else {
@@ -457,7 +457,7 @@ async fn set_membership_optional(
         plan.existing.push(membership);
     } else {
         plan.updates.push(planned(
-            ModelId::System(SystemModel::ModelProperty),
+            ComponentId::System(SystemComponent::ModelProperty),
             membership,
             "optional",
             Some(Value::Bool(current)),
@@ -469,7 +469,7 @@ async fn set_membership_optional(
 }
 
 /// Describe a catalog field change for the registration policy check.
-fn planned(collection: crate::ModelId, entity: EntityId, field: &str, from: Option<Value>, to: Option<Value>) -> PlannedUpdate {
+fn planned(collection: crate::ComponentId, entity: EntityId, field: &str, from: Option<Value>, to: Option<Value>) -> PlannedUpdate {
     PlannedUpdate { collection, entity, field: field.to_string(), from, to }
 }
 

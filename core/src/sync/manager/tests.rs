@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ankql::ast::{ComparisonOperator, Expr, OrderByItem, OrderDirection, Predicate, Resolved, Selection};
 use ankurah_core_types::{EntityId, PropertyId, Value, ValueType};
 use ankurah_digest_tree::{DigestGroup, DigestTreeView, Encode, LtHash16, MemberId, Payload, Ristretto255};
-use ankurah_proto::{Attested, Clock, EntityState, EventId, ModelId, State, StateBuffers, SystemModel, SystemProperty};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityState, EventId, State, StateBuffers, SystemComponent, SystemProperty};
 use futures::TryStreamExt;
 
 use super::*;
@@ -20,7 +20,7 @@ mod lifetime;
 mod maintenance;
 mod opening;
 
-fn model() -> ModelId { ModelId::EntityId(EntityId::from_bytes([80; 32])) }
+fn model() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([80; 32])) }
 fn score() -> PropertyId { PropertyId::EntityId(EntityId::from_bytes([90; 32])) }
 fn active() -> PropertyId { PropertyId::EntityId(EntityId::from_bytes([91; 32])) }
 
@@ -38,11 +38,11 @@ impl EntityVersion for Version {
 }
 
 impl Filterable for Version {
-    fn is_member_of(&self, selected: &ModelId) -> Result<bool, FilterError> { Ok(*selected == model()) }
+    fn is_member_of(&self, selected: &ComponentId) -> Result<bool, FilterError> { Ok(*selected == model()) }
 
     fn value(&self, property: &PropertyId) -> Option<Value> {
         match *property {
-            PropertyId::Id => Some(Value::EntityId(self.id)),
+            PropertyId::Id => Some(Value::Ref(self.id)),
             property if property == score() => Some(Value::I64(self.score)),
             property if property == active() => self.active.map(Value::Bool),
             _ => None,
@@ -90,7 +90,7 @@ fn selection(active_only: bool, limit: Option<u64>, descending: bool) -> Selecti
 
 fn state(
     id: EntityId,
-    membership: ModelId,
+    membership: ComponentId,
     values: impl IntoIterator<Item = (PropertyId, Value)>,
 ) -> anyhow::Result<Attested<EntityState>> {
     let backend = LWWBackend::new();
@@ -115,7 +115,7 @@ fn property_state(property: PropertyId, name: &str, value_type: &str) -> anyhow:
     let PropertyId::EntityId(id) = property else { unreachable!("fixture catalog properties have entity ids") };
     state(
         id,
-        ModelId::System(SystemModel::Property),
+        ComponentId::System(SystemComponent::Property),
         [
             (PropertyId::System(SystemProperty::Name), Value::String(name.into())),
             (PropertyId::System(SystemProperty::Backend), Value::String("lww".into())),

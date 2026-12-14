@@ -3,46 +3,54 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
-use ankurah_proto::{Attested, Event, ModelId, SystemModel};
+use ankurah_proto::{Attested, ComponentId, Event, SystemComponent};
 use ankurah_signals::{Mut, Wait};
 
-use super::register::{Registrant, RegistrantProperty};
-use super::{CatalogManager, SysModelPropertyRowView, SysModelRowView, SysPropertyRowView};
-use crate::component::View;
+use super::{CatalogManager, SysModelPropertyRow, SysModelRow, SysPropertyRow};
+use crate::component::Component;
 use crate::context::ContextAuth;
 use crate::entity::Entity;
 use crate::error::MutationError;
 use crate::node::Node;
 use crate::policy::{ContextPolicy, PolicyAgent};
-use crate::schema::compiled::{ComponentStructDescriptor, DescriptorRegistrant};
 use crate::schema::registration::{PlannedModelPropertyMembership, RegistrationError, RegistrationPlan};
+use crate::schema::ComponentStructDescriptor;
 use crate::schema::SystemEpoch;
 use crate::storage::StorageEngine;
 use crate::transaction::remote::RemoteTransaction;
 
 impl CatalogManager {
-    /// Install and bind a mint locally. The hook's writes share the import's storage transaction.
+    pub(crate) fn mint_installed(&self, schema: &ComponentStructDescriptor) -> bool {
+        self.installed_mints.read().unwrap().contains(&schema.build_id)
+    }
+
+    /// Install a mint locally. The hook's writes share the import's storage transaction.
     pub(crate) async fn install<SE, PA>(
         &self,
         node: &Node<SE, PA>,
         schema: &'static ComponentStructDescriptor,
         epoch: SystemEpoch,
-        events: Vec<Event>,
+        minted: &[u8],
     ) -> Result<(), RegistrationError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
     {
+        if self.mint_installed(schema) {
+            return Ok(());
+        }
         tokio::select! {
             () = self.local_ready.wait_value(true) => {}
             reason = node.system.wait_halted() => return Err(reason.into()),
         }
         let _allocator = self.allocator.lock().await;
         node.system.check_not_halted()?;
-        if schema.resolved.get(epoch).is_ok() {
+        if self.mint_installed(schema) {
             return Ok(());
         }
 
+        let events: Vec<Event> =
+            bincode::deserialize(minted).map_err(|source| RegistrationError::Mint { collection: schema.label.to_string(), source })?;
         let policy = ContextPolicy::new(&node.policy_agent, ContextAuth::<Mut<Vec<PA::ContextData>>>::Privileged);
         let mut import = RemoteTransaction::new(node, &policy);
         let mut ids = BTreeSet::new();
@@ -54,7 +62,7 @@ impl CatalogManager {
         }
         let all = definitions(ids.iter().map(|id| import.entity(id).expect("event was applied")))?;
         let plan = definitions(import.created_entities())?;
-        let mut binding = self.bind_mint(schema, epoch, &all)?;
+        self.validate_mint(schema, &all)?;
 
         let transaction = node.privileged_context().begin();
         let _authoring = if plan.is_noop() {
@@ -86,18 +94,12 @@ impl CatalogManager {
         for (local, committed) in authored {
             local.committed(&committed)?;
         }
-        // Binding cells are permanent for this epoch: publish them only after storage succeeds.
-        binding.finish()
+        self.installed_mints.write().unwrap().insert(schema.build_id);
+        Ok(())
     }
 
-    fn bind_mint(
-        &self,
-        schema: &'static ComponentStructDescriptor,
-        epoch: SystemEpoch,
-        definitions: &RegistrationPlan,
-    ) -> Result<DescriptorRegistrant, RegistrationError> {
-        let mut binding = schema.registrant(epoch);
-        let model = binding.explicit_id().ok_or_else(|| invalid(schema, "missing model identity"))?;
+    fn validate_mint(&self, schema: &ComponentStructDescriptor, definitions: &RegistrationPlan) -> Result<(), RegistrationError> {
+        let model = schema.explicit_id.ok_or_else(|| invalid(schema, "missing model identity"))?;
         let (_, row) =
             definitions.creates_models.iter().find(|(id, _)| *id == model).ok_or_else(|| invalid(schema, "missing model definition"))?;
         if row.label.starts_with(crate::schema::RESERVED_COLLECTION_PREFIX) {
@@ -126,8 +128,8 @@ impl CatalogManager {
                 return Err(RegistrationError::PropertyNameTaken { collection: schema.label.into(), name: property.name });
             }
         }
-        for (index, field) in schema.properties.iter().enumerate() {
-            let id = field.explicit_id().ok_or_else(|| invalid(schema, "missing property identity"))?;
+        for field in schema.properties {
+            let id = field.explicit_id.ok_or_else(|| invalid(schema, "missing property identity"))?;
             let (_, property) = definitions
                 .creates_properties
                 .iter()
@@ -148,10 +150,11 @@ impl CatalogManager {
                 .iter()
                 .find(|link| link.model == model && link.property == id)
                 .ok_or_else(|| invalid(schema, "missing model-property membership"))?;
-            binding.set_property(index, id, property.clone(), link.id, link.optional)?;
+            if link.optional != field.optional {
+                return Err(invalid(schema, "property optionality disagrees with the mint"));
+            }
         }
-        binding.set_model(model, row.clone())?;
-        Ok(binding)
+        Ok(())
     }
 }
 
@@ -162,14 +165,10 @@ fn definitions(entities: impl Iterator<Item = Entity>) -> Result<RegistrationPla
         let id = entity.id();
         for membership in entity.memberships() {
             match membership {
-                ModelId::System(SystemModel::Model) => {
-                    plan.creates_models.push((id, SysModelRowView::from_entity(entity.clone())?.to_component()?))
-                }
-                ModelId::System(SystemModel::Property) => {
-                    plan.creates_properties.push((id, SysPropertyRowView::from_entity(entity.clone())?.to_component()?))
-                }
-                ModelId::System(SystemModel::ModelProperty) => {
-                    let link = SysModelPropertyRowView::from_entity(entity.clone())?.to_component()?;
+                ComponentId::System(SystemComponent::Model) => plan.creates_models.push((id, SysModelRow::from_entity(&entity)?)),
+                ComponentId::System(SystemComponent::Property) => plan.creates_properties.push((id, SysPropertyRow::from_entity(&entity)?)),
+                ComponentId::System(SystemComponent::ModelProperty) => {
+                    let link = SysModelPropertyRow::from_entity(&entity)?;
                     plan.creates_memberships.push(PlannedModelPropertyMembership {
                         id,
                         model: link.model,

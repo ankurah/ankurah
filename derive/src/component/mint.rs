@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ankurah_core_types::{EntityId, ModelId, PropertyId, SystemModel, SystemProperty, Value};
+use ankurah_core_types::{ComponentId, EntityId, PropertyId, SystemComponent, SystemProperty, Value};
 use ankurah_evpack::{BackendOperations, Block, Genesis, LWW};
 
 mod events;
@@ -35,6 +35,7 @@ pub struct MintedProperty {
     pub id: EntityId,
     /// Whether an entity of the model may lack the property.
     pub optional: bool,
+    pub value_type: Option<String>,
 }
 
 impl Mint {
@@ -73,7 +74,7 @@ fn defined(file: &str, blocks: &[Block]) -> Result<Defined, String> {
     let models = blocks
         .iter()
         .flat_map(|block| &block.genesis.operations.memberships)
-        .filter(|model| **model == ModelId::System(SystemModel::Model))
+        .filter(|model| **model == ComponentId::System(SystemComponent::Model))
         .count();
     if models != 1 {
         return Err(format!("{file} defines {models} models, and a mint defines one"));
@@ -86,15 +87,16 @@ fn defined(file: &str, blocks: &[Block]) -> Result<Defined, String> {
         }
     }
     let members_of = |model| definitions.iter().filter(move |definition| definition.member_of == model);
-    let model = members_of(SystemModel::Model).next().expect("one inspected model definition");
+    let model = members_of(SystemComponent::Model).next().expect("one inspected model definition");
     // A model's definition that lacks either is one no catalog reads.
     let (Some(label), Some(_name)) = (model.text(SystemProperty::Label), model.text(SystemProperty::Name)) else {
         return Err(format!("{file} does not state both the label and the name of its model"));
     };
 
-    let defined: BTreeMap<EntityId, &Definition> = members_of(SystemModel::Property).map(|property| (property.entity, property)).collect();
+    let defined: BTreeMap<EntityId, &Definition> =
+        members_of(SystemComponent::Property).map(|property| (property.entity, property)).collect();
     let mut properties = BTreeMap::new();
-    let links = members_of(SystemModel::ModelProperty).filter(|link| link.entity(SystemProperty::Model) == Some(model.entity));
+    let links = members_of(SystemComponent::ModelProperty).filter(|link| link.entity(SystemProperty::Model) == Some(model.entity));
     for link in links {
         // A property that another file defines has no name here, so no field takes it from this file.
         let Some(property) = link.entity(SystemProperty::Property).and_then(|id| defined.get(&id)) else { continue };
@@ -102,7 +104,8 @@ fn defined(file: &str, blocks: &[Block]) -> Result<Defined, String> {
             let property = property.entity;
             return Err(format!("{file} does not state both the name of the property {property} and whether it is optional"));
         };
-        let minted = MintedProperty { id: property.entity, optional };
+        let minted =
+            MintedProperty { id: property.entity, optional, value_type: property.text(SystemProperty::ValueType).map(str::to_owned) };
         if properties.insert(name.to_owned(), minted).is_some() {
             return Err(format!("{file} gives its model two properties named `{name}`"));
         }
@@ -114,21 +117,18 @@ fn defined(file: &str, blocks: &[Block]) -> Result<Defined, String> {
 /// the values it states.
 struct Definition<'g> {
     entity: EntityId,
-    member_of: SystemModel,
+    member_of: SystemComponent,
     values: &'g [(PropertyId, Option<Value>)],
 }
 
 impl<'g> Definition<'g> {
     fn from_genesis(genesis: &'g Genesis) -> Result<Option<Self>, &'static str> {
-        if !genesis
-            .operations
-            .memberships
-            .iter()
-            .any(|model| matches!(model, ModelId::System(SystemModel::Model | SystemModel::Property | SystemModel::ModelProperty)))
-        {
+        if !genesis.operations.memberships.iter().any(|model| {
+            matches!(model, ComponentId::System(SystemComponent::Model | SystemComponent::Property | SystemComponent::ModelProperty))
+        }) {
             return Ok(None);
         }
-        let [ModelId::System(member_of)] = genesis.operations.memberships[..] else {
+        let [ComponentId::System(member_of)] = genesis.operations.memberships[..] else {
             return Err("a catalog definition must have exactly one system membership");
         };
         let Some(BackendOperations::Values(values)) = genesis.operations.backends.get(LWW) else {
@@ -150,7 +150,7 @@ impl<'g> Definition<'g> {
 
     fn entity(&self, property: SystemProperty) -> Option<EntityId> {
         match self.value(property)? {
-            Value::EntityId(id) => Some(*id),
+            Value::Ref(id) => Some(*id),
             _ => None,
         }
     }
@@ -204,6 +204,7 @@ mod tests {
         };
         assert_eq!(stated("title"), (id('t'), false));
         assert_eq!(stated("year"), (id('y'), true));
+        assert_eq!(mint.properties["title"].value_type.as_deref(), Some("string"));
         assert_eq!(mint.properties.len(), 2);
     }
 
@@ -222,7 +223,7 @@ mod tests {
         let mut opaque = blocks.clone();
         opaque[1].genesis.operations.backends.insert(LWW.to_owned(), BackendOperations::Bytes(vec![0]));
         let mut mixed = blocks;
-        mixed[1].genesis.operations.memberships.push(ModelId::System(SystemModel::Property));
+        mixed[1].genesis.operations.memberships.push(ComponentId::System(SystemComponent::Property));
         for blocks in [opaque, mixed] {
             let error = defined("album.evpack", &blocks).err().unwrap();
             assert_eq!(error, "album.evpack defines 2 models, and a mint defines one");
@@ -240,7 +241,7 @@ mod tests {
             assert_eq!(error, format!("album.evpack:{}: a catalog definition must state its lww values as text", blocks[index].line));
 
             let mut mixed = blocks.clone();
-            mixed[index].genesis.operations.memberships.push(ModelId::EntityId(EntityId::from_base64(&id('X')).unwrap()));
+            mixed[index].genesis.operations.memberships.push(ComponentId::EntityId(EntityId::from_base64(&id('X')).unwrap()));
             let error = defined("album.evpack", &mixed).err().unwrap();
             assert_eq!(error, format!("album.evpack:{}: a catalog definition must have exactly one system membership", blocks[index].line));
         }

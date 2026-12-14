@@ -1,7 +1,7 @@
 use super::state::EntityInnerState;
 use crate::{error::RetrievalError, selection::filter::Filterable, value::Value};
 use ankql::ast::PropertyId;
-use ankurah_proto::{Clock, EntityId, ModelId, State};
+use ankurah_proto::{Clock, ComponentId, EntityId, State};
 
 /// Reconstituted state for predicate evaluation, not registered with a node.
 pub struct TemporaryEntity {
@@ -22,11 +22,13 @@ impl TemporaryEntity {
 }
 
 impl Filterable for TemporaryEntity {
-    fn is_member_of(&self, model: &ModelId) -> Result<bool, crate::selection::filter::Error> { Ok(self.state.memberships.contains(model)) }
+    fn is_member_of(&self, model: &ComponentId) -> Result<bool, crate::selection::filter::Error> {
+        Ok(self.state.memberships.contains(model))
+    }
 
     fn value(&self, property: &PropertyId) -> Option<Value> {
         if *property == PropertyId::Id {
-            Some(Value::EntityId(self.id))
+            Some(Value::Ref(self.id))
         } else {
             self.state.backends.values().find_map(|backend| backend.property_value(property))
         }

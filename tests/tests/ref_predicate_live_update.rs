@@ -66,7 +66,7 @@ async fn typed_ref_literal_receives_live_updates() -> Result<()> {
     let room_b = create_room(&ctx, "b").await?;
 
     let mut selection: ankurah::ankql::ast::Selection<ankurah::ankql::ast::Parsed> = "room = ?".try_into()?;
-    selection.predicate = selection.predicate.populate([ankurah::ankql::ast::Expr::Literal(Value::EntityId(room_a))])?;
+    selection.predicate = selection.predicate.populate([ankurah::ankql::ast::Expr::Literal(Value::Ref(room_a))])?;
 
     ctx.resolve_model_id::<RefPredMessage>().await?;
     let lq = ctx.query::<RefPredMessageView>(selection)?;

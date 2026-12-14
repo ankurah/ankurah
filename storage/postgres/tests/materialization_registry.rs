@@ -7,20 +7,20 @@ use ankurah::core::{
     storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
     value::Value,
 };
-use ankurah::proto::{Attested, Clock, EntityId, EntityState, ModelId, State, StateBuffers};
+use ankurah::proto::{Attested, Clock, ComponentId, EntityId, EntityState, State, StateBuffers};
 use futures_util::future::{self, Either};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 #[derive(Default)]
 struct TestResolver {
-    model_names: BTreeMap<ModelId, String>,
+    model_names: BTreeMap<ComponentId, String>,
     property_names: BTreeMap<PropertyId, String>,
 }
 
 #[async_trait::async_trait]
 impl CatalogResolver for TestResolver {
-    async fn get_model_label(&self, model: &ModelId) -> Option<String> { self.model_names.get(model).cloned() }
+    async fn get_model_label(&self, model: &ComponentId) -> Option<String> { self.model_names.get(model).cloned() }
 
     async fn get_property_label(&self, property: &PropertyId) -> Option<String> { self.property_names.get(property).cloned() }
 }
@@ -47,12 +47,12 @@ fn state_with_strings(entity_id: EntityId, event_byte: u8, values: &[(PropertyId
     )
 }
 
-fn state_for_model(mut state: Attested<EntityState>, model: ModelId) -> Attested<EntityState> {
+fn state_for_model(mut state: Attested<EntityState>, model: ComponentId) -> Attested<EntityState> {
     state.payload.state.memberships = [model].into();
     state
 }
 
-fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<Item = ModelId>) -> Attested<EntityState> {
+fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<Item = ComponentId>) -> Attested<EntityState> {
     state.payload.state.memberships = models.into_iter().collect();
     state
 }
@@ -72,7 +72,7 @@ async fn commit_canonical_state(
 async fn commit_state(
     engine: &ankurah_storage_postgres::Postgres,
     expected_head: Clock,
-    model: ModelId,
+    model: ComponentId,
     state: Attested<EntityState>,
 ) -> anyhow::Result<()> {
     commit_canonical_state(engine, expected_head, state_for_model(state, model)).await
@@ -85,8 +85,8 @@ async fn colliding_labels_remain_distinct_and_lowercase() -> anyhow::Result<()> 
         let client = pool.get().await?;
         client.execute(r#"CREATE TABLE "sales_report" ("application_value" TEXT)"#, &[]).await?;
     }
-    let model_a = ModelId::EntityId(entity_id(0x11));
-    let model_b = ModelId::EntityId(entity_id(0x22));
+    let model_a = ComponentId::EntityId(entity_id(0x11));
+    let model_b = ComponentId::EntityId(entity_id(0x22));
     let property_a = PropertyId::EntityId(entity_id(0x33));
     let property_b = PropertyId::EntityId(entity_id(0x44));
     let resolver: Arc<dyn CatalogResolver> = Arc::new(TestResolver {
@@ -141,8 +141,8 @@ async fn colliding_labels_remain_distinct_and_lowercase() -> anyhow::Result<()> 
 #[tokio::test]
 async fn long_labels_remain_distinct_within_postgres_identifier_limit() -> anyhow::Result<()> {
     let (_container, engine, pool) = common::create_postgres_container_with_pool().await?;
-    let model_a = ModelId::EntityId(entity_id(0x11));
-    let model_b = ModelId::EntityId(entity_id(0x22));
+    let model_a = ComponentId::EntityId(entity_id(0x11));
+    let model_b = ComponentId::EntityId(entity_id(0x22));
     let property_a = PropertyId::EntityId(entity_id(0x33));
     let property_b = PropertyId::EntityId(entity_id(0x44));
     let model_prefix = "shared_model_prefix_".repeat(5);
@@ -203,8 +203,8 @@ async fn long_labels_remain_distinct_within_postgres_identifier_limit() -> anyho
 #[tokio::test]
 async fn write_refreshes_every_canonical_membership_materialization() -> anyhow::Result<()> {
     let (_container, engine, _pool) = common::create_postgres_container_with_pool().await?;
-    let model_a = ModelId::EntityId(entity_id(0x61));
-    let model_b = ModelId::EntityId(entity_id(0x62));
+    let model_a = ComponentId::EntityId(entity_id(0x61));
+    let model_b = ComponentId::EntityId(entity_id(0x62));
     let property_a = PropertyId::EntityId(entity_id(0x71));
     let property_b = PropertyId::EntityId(entity_id(0x72));
     // The second model and property must work without human-readable labels.
@@ -242,8 +242,8 @@ async fn write_refreshes_every_canonical_membership_materialization() -> anyhow:
 #[tokio::test]
 async fn stale_head_rolls_back_the_complete_batch() -> anyhow::Result<()> {
     let (_container, engine, _pool) = common::create_postgres_container_with_pool().await?;
-    let model_a = ModelId::EntityId(entity_id(0x81));
-    let model_b = ModelId::EntityId(entity_id(0x82));
+    let model_a = ComponentId::EntityId(entity_id(0x81));
+    let model_b = ComponentId::EntityId(entity_id(0x82));
     let property = PropertyId::EntityId(entity_id(0x83));
     let resolver: Arc<dyn CatalogResolver> = Arc::new(TestResolver {
         model_names: BTreeMap::from([(model_a, "Alpha".to_owned()), (model_b, "Beta".to_owned())]),
@@ -285,7 +285,7 @@ async fn stale_head_rolls_back_the_complete_batch() -> anyhow::Result<()> {
 async fn independent_engines_cannot_commit_the_same_expected_head() -> anyhow::Result<()> {
     let (_container, first, pool) = common::create_postgres_container_with_pool().await?;
     let second = ankurah_storage_postgres::Postgres::new(pool).await?;
-    let model = ModelId::EntityId(entity_id(0xa1));
+    let model = ComponentId::EntityId(entity_id(0xa1));
     let property = PropertyId::EntityId(entity_id(0xa2));
     let id = entity_id(0xa3);
     let mut expected = Clock::default();
@@ -395,10 +395,10 @@ async fn events_and_states_rollback_together_on_write_failure() -> anyhow::Resul
 async fn the_loser_of_a_race_to_assign_a_system_property_column_adopts_the_winners_column() -> anyhow::Result<()> {
     let (_container, engine, pool) = common::create_postgres_container_with_pool().await?;
     let name = PropertyId::System(ankurah::proto::SystemProperty::Name);
-    let model = ModelId::EntityId(entity_id(0xb1));
+    let model = ComponentId::EntityId(entity_id(0xb1));
 
     // Another model's write creates the column map the trigger attaches to.
-    commit_state(&engine, Clock::default(), ModelId::EntityId(entity_id(0xb2)), state_with_strings(entity_id(0xb3), 1, &[])).await?;
+    commit_state(&engine, Clock::default(), ComponentId::EntityId(entity_id(0xb2)), state_with_strings(entity_id(0xb3), 1, &[])).await?;
 
     let gate = pool.get().await?;
     gate.batch_execute(

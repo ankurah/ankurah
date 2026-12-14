@@ -1,4 +1,4 @@
-use ankurah_core_types::SystemModel;
+use ankurah_core_types::SystemComponent;
 #[cfg(any(feature = "wasm", feature = "uniffi"))]
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -8,18 +8,23 @@ use crate::component::mint::Mint;
 
 #[derive(Default)]
 struct ComponentOptions {
-    base: Option<String>,
+    core_path: Option<syn::Path>,
+    stream_path: Option<syn::Path>,
     label: Option<String>,
     system: Option<String>,
     explicit_id: Option<String>,
     mint: Option<String>,
     no_ffi: bool,
+    no_core: bool,
+    no_stream: bool,
+    must_understand: bool,
 }
 
 /// Encapsulates all the parsed information about a model and provides clean accessors
 pub struct ComponentDescription {
     // Basic identifiers
     name: Ident,
+    pub(crate) generated_visibility: Visibility,
 
     // Field collections - only store what we actually parsed
     active_fields: Vec<syn::Field>,
@@ -28,11 +33,13 @@ pub struct ComponentDescription {
     // Backend manager for configuration lookup
     pub(crate) backend_registry: crate::component::backend_registry::BackendRegistry,
 
-    base: syn::Path,
-    uses_crate_paths: bool,
+    core_path: Option<syn::Path>,
+    core_types_path: syn::Path,
+    stream_path: Option<syn::Path>,
     no_ffi: bool,
+    must_understand: bool,
     label: Option<String>,
-    system: Option<SystemModel>,
+    system: Option<SystemComponent>,
     explicit_id: Option<String>,
     mint: NamedMint,
 }
@@ -99,27 +106,45 @@ impl ComponentDescription {
 
         let backend_registry = crate::component::backend_registry::BackendRegistry::new()?;
 
-        let base: syn::Path = match &options.base {
-            Some(path) => syn::parse_str(path)
-                .map_err(|_| syn::Error::new_spanned(&name, format!("#[component(base = {path:?})] is not a valid path")))?,
-            None => syn::parse_str("::ankurah::core").expect("the default base path parses"),
+        // Core derives its catalog without the facade. An explicit path works even
+        // when no application in this build has enabled the corresponding feature.
+        let core_types_path = match options.core_path.as_ref().or(options.stream_path.as_ref()) {
+            Some(path) => syn::parse_quote!(#path::types),
+            None => syn::parse_quote!(::ankurah::types),
         };
-        let uses_crate_paths = base.is_ident("crate");
+        let core_path =
+            options.core_path.or_else(|| (cfg!(feature = "core") && !options.no_core).then(|| syn::parse_quote!(::ankurah::core)));
+        let stream_path =
+            options.stream_path.or_else(|| (cfg!(feature = "stream") && !options.no_stream).then(|| syn::parse_quote!(::ankurah::stream)));
         let system = match &options.system {
-            Some(variant) => Some(SystemModel::from_variant_name(variant).ok_or_else(|| {
+            Some(variant) => Some(SystemComponent::from_variant_name(variant).ok_or_else(|| {
                 syn::Error::new_spanned(&name, format!("#[component(system = {variant:?})] is not a built-in system model"))
             })?),
             None => None,
         };
 
+        // Generated types live one module deeper than the component.
+        let generated_visibility = match &input.vis {
+            Visibility::Inherited => syn::parse_quote!(pub(super)),
+            Visibility::Restricted(vis) if vis.path.is_ident("self") => syn::parse_quote!(pub(super)),
+            Visibility::Restricted(vis) if vis.path.segments[0].ident == "super" => {
+                let path = &vis.path;
+                syn::parse_quote!(pub(in super::#path))
+            }
+            vis => vis.clone(),
+        };
+
         Ok(Self {
             name,
+            generated_visibility,
             active_fields,
             ephemeral_fields,
             backend_registry,
-            base,
-            uses_crate_paths,
-            no_ffi: options.no_ffi,
+            no_ffi: options.no_ffi || core_path.is_none(),
+            core_path,
+            core_types_path,
+            stream_path,
+            must_understand: options.must_understand,
             label: minted_label.or(options.label),
             system,
             explicit_id: minted_id.or(options.explicit_id),
@@ -137,12 +162,18 @@ impl ComponentDescription {
             None => self.label.clone().unwrap_or_else(|| self.name.to_string().to_lowercase()),
         }
     }
-    /// The path generated code reaches the core crate through.
-    pub fn base(&self) -> &syn::Path { &self.base }
-    /// Whether this model deliberately omits WASM and UniFFI bindings.
+    /// The path to `ankurah_core` when generating Core views and mutables.
+    pub fn core_path(&self) -> Option<&syn::Path> { self.core_path.as_ref() }
+    /// The Core Types re-export on the facade or the explicitly configured crate.
+    pub fn core_types_path(&self) -> &syn::Path { &self.core_types_path }
+    /// The path to `ankurah_stream` when generating stream views.
+    pub fn stream_path(&self) -> Option<&syn::Path> { self.stream_path.as_ref() }
+    /// Whether typed reads of a stream entity must include this component when present.
+    pub fn must_understand(&self) -> bool { self.must_understand }
+    /// Whether to omit WASM and UniFFI bindings.
     pub fn no_ffi(&self) -> bool { self.no_ffi }
     /// The built-in identity this model pins, when it is a system model.
-    pub fn system(&self) -> Option<SystemModel> { self.system }
+    pub fn system(&self) -> Option<SystemComponent> { self.system }
     /// The explicit durable catalog model identity, when supplied.
     pub fn explicit_id(&self) -> Option<&str> { self.explicit_id.as_deref() }
     /// The mint the struct names, which then gives the model its label and its ids.
@@ -175,7 +206,6 @@ impl ComponentDescription {
     // Computed accessors for active fields
     pub fn active_fields(&self) -> &[syn::Field] { &self.active_fields }
     pub fn active_field_names(&self) -> Vec<&Option<Ident>> { self.active_fields.iter().map(|f| &f.ident).collect() }
-    pub fn projected_field_types(&self) -> Vec<&Type> { self.active_fields.iter().map(|f| &f.ty).collect() }
     /// Get ActiveTypeDesc for each active field
     pub fn active_field_descs(&self) -> syn::Result<Vec<crate::component::backend::ActiveTypeDesc>> {
         let mut results = Vec::new();
@@ -211,9 +241,10 @@ impl ComponentDescription {
 
     /// Get Rust types for active fields (for accessor method generation)
     pub fn active_field_types(&self) -> syn::Result<Vec<syn::Type>> {
+        let Some(core) = self.core_path() else { return Ok(Vec::new()) };
         let descs = self.active_field_descs()?;
         let mut results = Vec::new();
-        let context = if self.uses_crate_paths { "local" } else { "external" };
+        let context = if core.is_ident("crate") { "local" } else { "external" };
 
         for (i, desc) in descs.iter().enumerate() {
             let rust_type = desc.rust_type_with_context(context).map_err(|e| {
@@ -259,6 +290,18 @@ impl ComponentDescription {
         self.active_fields.iter().filter_map(|field| Self::wasm_wrapper_for_type(&field.ty).map(|wrapper| (field, wrapper))).collect()
     }
 
+    // Bindings return plain refs. Read those directly to avoid capturing and then dropping a lookup.
+    #[cfg(any(feature = "wasm", feature = "uniffi"))]
+    fn binding_getter(index: usize, field: &syn::Field) -> TokenStream {
+        let name = &field.ident;
+        let ty = &field.ty;
+        if referenced_component(ty).is_some() {
+            quote! {{ self.track(); __ANKURAH_COMPONENT_PROPERTIES[#index].read::<#ty>(&self.entity) }}
+        } else {
+            quote! { self.#name() }
+        }
+    }
+
     /// Generate WASM getters for View - returns projected values (not active type wrappers).
     ///
     /// - `Ref<T>` → `TRef` (via `<T as WasmComponent>::RefWrapper`)
@@ -281,7 +324,7 @@ impl ComponentDescription {
             }
         };
 
-        let field_getters = self.active_fields.iter().map(|field| {
+        let field_getters = self.active_fields.iter().enumerate().map(|(index, field)| {
             let field_name = field.ident.as_ref().unwrap();
             let wasm_method_name = format_ident!("__wasm_{}", field_name);
             let is_ref = ref_field_names.contains(&field_name.to_string());
@@ -289,24 +332,25 @@ impl ComponentDescription {
             let field_name_str = field_name.to_string();
             let model_name_str = model_name.to_string();
 
+            let read = Self::binding_getter(index, field);
             if is_ref {
-                // Ref<T> field: return RefModel wrapper
-                let inner_model = Self::extract_ref_inner_type(&field.ty).expect("ref_fields should only contain Ref<T> types");
+                // Ref<T> field: return ComponentRef wrapper
+                let (inner_model, _) = referenced_component(&field.ty).expect("ref_fields should only contain Ref<T> types");
                 quote! {
                     #[doc(hidden)]
                     #[wasm_bindgen(getter, js_name = #field_name)]
                     pub fn #wasm_method_name(&self) -> Result<<#inner_model as ::ankurah::component::wasm::WasmComponent>::RefWrapper, JsValue> {
-                        ::ankurah::core::component::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
+                        ::ankurah::core::component::wasm_prop(#read, #field_name_str, #model_name_str)
                             .map(|r| <#inner_model as ::ankurah::component::wasm::WasmComponent>::RefWrapper::from(r))
                     }
                 }
-            } else if let Some(inner_model) = Self::extract_option_ref_inner_type(&field.ty) {
-                // Option<Ref<T>> field: return Option<RefModel>
+            } else if let Some((inner_model, true)) = referenced_component(&field.ty) {
+                // Option<Ref<T>> field: return Option<ComponentRef>
                 quote! {
                     #[doc(hidden)]
                     #[wasm_bindgen(getter, js_name = #field_name)]
                     pub fn #wasm_method_name(&self) -> Result<Option<<#inner_model as ::ankurah::component::wasm::WasmComponent>::RefWrapper>, JsValue> {
-                        ::ankurah::core::component::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
+                        ::ankurah::core::component::wasm_prop(#read, #field_name_str, #model_name_str)
                             .map(|opt| opt.map(|r| <#inner_model as ::ankurah::component::wasm::WasmComponent>::RefWrapper::from(r)))
                     }
                 }
@@ -317,46 +361,13 @@ impl ComponentDescription {
                     #[doc(hidden)]
                     #[wasm_bindgen(getter, js_name = #field_name)]
                     pub fn #wasm_method_name(&self) -> Result<#projected_type, JsValue> {
-                        ::ankurah::core::component::wasm_prop(self.#field_name(), #field_name_str, #model_name_str)
+                        ::ankurah::core::component::wasm_prop(#read, #field_name_str, #model_name_str)
                     }
                 }
             }
         });
 
         std::iter::once(r_method).chain(field_getters).collect()
-    }
-
-    /// Extract the inner type from Ref<T>, returning the T as a syn::Type
-    #[cfg(feature = "wasm")]
-    fn extract_ref_inner_type(ty: &Type) -> Option<Type> {
-        if let Type::Path(type_path) = ty {
-            let segment = type_path.path.segments.last()?;
-            if segment.ident == "Ref" {
-                if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
-                    if let Some(syn::GenericArgument::Type(inner_type)) = args.args.first() {
-                        return Some(inner_type.clone());
-                    }
-                }
-            }
-        }
-        None
-    }
-
-    /// Extract the inner model type from Option<Ref<T>>, returning T as a syn::Type
-    #[cfg(feature = "wasm")]
-    fn extract_option_ref_inner_type(ty: &Type) -> Option<Type> {
-        if let Type::Path(type_path) = ty {
-            let segment = type_path.path.segments.last()?;
-            if segment.ident == "Option" {
-                if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
-                    if let Some(syn::GenericArgument::Type(inner_type)) = args.args.first() {
-                        // inner_type is Ref<T>, extract T
-                        return Self::extract_ref_inner_type(inner_type);
-                    }
-                }
-            }
-        }
-        None
     }
 
     /// Generate UniFFI getter methods for View fields.
@@ -371,9 +382,11 @@ impl ComponentDescription {
 
         self.active_fields
             .iter()
-            .map(|field| {
+            .enumerate()
+            .map(|(index, field)| {
                 let field_name = field.ident.as_ref().unwrap();
                 let uniffi_method_name = format_ident!("uniffi_{}", field_name);
+                let read = Self::binding_getter(index, field);
                 let field_name_str = field_name.to_string();
                 let projected_type = &field.ty;
 
@@ -382,16 +395,16 @@ impl ComponentDescription {
                     let carried = id.to_carried(quote! { value });
                     quote! {
                         #[uniffi::method(name = #field_name_str)]
-                        pub fn #uniffi_method_name(&self) -> Result<#carried_type, ::ankurah::property::PropertyError> {
-                            self.#field_name().map(|value| #carried)
+                        pub fn #uniffi_method_name(&self) -> Result<#carried_type, ::ankurah::property::PropertyAccessError> {
+                            #read.map(|value| #carried)
                         }
                     }
                 } else {
                     // Regular field - return as-is
                     quote! {
                         #[uniffi::method(name = #field_name_str)]
-                        pub fn #uniffi_method_name(&self) -> Result<#projected_type, ::ankurah::property::PropertyError> {
-                            self.#field_name()
+                        pub fn #uniffi_method_name(&self) -> Result<#projected_type, ::ankurah::property::PropertyAccessError> {
+                            #read
                         }
                     }
                 }
@@ -490,24 +503,40 @@ fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOpt
         attr.parse_nested_meta(|meta| {
             let key = meta.path.get_ident().map(|ident| ident.to_string()).unwrap_or_default();
             match key.as_str() {
-                "base" => set_component_option(&mut options.base, component_option_str(&meta, "base")?, &meta, "base"),
+                "core_path" | "stream_path" => {
+                    let slot = if key == "core_path" { &mut options.core_path } else { &mut options.stream_path };
+                    let path = meta.value()?.parse::<LitStr>()?.parse()?;
+                    set_component_option(slot, path, &meta, &key)
+                }
                 "label" => set_component_option(&mut options.label, component_option_str(&meta, "label")?, &meta, "label"),
                 "system" => set_component_option(&mut options.system, component_option_str(&meta, "system")?, &meta, "system"),
                 "id" => set_component_option(&mut options.explicit_id, component_option_str(&meta, "id")?, &meta, "id"),
                 "mint" => set_component_option(&mut options.mint, component_option_str(&meta, "mint")?, &meta, "mint"),
-                "no_ffi" => {
+                "no_ffi" | "no_core" | "no_stream" | "must_understand" => {
                     if !meta.input.is_empty() && meta.input.peek(syn::Token![=]) {
-                        return Err(meta.error("#[component(no_ffi)] is a bare flag and does not take a value"));
+                        return Err(meta.error(format!("#[component({key})] is a bare flag and does not take a value")));
                     }
-                    if options.no_ffi {
-                        return Err(meta.error("duplicate #[component(no_ffi)] option"));
+                    let flag = match key.as_str() {
+                        "no_core" => &mut options.no_core,
+                        "no_stream" => &mut options.no_stream,
+                        "must_understand" => &mut options.must_understand,
+                        _ => &mut options.no_ffi,
+                    };
+                    if *flag {
+                        return Err(meta.error(format!("duplicate #[component({key})] option")));
                     }
-                    options.no_ffi = true;
+                    *flag = true;
                     Ok(())
                 }
-                _ => Err(meta.error("unknown #[component(...)] option; expected `base`, `label`, `system`, `id`, `mint`, or `no_ffi`")),
+                _ => Err(meta.error("unknown #[component(...)] option; expected `core_path`, `stream_path`, `label`, `system`, `id`, `mint`, `no_core`, `no_stream`, `no_ffi`, or `must_understand`")),
             }
         })?;
+    }
+    if let (true, Some(path)) = (options.no_core, &options.core_path) {
+        return Err(syn::Error::new_spanned(path, "`core_path` conflicts with `no_core`"));
+    }
+    if let (true, Some(path)) = (options.no_stream, &options.stream_path) {
+        return Err(syn::Error::new_spanned(path, "`stream_path` conflicts with `no_stream`"));
     }
     Ok(options)
 }
@@ -523,7 +552,7 @@ fn component_option_str(meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<St
     Ok(literal.value())
 }
 
-fn set_component_option(slot: &mut Option<String>, value: String, meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<()> {
+fn set_component_option<T>(slot: &mut Option<T>, value: T, meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<()> {
     if slot.replace(value).is_some() {
         return Err(meta.error(format!("duplicate #[component({key} = ...)] option")));
     }
@@ -548,13 +577,42 @@ fn to_snake(ident: &str) -> String {
     out
 }
 
+/// The component `T` that a `Ref<T>` or `Option<Ref<T>>` field refers to, and whether the field is optional.
+/// Detection reads the written type, so a type alias of either reads as a plain value.
+pub(crate) fn referenced_component(ty: &Type) -> Option<(&Type, bool)> {
+    match generic_argument(ty, "Option") {
+        Some(inner) => generic_argument(inner, "Ref").map(|target| (target, true)),
+        None => generic_argument(ty, "Ref").map(|target| (target, false)),
+    }
+}
+
+/// The type argument of `ty` when `ty` is the generic type `name`, such as `T` in `Option<T>`
+pub(crate) fn generic_argument<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
+    let Type::Path(path) = ty else { return None };
+    let segment = path.path.segments.last()?;
+    match &segment.arguments {
+        syn::PathArguments::AngleBracketed(args) if segment.ident == name => match args.args.first() {
+            Some(syn::GenericArgument::Type(argument)) => Some(argument),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn rejects_invalid_label_options() {
+    fn rejects_invalid_component_options() {
         for (attribute, expected) in [
+            (quote! { #[component(no_core, core_path = "crate")] }, "conflicts"),
+            (quote! { #[component(no_stream, stream_path = "crate")] }, "conflicts"),
+            (quote! { #[component(no_core, no_core)] }, "duplicate"),
+            (quote! { #[component(no_stream = true)] }, "bare flag"),
+            (quote! { #[component(portable)] }, "unknown"),
+            (quote! { #[component(stream)] }, "unknown"),
+            (quote! { #[component(core_path = "a", core_path = "b")] }, "duplicate"),
             (quote! { #[component(label = "one", label = "two")] }, "duplicate"),
             (quote! { #[component(label = 42)] }, "string literal"),
             (quote! { #[component(system = "Model", label = "custom")] }, "cannot override"),
@@ -571,6 +629,7 @@ mod tests {
     fn test_resolve_active_type() {
         let mystruct = quote! {
             #[derive(Component)]
+            #[component(core_path = "::ankurah::core")]
             pub struct Entry {
                 total: i32, // defaults to LWW for numbers
                 #[active_type(LWW)]
@@ -596,6 +655,7 @@ mod tests {
 
         // Test that all fields get resolved to active types
         assert_eq!(active_descs.len(), 8); // 8 fields
+        assert_eq!(active_types.len(), active_descs.len());
 
         // Test each field using the descriptors we already have
         let active_type_names = active_descs.iter().map(|desc| desc.rust_type_name().replace(" ", "")).collect::<Vec<String>>();

@@ -120,6 +120,11 @@ async fn get_enforces_the_same_write_policy_as_edit() -> Result<()> {
     allow_write.store(true, Ordering::SeqCst);
     let album = trx.get::<Album>(&id).await?;
     assert_eq!(album.entity(), view.edit(&trx)?.entity());
+
+    allow_write.store(false, Ordering::SeqCst);
+    let review = Review { text: "Denied".into(), rating: Rating::Stars(5) };
+    assert!(matches!(album.add_components(review).await, Err(MutationError::AccessDenied(_))));
+    assert_eq!(album.entity().memberships().len(), 1);
     Ok(())
 }
 
@@ -187,6 +192,90 @@ async fn get_reuses_an_uncommitted_created_entity() -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone, ankurah::Property, serde::Serialize, serde::Deserialize)]
+#[property(no_ffi)]
+enum Rating {
+    #[serde(skip_serializing)]
+    Draft,
+    Stars(u8),
+}
+
+#[derive(Debug, Component)]
+struct Review {
+    text: String,
+    rating: Rating,
+}
+
+#[tokio::test]
+async fn failed_component_conversion_leaves_the_pending_entity_unchanged() -> Result<()> {
+    let ctx = durable_sled_setup().await?.context_async(DEFAULT_CONTEXT).await?;
+    let trx = ctx.begin();
+    let album = trx.create(&Album { name: "Original".into(), year: "2024".into() }).await?;
+    let before = album.state()?;
+    let record = Record { title: "Original".into(), artist: "Muse".into() };
+    let draft = Review { text: "Must not be written".into(), rating: Rating::Draft };
+    assert!(matches!(album.add_components((record, draft)).await, Err(MutationError::PropertyAccessError(_))));
+    assert_eq!(album.state()?, before);
+
+    let review = album.add_components(Review { text: "Good".into(), rating: Rating::Stars(4) }).await?;
+    assert_eq!(review.entity(), album.entity());
+    assert!(album.entity().head().is_empty(), "adding a component must not assign an ID");
+    assert_eq!(review.read()?.text()?, "Good");
+    review.text()?.replace("Great")?;
+    let id = album.id();
+    trx.commit().await?;
+    assert_eq!(ctx.get::<ReviewView>(id).await?.text()?, "Great");
+    Ok(())
+}
+
+#[tokio::test]
+async fn adding_components_notifies_once_with_the_complete_tuple() -> Result<()> {
+    let ctx = durable_sled_setup().await?.context_async(DEFAULT_CONTEXT).await?;
+    let id = seed_album(&ctx).await?;
+    let trx = ctx.begin();
+    let album = trx.get::<Album>(&id).await?;
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let subscription = album.read()?.subscribe({
+        let observed = observed.clone();
+        move |album: AlbumView| {
+            let record = album.cast::<RecordView>().unwrap();
+            let review = album.cast::<ReviewView>().unwrap();
+            observed.lock().unwrap().push((record.artist().unwrap(), review.text().unwrap()));
+        }
+    });
+    let record = Record { title: "Initial".into(), artist: "Muse".into() };
+    let review = Review { text: "Good".into(), rating: Rating::Stars(4) };
+    let (record, review) = album.add_components((record, review)).await?;
+    assert_eq!((record.id(), review.id()), (id, id));
+    assert_eq!(*observed.lock().unwrap(), [("Muse".to_owned(), "Good".to_owned())]);
+    drop(subscription);
+    let duplicate = Review { text: "Again".into(), rating: Rating::Stars(5) };
+    assert!(matches!(album.add_components(duplicate).await, Err(MutationError::DuplicateComponent(_))));
+    trx.commit().await?;
+    assert_eq!(ctx.get::<RecordView>(id).await?.artist()?, "Muse");
+    assert_eq!(ctx.get::<AlbumView>(id).await?.name()?, "Initial");
+    assert_eq!(ctx.get::<ReviewView>(id).await?.text()?, "Good");
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_the_creating_transaction_can_edit_a_pending_view() -> Result<()> {
+    let context = durable_sled_setup().await?.context_async(DEFAULT_CONTEXT).await?;
+    let owner = context.begin();
+    let other = context.begin();
+    let album = owner.create(&Album { name: "Original".into(), year: "2024".into() }).await?;
+    let view = album.read()?;
+
+    assert!(matches!(view.edit(&other), Err(RetrievalError::PropertyAccessError(error))
+        if matches!(&*error, ankurah::property::PropertyAccessError::Uncommitted)));
+    let reopened = view.edit(&owner)?;
+    assert_eq!(reopened.entity(), album.entity());
+    reopened.name()?.replace("Edited")?;
+    assert_eq!(view.name()?, "Edited");
+    assert!(album.entity().head().is_empty());
+    Ok(())
+}
+
 #[tokio::test]
 async fn creation_freezes_only_when_identity_is_needed() -> Result<()> {
     let context = durable_sled_setup().await?.context_async(DEFAULT_CONTEXT).await?;
@@ -199,13 +288,11 @@ async fn creation_freezes_only_when_identity_is_needed() -> Result<()> {
         assert_eq!(view.name()?, "Initial");
         let reference = early_reference.then(|| ankurah::property::Ref::<Album>::from(&view));
         if let Some(reference) = &reference {
-            assert!(matches!(context.get::<AlbumView>(reference.id()).await, Err(RetrievalError::EntityNotFound(_))));
+            assert!(matches!(context.get::<AlbumView>(reference.id()?).await, Err(RetrievalError::EntityNotFound(_))));
         }
-        let Err(RetrievalError::PropertyError(error)) = view.edit(&trx) else {
-            panic!("only committed entities can be edited from a view")
-        };
-        assert!(matches!(*error, ankurah::property::PropertyError::Uncommitted));
-        assert_eq!(album.entity().head().is_empty(), !early_reference, "a rejected edit must not freeze genesis");
+        let editing = view.edit(&trx)?;
+        assert_eq!(editing.entity(), album.entity(), "the View reuses its own transaction's entity");
+        assert_eq!(album.entity().head().is_empty(), !early_reference, "reopening an edit must not freeze genesis");
         name.replace("Edited before commit")?;
         assert_eq!(view.name()?, "Edited before commit");
         let events = trx.commit_and_return_events().await?;
@@ -214,7 +301,7 @@ async fn creation_freezes_only_when_identity_is_needed() -> Result<()> {
         assert_eq!(view.id(), events[0].entity_id);
         assert_eq!(view.name()?, "Edited before commit");
         if let Some(reference) = reference {
-            assert_eq!(reference.id(), view.id());
+            assert_eq!(reference.id()?, view.id());
         }
         assert!(name.replace("too late").is_err());
         assert_eq!(context.get::<AlbumView>(view.id()).await?.name()?, "Edited before commit");
@@ -256,7 +343,11 @@ async fn transaction_views_follow_commit_and_rollback() -> Result<()> {
     let trx = context.begin();
     let rolled_back = trx.create(&Record { title: "Never created".into(), artist: "Artist".into() }).await?.read()?;
     trx.rollback();
-    assert!(matches!(rolled_back.title(), Err(ankurah::property::PropertyError::TransactionClosed)));
+    assert!(matches!(rolled_back.title(), Err(ankurah::property::PropertyAccessError::TransactionClosed)));
+    assert!(matches!(
+        Record::from_entity(rolled_back.entity()),
+        Err(RetrievalError::PropertyAccessError(error)) if matches!(*error, ankurah::property::PropertyAccessError::TransactionClosed)
+    ));
     // Handles to a rolled-back creation report no history or memberships, and fail rather than panic.
     assert!(rolled_back.entity().head().is_empty() && rolled_back.entity().memberships().is_empty());
     let _ = rolled_back.entity().to_string();
@@ -265,12 +356,14 @@ async fn transaction_views_follow_commit_and_rollback() -> Result<()> {
     assert_eq!(rolled_back.id(), id);
     assert!(rolled_back.entity().head().is_empty());
     let trx = context.begin();
-    let Err(RetrievalError::PropertyError(error)) = rolled_back.edit(&trx) else { panic!("editing a rolled-back creation must fail") };
-    assert!(matches!(*error, ankurah::property::PropertyError::TransactionClosed));
+    let Err(RetrievalError::PropertyAccessError(error)) = rolled_back.edit(&trx) else {
+        panic!("editing a rolled-back creation must fail")
+    };
+    assert!(matches!(*error, ankurah::property::PropertyAccessError::TransactionClosed));
     let trx = context.begin();
     let outlived = trx.create(&Record { title: "Also never created".into(), artist: "Artist".into() }).await?.into_core();
     trx.rollback();
-    let Err(RetrievalError::PropertyError(error)) = outlived.read() else { panic!("reading a rolled-back creation must fail") };
-    assert!(matches!(*error, ankurah::property::PropertyError::TransactionClosed));
+    let Err(RetrievalError::PropertyAccessError(error)) = outlived.read() else { panic!("reading a rolled-back creation must fail") };
+    assert!(matches!(*error, ankurah::property::PropertyAccessError::TransactionClosed));
     Ok(())
 }

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ankurah_core_types::{EntityId, ModelId, PropertyId, Value};
+use ankurah_core_types::{ComponentId, EntityId, PropertyId, Value};
 
 /// The backend whose operations a block may write as values, and whose values name entities.
 pub const LWW: &str = "lww";
@@ -24,7 +24,7 @@ pub struct Genesis {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Operations {
     pub backends: BTreeMap<String, BackendOperations>,
-    pub memberships: Vec<ModelId>,
+    pub memberships: Vec<ComponentId>,
 }
 
 /// One property backend's operations for an event.

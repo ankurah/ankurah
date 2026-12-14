@@ -12,10 +12,10 @@ use ankurah_core::{
     entity::LocalTrxEntity,
     error::MutationError,
     property::backend::{LWWBackend, PropertyBackend, YrsBackend},
-    proto::{ModelId, SystemModel},
+    proto::{ComponentId, SystemComponent},
     schema::{
         catalog::{SysModelPropertyRow, SysModelRow, SysPropertyRow},
-        SystemEpoch, RESERVED_COLLECTION_PREFIX,
+        StructPropertyExt, SystemEpoch, RESERVED_COLLECTION_PREFIX,
     },
     value::ValueType,
 };
@@ -74,7 +74,7 @@ impl From<MutationError> for MintError {
 pub fn definitions(declaration: &ModelDeclaration) -> Result<Vec<Genesis>, MintError> {
     validate(declaration)?;
     let mut definitions = Vec::with_capacity(1 + 2 * declaration.properties.len());
-    let model = mint(&SysModelRow { label: declaration.label.to_owned(), name: declaration.name.to_owned() }, SystemModel::Model)?;
+    let model = mint(&SysModelRow { label: declaration.label.to_owned(), name: declaration.name.to_owned() }, SystemComponent::Model)?;
     let model_id = model.entity;
     definitions.push(model);
     for declared in declaration.properties {
@@ -86,9 +86,9 @@ pub fn definitions(declaration: &ModelDeclaration) -> Result<Vec<Genesis>, MintE
             // Registration writes no target either, even for a reference (#513).
             target_model: None,
         };
-        let property = mint(&row, SystemModel::Property)?;
+        let property = mint(&row, SystemComponent::Property)?;
         let row = SysModelPropertyRow { model: model_id, property: property.entity, optional: declared.optional };
-        let link = mint(&row, SystemModel::ModelProperty)?;
+        let link = mint(&row, SystemComponent::ModelProperty)?;
         definitions.extend([property, link]);
     }
     Ok(definitions)
@@ -117,8 +117,8 @@ fn validate(declaration: &ModelDeclaration) -> Result<(), MintError> {
 
 /// Mints `row`, a member of the system's model `model`, as a transaction creates one, only
 /// outside any node: its creation event names no system root and no author.
-fn mint<R: Component>(row: &R, model: SystemModel) -> Result<Genesis, MutationError> {
-    let model = ModelId::System(model);
+fn mint<R: Component>(row: &R, model: SystemComponent) -> Result<Genesis, MutationError> {
+    let model = ComponentId::System(model);
     // A pending entity that no transaction holds, so nothing ever closes it. A system model's
     // properties are pinned, so they resolve before any system exists.
     let entity = LocalTrxEntity::detached();

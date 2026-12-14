@@ -14,7 +14,7 @@
 
 use ankurah::core::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
 use ankurah::property::Json;
-use ankurah::{policy::DEFAULT_CONTEXT as c, Component, EntityId, ModelId, Node, PermissiveAgent, PropertyId, ValueType};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Component, ComponentId, EntityId, Node, PermissiveAgent, PropertyId, ValueType};
 use ankurah_storage_sqlite::sql_builder::{split_predicate_for_sqlite, SplitPredicate};
 use ankurah_storage_sqlite::SqliteStorageEngine;
 use anyhow::Result;
@@ -25,7 +25,7 @@ use std::sync::Arc;
 struct FixtureResolver;
 
 impl ModelResolver for FixtureResolver {
-    fn resolve_property(&self, _model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+    fn resolve_property(&self, _model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         let mut bytes = [0u8; 32];
         for (i, byte) in name.bytes().take(32).enumerate() {
             bytes[i] = byte;
@@ -39,7 +39,7 @@ impl ModelResolver for FixtureResolver {
 /// sees it.
 fn resolve(query: &str) -> ankql::ast::Selection<ankql::ast::Resolved> {
     let selection = ankql::parser::parse_selection(query).expect("Failed to parse query");
-    let model = ModelId::EntityId(EntityId::from_bytes([0x77; 32]));
+    let model = ComponentId::EntityId(EntityId::from_bytes([0x77; 32]));
     resolve_selection(&model, &FixtureResolver, selection).expect("Failed to resolve query")
 }
 

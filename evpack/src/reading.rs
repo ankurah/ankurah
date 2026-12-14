@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use ankurah_core_types::{EntityId, ModelId, PropertyId, Value};
+use ankurah_core_types::{ComponentId, EntityId, PropertyId, Value};
 
 use self::{
     parsing::{Name, Parsed, Reference, StatedOperations},
@@ -132,7 +132,7 @@ impl Read<'_, '_> {
                         };
                         let value = match &entry.value {
                             Reference::Given(value) => value.clone(),
-                            Reference::Named(name) => Some(Value::EntityId(id(name, entry.line)?)),
+                            Reference::Named(name) => Some(Value::Ref(id(name, entry.line)?)),
                         };
                         values.push((property, value));
                     }
@@ -145,7 +145,7 @@ impl Read<'_, '_> {
         for membership in &block.memberships {
             memberships.push(match &membership.value {
                 Reference::Given(model) => *model,
-                Reference::Named(name) => ModelId::EntityId(id(name, membership.line)?),
+                Reference::Named(name) => ComponentId::EntityId(id(name, membership.line)?),
             });
         }
         if let Some(stated) = block.id.as_ref().filter(|stated| stated.value != block.header) {

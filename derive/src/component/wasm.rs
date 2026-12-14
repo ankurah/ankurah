@@ -1,4 +1,4 @@
-//! WASM wrapper generation for Component types.
+//! WASM wrapper generation for component types.
 //!
 //! wasm-bindgen doesn't support generics, so we generate concrete wrapper types:
 //! - `SessionRef` - wraps `Ref<Session>` with `get(ctx)`, `id`, `from(view)` methods
@@ -61,7 +61,7 @@ pub fn view_attributes(view_name: &Ident, mutable_name: &Ident, model_name: &Ide
     }
 }
 
-/// Main WASM implementation generator for a Component.
+/// Main WASM implementation generator for a component.
 pub fn wasm_impl(input: &syn::DeriveInput, model: &crate::component::description::ComponentDescription) -> TokenStream {
     // Generate the namespace struct name (NSEntry for Entry)
     let namespace_struct = format_ident!("NS{}", model.name());
@@ -85,7 +85,7 @@ pub fn wasm_impl(input: &syn::DeriveInput, model: &crate::component::description
     quote! {
         #tsify_impl
 
-        // RefModel wrapper at module level (accessible for trait associated type).
+        // ComponentRef wrapper at module level (accessible for trait associated type).
         // Uses short wasm_bindgen path from module-level import in lib.rs
         #ref_wrapper
 
@@ -115,7 +115,7 @@ pub fn wasm_impl(input: &syn::DeriveInput, model: &crate::component::description
 pub fn wasm_resultset_wrapper(resultset_name: &Ident, view_name: &Ident) -> TokenStream {
     quote! {
         #[wasm_bindgen]
-        #[derive(Clone, Default)]
+        #[derive(Clone)]
         pub struct #resultset_name(::ankurah::core::resultset::ResultSet<#view_name>);
 
         #[wasm_bindgen]
@@ -320,7 +320,7 @@ pub fn wasm_livequery_wrapper(livequery_name: &Ident, view_name: &Ident, results
 /// SessionRef(Ref<Session>) - Typed entity reference wrapper
 ///
 /// Wraps `Ref<Component>` with methods for TypeScript consumption:
-/// - `get(ctx)` - Fetch the referenced entity, returns Promise<ModelView>
+/// - `get(ctx)` - Fetch the referenced entity, returns Promise<ComponentView>
 /// - `id` getter - Get the raw EntityId (use `.id().to_base64()` for string)
 /// - `from(view)` - Create from a View (static method)
 ///
@@ -341,8 +341,8 @@ pub fn wasm_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident)
 
             /// Get the raw EntityId
             #[wasm_bindgen(getter)]
-            pub fn id(&self) -> ::ankurah::proto::EntityId {
-                self.0.id()
+            pub fn id(&self) -> Result<::ankurah::proto::EntityId, JsValue> {
+                self.0.id().map_err(|error| JsValue::from(error.to_string()))
             }
 
             /// Create a reference from a View
@@ -352,14 +352,14 @@ pub fn wasm_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident)
             }
         }
 
-        // Allow constructing RefModel from Ref<Component>
+        // Allow constructing ComponentRef from Ref<Component>
         impl From<::ankurah::property::Ref<#model_name>> for #ref_name {
             fn from(r: ::ankurah::property::Ref<#model_name>) -> Self {
                 #ref_name(r)
             }
         }
 
-        // Allow extracting Ref<Component> from RefModel
+        // Allow extracting Ref<Component> from ComponentRef
         impl From<#ref_name> for ::ankurah::property::Ref<#model_name> {
             fn from(r: #ref_name) -> Self {
                 r.0

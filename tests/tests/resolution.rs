@@ -3,7 +3,7 @@
 mod common;
 use ankql::ast::{Expr, OrderByItem, Parsed, PathExpr, Predicate, PropertyId, Resolved, Selection};
 use ankurah::core::schema::resolver::resolve_selection;
-use ankurah::proto::{EntityId, ModelId};
+use ankurah::proto::{ComponentId, EntityId};
 use common::*;
 use std::collections::BTreeMap;
 
@@ -232,7 +232,7 @@ async fn subpath_order_keys_and_id_subpaths_are_refused() -> anyhow::Result<()> 
         assert!(err.to_string().contains("unsupported subpath"), "steps {steps:?}: {err}");
     }
 
-    let catalog_collection = ModelId::System(proto::SystemModel::Model);
+    let catalog_collection = ComponentId::System(proto::SystemComponent::Model);
     let err = resolve_selection(&catalog_collection, server.catalog.as_ref(), order(&["name", "x"])).unwrap_err();
     assert!(err.to_string().contains("not sortable"), "got: {err}");
 
@@ -250,7 +250,7 @@ async fn subpath_order_keys_and_id_subpaths_are_refused() -> anyhow::Result<()> 
 #[tokio::test]
 async fn systemize_strips_the_collection_qualifier() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
-    let collection = ModelId::System(proto::SystemModel::Model);
+    let collection = ComponentId::System(proto::SystemComponent::Model);
 
     let resolved = resolve_selection(&collection, server.catalog.as_ref(), ankql::parser::parse_selection("_ankurah_model.name = 'x'")?)?;
     match first_expr(&resolved) {

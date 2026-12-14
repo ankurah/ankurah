@@ -1,0 +1,63 @@
+[XggZBZZmGzfzZnFYoDLLmnHQE-6t0F-lqiv42ooRgC0]
+nonce: c_t05BALID_EM9r6_ax_VeAyCtyxB0EdADIZO5Y1uVc, timestamp: 2026-12-13T21:51:46.066Z
+lww: { label: "test.envelope.views.album", name: "Album" }, member: system:model
+
+[lpU73iivjmOdZ36zr07tSqwXKlcDZ0542V-XTqMGWOE]
+nonce: _RNNQyytdk0h9GZYi_38CUKBu8vnUuI700tZhhOJPT4, timestamp: 2026-12-13T21:51:46.066Z
+lww: {
+    name: "title"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $test.envelope.views.album
+    target_model: none
+}
+member: system:property
+
+[3jUdrGBhTOCbDKyoiUW_pGhJtVE0M1oqbBUDEgHZvgo]
+nonce: jPbhq9U3KWV0kY1aOjJY930RG9wsH38NaOJqDiR68WA, timestamp: 2026-12-13T21:51:46.066Z
+lww: {
+    model: $test.envelope.views.album
+    property: $title
+    optional: false
+}
+member: system:model-property
+
+[dlbY35MkTtwtRCUAZXXBMBKiPC80nhU5TcIjvbyfBFw]
+nonce: D7ooMbPht0SMF6LPrCXvs4yrv9mhJz-zXFAbR29riIk, timestamp: 2026-12-13T21:51:46.066Z
+lww: {
+    name: "artist"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $test.envelope.views.album
+    target_model: none
+}
+member: system:property
+
+[E97440cbZJ3RG9hCNo2MFbQQ7dtKJ-0ZXDB5Az-h8JQ]
+nonce: 8dmOPeJfhUUcm5Ks8CVCntWdn_BR0DU16fVXevv3z-M, timestamp: 2026-12-13T21:51:46.066Z
+lww: {
+    model: $test.envelope.views.album
+    property: $artist
+    optional: false
+}
+member: system:model-property
+
+[eNjkk8SV3UOjlw-uEs3KhmxzA9KA1X8G63-rYAhT7zQ]
+nonce: nuylJ8K14Cm9GHC5jNZz9cSfBa2cZWlVEf_662Naxi4, timestamp: 2026-12-13T21:51:46.066Z
+lww: {
+    name: "previous"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $test.envelope.views.album
+    target_model: none
+}
+member: system:property
+
+[hQH25a2YAqJmR6HKBXdwxppugcgXLkRcdeqHBeP1bxw]
+nonce: bulgcUzRfml5302gf-A4YCTj6rDZFzzk5IgsUENSs5U, timestamp: 2026-12-13T21:51:46.066Z
+lww: {
+    model: $test.envelope.views.album
+    property: $previous
+    optional: true
+}
+member: system:model-property

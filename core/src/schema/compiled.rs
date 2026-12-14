@@ -1,65 +1,56 @@
-//! Static model declarations and their catalog bindings.
+//! Core operations on shared component and property descriptors.
 
 use super::catalog::register::{Registrant, RegistrantProperty};
 use super::catalog::{CatalogManager, SysModelRow, SysPropertyRow};
-use super::cell::PerSystemOnceCell;
 use super::registration::{RegistrationError, RegistrationError::Retrieval};
-use super::SystemEpoch;
-use ankurah_proto::{EntityId, Event, ModelId, PropertyId, RegisterModel, RegisterProperty, SystemModel};
+use super::{ComponentStructDescriptor, StructProperty, SystemEpoch};
+use ankurah_proto::{ComponentId, EntityId, PropertyId};
 
+use crate::entity::{Entity, LocalTrxEntity};
 use crate::error::RetrievalError;
+use crate::property::{FromLocalTrxEntity, InitializeWith, Property, PropertyAccessError};
 
-/// A compiled Component struct's field declarations and per-system catalog bindings.
-#[derive(Debug)]
-pub struct ComponentStructDescriptor {
-    /// Source-level registration label, currently the lowercased struct name.
-    pub label: &'static str,
-    /// Display name, initially the struct name
-    pub name: &'static str,
-    /// Struct property descriptors in field declaration order.
-    pub properties: &'static [StructProperty],
-    #[doc(hidden)]
-    pub system: Option<SystemModel>,
-    /// Explicit existing model binding, encoded as a 32-byte EntityId.
-    pub explicit_id: Option<&'static str>,
-    /// Pre-minted creation events, serialized as `Vec<proto::Event>` by the derive.
-    /// Installed locally before this descriptor binds; no peer or replication is required.
-    pub minted: Option<&'static [u8]>,
-    /// Per-build declaration identity, reserved as a future fallback key.
-    pub build_id: [u8; 16],
-    /// Durable model identity resolved for each system epoch.
-    pub resolved: PerSystemOnceCell<ModelId>,
+/// Access a property using a Core entity or transaction.
+pub trait StructPropertyExt {
+    /// Read this field through its catalog binding and backend.
+    fn read<T: Property>(&self, entity: &Entity) -> Result<T, PropertyAccessError>;
+    /// Open this field for editing in its transaction.
+    fn edit<A: FromLocalTrxEntity>(&self, entity: &LocalTrxEntity) -> Result<A, PropertyAccessError>;
+    /// Prepare a field before any initial values are written.
+    fn prepare<A: InitializeWith<T>, T>(
+        &self,
+        epoch: SystemEpoch,
+        value: &T,
+    ) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError>;
+    /// Use the declared ID, or the catalog binding for this epoch.
+    fn resolved_id(&self, epoch: SystemEpoch) -> Result<PropertyId, PropertyAccessError>;
 }
 
-/// One active field's registration metadata and resolved identity.
-#[derive(Debug)]
-pub struct StructProperty {
-    /// Label of the compiled model declaring this field.
-    pub model_label: &'static str,
-    /// The Rust field identifier (as declared).
-    pub field: &'static str,
-    /// Display and registration name, currently equal to `field`.
-    pub name: &'static str,
-    /// Transient hint for finding this property under its previous name.
-    pub renamed_from: Option<&'static str>,
-    /// Backend registry name, such as `yrs` or `lww`.
-    pub backend: &'static str,
-    /// Language-independent value type derived from the original Rust type.
-    pub value_type: &'static str,
-    /// Whether this model-property membership is optional.
-    pub optional: bool,
-    /// Explicit existing property binding, possibly shared across models.
-    pub explicit_id: Option<&'static str>,
-    /// Per-build correlation and fallback property lookup id
-    pub build_id: [u8; 16],
-    /// Durable property identity resolved for each system epoch.
-    pub resolved: PerSystemOnceCell<PropertyId>,
-}
+impl StructPropertyExt for StructProperty {
+    fn read<T: Property>(&self, entity: &Entity) -> Result<T, PropertyAccessError> {
+        let id = self.resolved_id(entity.system_epoch())?;
+        Ok(T::from_value(entity.read_property(self.backend, &id)?)?)
+    }
 
-impl StructProperty {
-    /// Look up this property's binding in `epoch`.
-    pub fn resolved_id(&self, epoch: SystemEpoch) -> Result<PropertyId, crate::property::PropertyError> {
-        self.resolved.get(epoch).map_err(|_| crate::property::PropertyError::Unresolved { model: self.model_label, field: self.field })
+    fn edit<A: FromLocalTrxEntity>(&self, entity: &LocalTrxEntity) -> Result<A, PropertyAccessError> {
+        A::from_local_entity(self.resolved_id(entity.system_epoch())?, entity)
+    }
+
+    fn prepare<A: InitializeWith<T>, T>(
+        &self,
+        epoch: SystemEpoch,
+        value: &T,
+    ) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError> {
+        let id = self.resolved_id(epoch)?;
+        let prepared = A::prepare(value)?;
+        Ok(move |entity: &LocalTrxEntity| A::initialize_with(entity, id, prepared))
+    }
+
+    fn resolved_id(&self, epoch: SystemEpoch) -> Result<PropertyId, PropertyAccessError> {
+        if let Some(id) = self.explicit_id {
+            return Ok(PropertyId::EntityId(id));
+        }
+        self.resolved.get(epoch).map_err(|_| PropertyAccessError::Unresolved { component: self.component_label, field: self.field })
     }
 }
 
@@ -74,45 +65,62 @@ impl RegistrantProperty for StructProperty {
 
     fn value_type(&self) -> &str { self.value_type }
 
-    fn explicit_id(&self) -> Option<EntityId> { self.explicit_id.map(parse_explicit_id) }
+    fn explicit_id(&self) -> Option<EntityId> { self.explicit_id }
 
     fn optional(&self) -> bool { self.optional }
 }
 
-impl ComponentStructDescriptor {
-    /// Return this struct's bound model identity for `epoch`.
-    pub fn model_id(&self, epoch: SystemEpoch) -> Result<ModelId, RetrievalError> {
+/// Resolve a component in a Core catalog or check its membership on an entity.
+pub trait ComponentDescriptorExt {
+    /// Require a live entity with this component in its own system epoch.
+    fn check_membership(&self, entity: &Entity) -> Result<(), RetrievalError>;
+    /// Use the declared ID, or the catalog binding for this epoch.
+    fn component_id(&self, epoch: SystemEpoch) -> Result<ComponentId, RetrievalError>;
+    /// Bind from the local catalog if needed, without registering a model.
+    fn bind_local(&'static self, catalog: &CatalogManager, epoch: SystemEpoch) -> Result<ComponentId, RetrievalError>;
+}
+
+impl ComponentDescriptorExt for ComponentStructDescriptor {
+    fn check_membership(&self, entity: &Entity) -> Result<(), RetrievalError> {
+        if !entity.is_alive() {
+            return Err(PropertyAccessError::TransactionClosed.into());
+        }
+        let model_id = self.component_id(entity.system_epoch())?;
+        if !entity.has_membership(&model_id) {
+            return Err(RetrievalError::MissingComponent { entity_id: entity.id(), model_id });
+        }
+        Ok(())
+    }
+
+    fn component_id(&self, epoch: SystemEpoch) -> Result<ComponentId, RetrievalError> {
+        if let Some(id) = self.explicit_id {
+            return Ok(ComponentId::EntityId(id));
+        }
         self.resolved.get(epoch).map_err(|_| RetrievalError::UnboundDeclaration { label: self.label.into() })
     }
 
-    /// The events of the struct's mint, decoded, when the struct names one.
-    pub(crate) fn minted_events(&self) -> Result<Option<Vec<Event>>, RegistrationError> {
-        let Some(minted) = self.minted else { return Ok(None) };
-        bincode::deserialize(minted).map(Some).map_err(|source| RegistrationError::Mint { collection: self.label.to_string(), source })
-    }
-
-    pub(crate) fn registrant(&'static self, epoch: SystemEpoch) -> DescriptorRegistrant {
-        DescriptorRegistrant { schema: self, epoch, model: None, properties: vec![None; self.properties.len()] }
-    }
-
-    /// Return this struct's model identity for `epoch`, binding it from the local catalog if needed; never registers.
-    pub fn bind_local(&'static self, catalog: &CatalogManager, epoch: SystemEpoch) -> Result<ModelId, RetrievalError> {
-        if self.resolved.get(epoch).is_err() {
-            // Catalog resolution alone would skip bundled entities and exact minted memberships.
-            if self.minted.is_some() {
-                return Err(RetrievalError::UnboundDeclaration { label: self.label.into() });
-            }
+    fn bind_local(&'static self, catalog: &CatalogManager, epoch: SystemEpoch) -> Result<ComponentId, RetrievalError> {
+        if self.minted.is_some() && !catalog.mint_installed(self) {
+            return Err(RetrievalError::UnboundDeclaration { label: self.label.into() });
+        }
+        if needs_resolution(self, epoch) {
             // Cached rows may be stale until the catalog's first durable answer, and an epoch's first binding is permanent.
             if !catalog.is_ready() {
                 return Err(RetrievalError::NodeNotReady);
             }
-            catalog.resolve_local(&mut self.registrant(epoch))?;
+            catalog.resolve_local(&mut DescriptorRegistrant::new(self, epoch))?;
         }
-        self.model_id(epoch)
+        self.component_id(epoch)
     }
+}
 
-    /// The active field whose display name is `name`, if any.
-    pub fn field_by_name(&self, name: &str) -> Option<&'static StructProperty> { self.properties.iter().find(|f| f.name == name) }
+/// Registration publishes an implicit component ID last. With a fixed component
+/// ID, only fields without an ID can still need a catalog binding.
+pub(crate) fn needs_resolution(schema: &ComponentStructDescriptor, epoch: SystemEpoch) -> bool {
+    if schema.explicit_id.is_none() {
+        return schema.resolved.get(epoch).is_err();
+    }
+    schema.properties.iter().any(|field| field.explicit_id.is_none() && field.resolved.get(epoch).is_err())
 }
 
 pub(crate) struct DescriptorRegistrant {
@@ -123,6 +131,10 @@ pub(crate) struct DescriptorRegistrant {
 }
 
 impl DescriptorRegistrant {
+    pub(crate) fn new(schema: &'static ComponentStructDescriptor, epoch: SystemEpoch) -> Self {
+        Self { schema, epoch, model: None, properties: vec![None; schema.properties.len()] }
+    }
+
     fn incomplete(&self) -> RegistrationError {
         Retrieval(RetrievalError::Other(format!(
             "registration of '{}' succeeded without a complete compatible catalog binding",
@@ -140,11 +152,14 @@ impl Registrant for DescriptorRegistrant {
 
     fn name(&self) -> &str { self.schema.name }
 
-    fn explicit_id(&self) -> Option<EntityId> { self.schema.explicit_id.map(parse_explicit_id) }
+    fn explicit_id(&self) -> Option<EntityId> { self.schema.explicit_id }
 
     fn properties(&self) -> impl ExactSizeIterator<Item = &Self::Property> { self.schema.properties.iter() }
 
     fn set_model(&mut self, id: EntityId, _model: SysModelRow) -> Result<(), RegistrationError> {
+        if self.schema.explicit_id.is_some_and(|explicit| explicit != id) {
+            return Err(self.incomplete());
+        }
         self.model = Some(id);
         Ok(())
     }
@@ -158,7 +173,7 @@ impl Registrant for DescriptorRegistrant {
         optional: bool,
     ) -> Result<(), RegistrationError> {
         let field = &self.schema.properties[index];
-        if field.explicit_id.is_some_and(|explicit| parse_explicit_id(explicit) != id)
+        if field.explicit_id.is_some_and(|explicit| explicit != id)
             || field.explicit_id.is_none() && property.name != field.name
             || property.backend != field.backend
             || property.value_type != field.value_type
@@ -176,42 +191,15 @@ impl Registrant for DescriptorRegistrant {
             return Err(self.incomplete());
         }
         for (field, property) in self.schema.properties.iter().zip(&self.properties) {
-            let property = property.expect("checked above");
-            field.resolved.set(self.epoch, PropertyId::EntityId(property));
+            if field.explicit_id.is_none() {
+                field.resolved.set(self.epoch, PropertyId::EntityId(property.expect("checked above")));
+            }
         }
-        self.schema.resolved.set(self.epoch, ModelId::EntityId(model));
+        if self.schema.explicit_id.is_none() {
+            self.schema.resolved.set(self.epoch, ComponentId::EntityId(model));
+        }
         Ok(())
     }
-}
-
-/// Build the portable registration request for a compiled descriptor.
-impl From<&ComponentStructDescriptor> for RegisterModel {
-    fn from(schema: &ComponentStructDescriptor) -> Self {
-        RegisterModel {
-            label: schema.label.to_string(),
-            name: schema.name.to_string(),
-            explicit_id: schema.explicit_id.map(parse_explicit_id),
-            build_id: schema.build_id,
-            properties: schema
-                .properties
-                .iter()
-                .map(|field| RegisterProperty {
-                    name: field.name.to_string(),
-                    renamed_from: field.renamed_from.map(|s| s.to_string()),
-                    backend: field.backend.to_string(),
-                    value_type: field.value_type.to_string(),
-                    explicit_id: field.explicit_id.map(parse_explicit_id),
-                    build_id: field.build_id,
-                    optional: field.optional,
-                })
-                .collect(),
-        }
-    }
-}
-
-/// Decode an explicit id already validated by the derive macro.
-pub(crate) fn parse_explicit_id(s: &str) -> ankurah_proto::EntityId {
-    ankurah_proto::EntityId::from_base64(s).unwrap_or_else(|e| panic!("derive macro emitted an invalid explicit id {s:?}: {e}"))
 }
 
 #[cfg(test)]
@@ -230,10 +218,11 @@ mod tests {
                 explicit_id: None,
                 minted: None,
                 build_id: [0; 16],
-                resolved: PerSystemOnceCell::per_epoch(),
+                must_understand: false,
+                resolved: ankurah_core_types::PerEpochOnceCell::per_epoch(),
             }));
             let epoch = SystemEpoch::allocate();
-            let error = catalog.resolve_local(&mut schema.registrant(epoch)).expect_err("an empty catalog cannot bind");
+            let error = catalog.resolve_local(&mut DescriptorRegistrant::new(schema, epoch)).expect_err("an empty catalog cannot bind");
             if label == "local_resolution" {
                 assert!(
                     matches!(error, RegistrationError::Retrieval(RetrievalError::UnboundDeclaration { label: found }) if found == label)

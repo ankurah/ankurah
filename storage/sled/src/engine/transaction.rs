@@ -37,7 +37,7 @@ struct EntityRow {
     entity_id: EntityId,
     expected_head: Clock,
     head: Clock,
-    memberships: BTreeSet<ModelId>,
+    memberships: BTreeSet<ComponentId>,
     encoded_state: IVec,
     encoded_memberships: IVec,
     values: Vec<(PropertyId, Option<Value>)>,
@@ -45,7 +45,7 @@ struct EntityRow {
 }
 
 struct PreparedMaterialization {
-    model: ModelId,
+    model: ComponentId,
     tree: sled::Tree,
     values: Arc<Vec<(u32, Value)>>,
     encoded: IVec,
@@ -243,7 +243,7 @@ fn commit_staged(
         for prepared in &entities {
             let entity_id = prepared.entity_id;
             let key = entity_id.to_bytes().to_vec();
-            let previous_models: BTreeSet<ModelId> = associations
+            let previous_models: BTreeSet<ComponentId> = associations
                 .get(&key)?
                 .map(|bytes| bincode::deserialize(bytes.as_ref()).map_err(sled_abort))
                 .transpose()?

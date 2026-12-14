@@ -11,10 +11,9 @@ use std::sync::{
 use tokio::sync::Notify;
 
 use crate::entity::WeakEntitySet;
-use crate::property::{Property, PropertyError};
+use crate::property::{backend::LWWBackend, Property};
 use crate::retrieval::{LocalEventGetter, LocalStateGetter};
 use crate::storage::{StorageCommitOutcome, StorageTransaction};
-use crate::{property::backend::LWWBackend, value::Value};
 pub const SYSTEM_COLLECTION_ID: &str = "_ankurah_system";
 pub const PROTECTED_COLLECTIONS: &[&str] = &[SYSTEM_COLLECTION_ID];
 
@@ -183,7 +182,7 @@ where SE: StorageEngine + Send + Sync + 'static
         // The root genesis alone has no parent system to bind.
         let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let pending = crate::entity::LocalTrxEntity::new(None, proto::AuthorId::Unknown, self.0.entities.system_epoch(), alive);
-        pending.add_membership(proto::ModelId::System(proto::SystemModel::System))?;
+        pending.add_membership(proto::ComponentId::System(proto::SystemComponent::System))?;
         // Cannot fail: `pending` is open, and `get_backend` creates a missing LWW backend.
         let lww_backend = pending.get_backend::<LWWBackend>().expect("LWW Backend should exist");
         lww_backend.set(PropertyId::System(proto::SystemProperty::Item), proto::sys::Item::SysRoot.into_value()?);
@@ -222,7 +221,9 @@ where SE: StorageEngine + Send + Sync + 'static
         if self.0.durable {
             return Err(PeerConnectionError::InvalidSystem("durable nodes create their own system".into()));
         }
-        if !state.payload.state.memberships.contains(&ModelId::System(proto::SystemModel::System)) || state.payload.state.head.is_empty() {
+        if !state.payload.state.memberships.contains(&ComponentId::System(proto::SystemComponent::System))
+            || state.payload.state.head.is_empty()
+        {
             return Err(PeerConnectionError::InvalidSystem("expected a materialized system root".into()));
         }
         let candidate = crate::entity::TemporaryEntity::new(state.payload.entity_id, &state.payload.state)
@@ -326,7 +327,7 @@ where SE: StorageEngine + Send + Sync + 'static
 
         for state in storage
             .fetch_states(&ankql::ast::Selection {
-                predicate: ankql::ast::Predicate::MemberOf(ModelId::System(proto::SystemModel::System)),
+                predicate: ankql::ast::Predicate::MemberOf(ComponentId::System(proto::SystemComponent::System)),
                 order_by: None,
                 limit: None,
             })
@@ -383,7 +384,7 @@ mod tests {
 
         let (entered, entered_rx) = tokio::sync::oneshot::channel();
         let (release, release_rx) = tokio::sync::oneshot::channel();
-        storage.hold_fetch.lock().unwrap().insert(ModelId::System(proto::SystemModel::System), (entered, release_rx));
+        storage.hold_fetch.lock().unwrap().insert(ComponentId::System(proto::SystemComponent::System), (entered, release_rx));
         let offered = Node::new_durable(Arc::new(TestStorage::default()), PermissiveAgent::new());
         offered.system.create().await.unwrap();
         let node = Node::new(storage.clone(), PermissiveAgent::new());
@@ -467,25 +468,5 @@ mod tests {
         assert_eq!(client.system.root_id(), server.system.root_id());
         assert!(storage.get_state(server.system.root_id().unwrap()).await.is_ok());
         assert!(client.state().value().halt_reason().is_none());
-    }
-}
-
-impl Property for proto::sys::Item {
-    const VALUE_TYPE: &'static str = "string";
-
-    fn into_value(&self) -> std::result::Result<Option<Value>, crate::property::PropertyError> {
-        Ok(Some(Value::String(
-            serde_json::to_string(self).map_err(|_| PropertyError::InvalidValue { value: "".to_string(), ty: "sys::Item".to_string() })?,
-        )))
-    }
-
-    fn from_value(value: Option<Value>) -> std::result::Result<Self, crate::property::PropertyError> {
-        if let Some(Value::String(string)) = value {
-            let item: proto::sys::Item = serde_json::from_str(&string)
-                .map_err(|_| PropertyError::InvalidValue { value: "".to_string(), ty: "sys::Item".to_string() })?;
-            Ok(item)
-        } else {
-            Err(PropertyError::InvalidValue { value: "".to_string(), ty: "sys::Item".to_string() })
-        }
     }
 }

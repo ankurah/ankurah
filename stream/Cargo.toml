@@ -1,0 +1,26 @@
+[package]
+name        = "ankurah-stream"
+version     = "0.10.0"
+edition     = "2021"
+license     = "MIT OR Apache-2.0"
+description = "Streaming, signed component graphs without a database runtime"
+repository  = "https://github.com/ankurah/ankurah"
+
+[features]
+default = ["signals"]
+signals = ["dep:ankurah-signals"]
+
+[dependencies]
+ankurah-signals    = { path = "../signals", version = "=0.10.0", default-features = false, optional = true }
+ankurah-core-types = { path = "../core-types", version = "=0.10.0" }
+futures            = "0.3"
+event-listener     = "5"
+ed25519-dalek      = "2"
+sha2               = "0.10"
+thiserror          = "2"
+serde_json         = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+ankurah    = { path = "../ankurah", default-features = false, features = ["derive", "stream"] }
+tokio      = { version = "1.40", features = ["io-util", "macros", "rt"] }
+tokio-util = { version = "0.7", features = ["compat"] }

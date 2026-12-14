@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use ankql::ast::Predicate;
 use ankurah_core::indexing::KeySpec;
-use ankurah_core::{error::RetrievalError, ModelId};
+use ankurah_core::{error::RetrievalError, ComponentId};
 use ankurah_proto::PropertyId;
 use ankurah_proto::{Attested, EntityState};
 use ankurah_storage_common::{filtering::ValueSetStream, KeyBounds, OrderByComponents, Plan, Planner, PlannerConfig, ScanDirection};
@@ -26,7 +26,7 @@ use ankurah_storage_common::traits::{EntityIdStream, EntityStateStream};
 /// Private handle state for one Sled model materialization.
 pub struct SledModelStoreInner {
     /// Durable model represented by `tree`.
-    pub model_id: ModelId,
+    pub model_id: ComponentId,
     /// Shared canonical stores and engine-private registries.
     pub database: Arc<Database>,
     /// Projected rows for `model_id`.
@@ -42,7 +42,7 @@ pub struct SledModelStore(SledModelStoreInner);
 impl SledModelStore {
     /// Construct a model materialization handle from engine-owned resources.
     pub fn new(
-        model_id: ModelId,
+        model_id: ComponentId,
         database: Arc<Database>,
         tree: sled::Tree,
         #[cfg(debug_assertions)] prefix_guard_disabled: Arc<AtomicBool>,
@@ -140,7 +140,7 @@ impl SledModelStoreInner {
         // Sled orders entity IDs by bytes, not their base64 display strings.
         for keypart in &mut index_spec.keyparts {
             if keypart.key == "id" {
-                keypart.value_type = ValueType::EntityId;
+                keypart.value_type = ValueType::Ref;
             }
         }
         let column = crate::materialization::MATERIALIZATION_COLUMN.to_owned();
@@ -312,12 +312,12 @@ mod tests {
         )
     }
 
-    fn state_for_model(mut state: Attested<EntityState>, model: ModelId) -> Attested<EntityState> {
+    fn state_for_model(mut state: Attested<EntityState>, model: ComponentId) -> Attested<EntityState> {
         state.payload.state.memberships = [model].into();
         state
     }
 
-    fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<Item = ModelId>) -> Attested<EntityState> {
+    fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<Item = ComponentId>) -> Attested<EntityState> {
         state.payload.state.memberships = models.into_iter().collect();
         state
     }
@@ -329,15 +329,15 @@ mod tests {
         assert!(matches!(outcome, StorageCommitOutcome::Committed(_)));
     }
 
-    async fn commit_state(engine: &crate::SledStorageEngine, expected_head: Clock, model: ModelId, state: Attested<EntityState>) {
+    async fn commit_state(engine: &crate::SledStorageEngine, expected_head: Clock, model: ComponentId, state: Attested<EntityState>) {
         commit_canonical_state(engine, expected_head, state_for_model(state, model)).await;
     }
 
     #[tokio::test]
     async fn write_refreshes_every_canonical_membership_materialization() {
         let engine = crate::SledStorageEngine::new_test().unwrap();
-        let model_a = ModelId::EntityId(entity_id(0x11));
-        let model_b = ModelId::EntityId(entity_id(0x12));
+        let model_a = ComponentId::EntityId(entity_id(0x11));
+        let model_b = ComponentId::EntityId(entity_id(0x12));
         let property_a = PropertyId::EntityId(entity_id(0x21));
         let property_b = PropertyId::EntityId(entity_id(0x22));
         let entity = entity_id(0x31);
@@ -366,7 +366,7 @@ mod tests {
         use ankurah_core::{indexing::IndexKeyPart, value::ValueType};
 
         let engine = crate::SledStorageEngine::new_test().unwrap();
-        let [a, b] = [1, 2].map(|byte| ModelId::EntityId(entity_id(byte)));
+        let [a, b] = [1, 2].map(|byte| ComponentId::EntityId(entity_id(byte)));
         let [p, q] = [3, 4].map(|byte| PropertyId::EntityId(entity_id(byte)));
         commit_state(&engine, Clock::default(), a, state_with_strings(entity_id(5), 1, &[(p, "x"), (q, "y")])).await;
         commit_state(&engine, Clock::default(), b, state_with_strings(entity_id(6), 2, &[(p, "x")])).await;
@@ -394,7 +394,7 @@ mod tests {
         use ankql::ast::{ComparisonOperator, Expr, OrderByItem, OrderDirection, Selection};
 
         let engine = crate::SledStorageEngine::new_test().unwrap();
-        let [a, b] = [1, 2].map(|byte| ModelId::EntityId(entity_id(byte)));
+        let [a, b] = [1, 2].map(|byte| ComponentId::EntityId(entity_id(byte)));
         let property = PropertyId::EntityId(entity_id(3));
         commit_canonical_state(&engine, Clock::default(), state_for_models(state_with_strings(entity_id(5), 1, &[(property, "a")]), [a]))
             .await;
@@ -434,8 +434,8 @@ mod tests {
     #[tokio::test]
     async fn stale_head_rolls_back_the_complete_batch() {
         let engine = crate::SledStorageEngine::new_test().unwrap();
-        let model_a = ModelId::EntityId(entity_id(0x41));
-        let model_b = ModelId::EntityId(entity_id(0x42));
+        let model_a = ComponentId::EntityId(entity_id(0x41));
+        let model_b = ComponentId::EntityId(entity_id(0x42));
         let property = PropertyId::EntityId(entity_id(0x43));
         let first_id = entity_id(0x44);
         let second_id = entity_id(0x45);

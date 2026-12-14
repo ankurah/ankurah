@@ -9,7 +9,8 @@
 
 mod common;
 
-use ankurah::{Component, Node, Ref};
+use ankurah::core::schema::ComponentDescriptorExt;
+use ankurah::{BaseComponent, Component, Node, Ref};
 use ankurah_jwt_auth::{JwtAgent, JwtClaims, JwtContext, JwtKeys, PolicyConfig};
 use ankurah_storage_sled::SledStorageEngine;
 use jwt_simple::prelude::Duration;

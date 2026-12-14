@@ -29,8 +29,8 @@ pub enum Problem {
     Id(DecodeError),
     Nonce(DecodeError),
     Timestamp(TimestampError),
-    /// A `member` that is neither a model id nor a name.
-    ModelId(DecodeError),
+    /// A `member` that is neither a component id nor a name.
+    ComponentId(DecodeError),
     /// A key in a backend's values that is neither a built-in property, an entity id nor a
     /// name.
     Property(DecodeError),
@@ -95,7 +95,7 @@ impl fmt::Display for Problem {
             Problem::Id(source) => write!(f, "not an entity id: {source}"),
             Problem::Nonce(source) => write!(f, "not a nonce, 32 bytes in base64: {source}"),
             Problem::Timestamp(source) => write!(f, "not a timestamp: {source}"),
-            Problem::ModelId(source) => write!(f, "neither a model id nor a name: {source}"),
+            Problem::ComponentId(source) => write!(f, "neither a component id nor a name: {source}"),
             Problem::Property(source) => write!(f, "neither a built-in property, an entity id nor a name: {source}"),
             Problem::Value { word, .. } => {
                 write!(f, "`{word}` is no value: a value is a string, `true`, `false`, `none`, an entity id or a name")
@@ -129,7 +129,7 @@ impl Error for Problem {
         match self {
             Problem::Id(source)
             | Problem::Nonce(source)
-            | Problem::ModelId(source)
+            | Problem::ComponentId(source)
             | Problem::Property(source)
             | Problem::Value { source, .. } => Some(source),
             Problem::Timestamp(source) => Some(source),

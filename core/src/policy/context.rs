@@ -7,7 +7,7 @@ use crate::selection::filter::evaluate_predicate;
 use crate::storage::StorageEngine;
 use crate::util::Iterable;
 use ankql::ast::{Predicate, Resolved};
-use ankurah_proto::{Attestation, Attested, EntityId, EntityState, Event, GetResult, ModelId, State};
+use ankurah_proto::{Attestation, Attested, ComponentId, EntityId, EntityState, Event, GetResult, State};
 use ankurah_signals::{ListenerGuard, Mut, Peek, Signal};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -183,7 +183,7 @@ impl<'a, PA: PolicyAgent, C: Signal + Peek<Vec<PA::ContextData>>> ContextPolicy<
         }
     }
 
-    fn check_models(&self, models: impl IntoIterator<Item = ModelId>) -> Result<(), InadmissibleEvent> {
+    fn check_models(&self, models: impl IntoIterator<Item = ComponentId>) -> Result<(), InadmissibleEvent> {
         if matches!(&self.auth, ContextAuth::Sessions(_)) {
             for model in models {
                 if crate::schema::is_reserved_model(&model) {

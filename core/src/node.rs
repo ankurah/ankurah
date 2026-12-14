@@ -866,7 +866,7 @@ where
     ///
     /// Requires the `test-helpers` feature to be enabled.
     #[cfg(feature = "test-helpers")]
-    pub fn conjure_evil_phantom(&self, id: proto::EntityId, initial_model_membership: ModelId) -> crate::entity::Entity {
+    pub fn conjure_evil_phantom(&self, id: proto::EntityId, initial_model_membership: ComponentId) -> crate::entity::Entity {
         self.entities.conjure_evil_phantom(id, initial_model_membership)
     }
 

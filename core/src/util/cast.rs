@@ -14,7 +14,7 @@
 /// ```
 ///
 /// This works because:
-/// - Views implement `From<&View> for Ref<Component>` (blanket impl in entity_ref.rs)
+/// - Component derivation implements `From<&View> for Ref<Component>`
 /// - All types implement `Into<Self>` (reflexive impl)
 #[macro_export]
 macro_rules! into {

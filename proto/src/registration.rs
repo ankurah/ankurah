@@ -8,6 +8,7 @@
 //! way to express a dangling one. The response mirrors the nesting with
 //! every id resolved: the requester folds one tree.
 
+use ankurah_core_types::ComponentStructDescriptor;
 use serde::{Deserialize, Serialize};
 
 use crate::id::EntityId;
@@ -32,6 +33,31 @@ pub struct RegisterModel {
     /// model-property membership; an entry with an explicit id references an
     /// existing (possibly shared) property and never mints.
     pub properties: Vec<RegisterProperty>,
+}
+
+/// Build the portable registration request for a compiled descriptor.
+impl From<&ComponentStructDescriptor> for RegisterModel {
+    fn from(schema: &ComponentStructDescriptor) -> Self {
+        RegisterModel {
+            label: schema.label.to_string(),
+            name: schema.name.to_string(),
+            explicit_id: schema.explicit_id,
+            build_id: schema.build_id,
+            properties: schema
+                .properties
+                .iter()
+                .map(|field| RegisterProperty {
+                    name: field.name.to_string(),
+                    renamed_from: field.renamed_from.map(|s| s.to_string()),
+                    backend: field.backend.to_string(),
+                    value_type: field.value_type.to_string(),
+                    explicit_id: field.explicit_id,
+                    build_id: field.build_id,
+                    optional: field.optional,
+                })
+                .collect(),
+        }
+    }
 }
 
 /// One property entry within a [`RegisterModel`]. Language-agnostic:

@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, error::Error, fmt};
 
-use ankurah_core_types::{EntityId, ModelId, PropertyId, Value};
+use ankurah_core_types::{ComponentId, EntityId, PropertyId, Value};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
 use super::{
@@ -116,8 +116,8 @@ impl Writer<'_> {
         }
         for model in &genesis.operations.memberships {
             let model = match model {
-                ModelId::EntityId(id) => self.reference(*id),
-                ModelId::System(_) => model.to_string(),
+                ComponentId::EntityId(id) => self.reference(*id),
+                ComponentId::System(_) => model.to_string(),
             };
             fields.push(Field { line: format!("member: {model}"), lines: None, refers: false });
         }
@@ -151,14 +151,14 @@ impl Writer<'_> {
                     None => "none".to_owned(),
                     Some(Value::Bool(value)) => value.to_string(),
                     Some(Value::String(text)) => quoted(text),
-                    Some(Value::EntityId(id)) => self.reference(*id),
+                    Some(Value::Ref(id)) => self.reference(*id),
                     Some(_) => unreachable!("only values with a literal are written as text"),
                 };
                 format!("{property}: {value}")
             })
             .collect();
         let refers =
-            values.iter().any(|(property, value)| matches!(property, PropertyId::EntityId(_)) || matches!(value, Some(Value::EntityId(_))));
+            values.iter().any(|(property, value)| matches!(property, PropertyId::EntityId(_)) || matches!(value, Some(Value::Ref(_))));
         if entries.is_empty() {
             return Field { line: format!("{backend}: {{}}"), lines: None, refers };
         }
@@ -181,7 +181,7 @@ impl Writer<'_> {
 }
 
 /// Whether the text form writes `value`.
-fn has_literal(value: &Option<Value>) -> bool { matches!(value, None | Some(Value::Bool(_) | Value::String(_) | Value::EntityId(_))) }
+fn has_literal(value: &Option<Value>) -> bool { matches!(value, None | Some(Value::Bool(_) | Value::String(_) | Value::Ref(_))) }
 
 fn quoted(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
@@ -202,7 +202,7 @@ fn quoted(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::{read, sample, Operations};
-    use ankurah_core_types::{SystemModel, SystemProperty};
+    use ankurah_core_types::{SystemComponent, SystemProperty};
     use std::{collections::BTreeMap, path::Path};
 
     /// A genesis whose `lww` values are `values`, a member of no model. `byte` fills its
@@ -308,7 +308,7 @@ mod tests {
     fn values_that_would_not_fit_in_a_line_take_a_line_for_each_entry() {
         let long = "x".repeat(WIDTH);
         let mut geneses = vec![genesis(1, vec![named(&long)])];
-        geneses[0].operations.memberships.push(ModelId::System(SystemModel::Model));
+        geneses[0].operations.memberships.push(ComponentId::System(SystemComponent::Model));
         let text = write(&geneses).unwrap();
         assert!(text.ends_with(&format!("lww: {{\n    name: \"{long}\"\n}}\nmember: system:model\n")), "{text}");
         assert_eq!(read_back(&text), geneses);

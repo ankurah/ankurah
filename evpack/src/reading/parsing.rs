@@ -2,7 +2,7 @@
 
 use std::{path::Path, str::FromStr};
 
-use ankurah_core_types::{EntityId, ModelId, PropertyId, Value};
+use ankurah_core_types::{ComponentId, EntityId, PropertyId, Value};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
 use super::{
@@ -24,7 +24,7 @@ pub(super) struct Parsed<'t> {
     pub timestamp: u64,
     pub id: Option<Stated<EntityId>>,
     pub backends: Vec<BackendField<'t>>,
-    pub memberships: Vec<Stated<Reference<'t, ModelId>>>,
+    pub memberships: Vec<Stated<Reference<'t, ComponentId>>>,
 }
 
 #[derive(Debug)]
@@ -150,7 +150,7 @@ impl<'a, 't> Parser<'a, 't> {
                 let word = self.word(value, "a model id or a name")?;
                 let model = match self.name(word)? {
                     Some(name) => Reference::Named(name),
-                    None => Reference::Given(ModelId::from_str(word).map_err(|source| self.problem(Problem::ModelId(source)))?),
+                    None => Reference::Given(ComponentId::from_str(word).map_err(|source| self.problem(Problem::ComponentId(source)))?),
                 };
                 fields.memberships.push(Stated { line, value: model });
                 Ok(())
@@ -234,7 +234,7 @@ impl<'a, 't> Parser<'a, 't> {
             "none" => Reference::Given(None),
             _ => match self.name(word)? {
                 Some(name) => Reference::Named(name),
-                None => Reference::Given(Some(Value::EntityId(
+                None => Reference::Given(Some(Value::Ref(
                     EntityId::from_base64(word).map_err(|source| self.problem(Problem::Value { word: word.to_owned(), source }))?,
                 ))),
             },
@@ -336,7 +336,7 @@ struct Fields<'t> {
     timestamp: Option<u64>,
     id: Option<Stated<EntityId>>,
     backends: Vec<BackendField<'t>>,
-    memberships: Vec<Stated<Reference<'t, ModelId>>>,
+    memberships: Vec<Stated<Reference<'t, ComponentId>>>,
 }
 
 #[cfg(test)]
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn a_value_that_is_no_literal_and_no_id_is_refused() {
         assert!(matches!(refused(&block("lww: { name: maybe }")).problem, Problem::Value { word, .. } if word == "maybe"));
-        assert!(matches!(refused(&block("member: model")).problem, Problem::ModelId(_)));
+        assert!(matches!(refused(&block("member: model")).problem, Problem::ComponentId(_)));
         assert!(matches!(refused(&block("lww: { title: \"a\" }")).problem, Problem::Property(_)));
         assert!(matches!(refused(&block("lww: a")).problem, Problem::Bytes(_)));
     }

@@ -1,9 +1,9 @@
 use super::{
     entity::EntityInner,
     state::EntityState,
-    trx::{LocalTrxEntityInner, RemoteTrxEntityInner},
+    trx::{LocalTrxEntity, LocalTrxEntityInner, RemoteTrxEntityInner},
 };
-use crate::{property::PropertyError, schema::SystemEpoch};
+use crate::{property::PropertyAccessError, schema::SystemEpoch};
 use ankurah_proto::EntityId;
 use ankurah_signals::broadcast::{Broadcast, ListenerGuard};
 use std::sync::{Arc, Mutex, RwLock};
@@ -78,22 +78,29 @@ impl EntityProxy {
         }
     }
 
-    pub(super) fn with_state<T>(&self, read: impl FnOnce(&EntityState) -> T) -> Result<T, PropertyError> {
+    pub(super) fn with_state<T>(&self, read: impl FnOnce(&EntityState) -> T) -> Result<T, PropertyAccessError> {
         // Do not hold the target lock across callbacks or lazy genesis generation.
         let target = self.target.read().unwrap().clone();
         match target {
             ProxyTarget::Local(entity) => Ok(read(&entity.data().state)),
             ProxyTarget::Remote(entity) => Ok(read(&entity.data().state)),
             ProxyTarget::Resident(entity) => Ok(read(&entity.state)),
-            ProxyTarget::RolledBack(_) => Err(PropertyError::TransactionClosed),
+            ProxyTarget::RolledBack(_) => Err(PropertyAccessError::TransactionClosed),
         }
     }
 
-    pub(super) fn resident(&self) -> Result<Arc<EntityInner>, PropertyError> {
+    pub(super) fn local_trx_entity(&self) -> Option<LocalTrxEntity> {
+        match &*self.target.read().unwrap() {
+            ProxyTarget::Local(entity) => Some(LocalTrxEntity(entity.clone())),
+            _ => None,
+        }
+    }
+
+    pub(super) fn resident(&self) -> Result<Arc<EntityInner>, PropertyAccessError> {
         match &*self.target.read().unwrap() {
             ProxyTarget::Resident(entity) => Ok(entity.clone()),
-            ProxyTarget::RolledBack(_) => Err(PropertyError::TransactionClosed),
-            ProxyTarget::Local(_) | ProxyTarget::Remote(_) => Err(PropertyError::Uncommitted),
+            ProxyTarget::RolledBack(_) => Err(PropertyAccessError::TransactionClosed),
+            ProxyTarget::Local(_) | ProxyTarget::Remote(_) => Err(PropertyAccessError::Uncommitted),
         }
     }
 

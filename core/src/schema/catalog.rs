@@ -5,11 +5,11 @@ pub mod resolver;
 pub use model::*;
 use resolver::ModelResolutionError;
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::collections::{HashMap, HashSet};
+use std::sync::{OnceLock, RwLock};
 
 use ankql::ast::{Parsed, Predicate, Resolved, Selection};
-use ankurah_proto::{self as proto, EntityId, ModelId, PropertyId};
+use ankurah_proto::{self as proto, ComponentId, EntityId, PropertyId};
 use ankurah_signals::{
     signal::{Calculated, Get, Map, Mut},
     Subscribe, SubscriptionGuard, Wait,
@@ -17,7 +17,7 @@ use ankurah_signals::{
 use futures::FutureExt;
 
 use crate::{
-    component::{Component, View},
+    component::View,
     context::Context,
     error::{CatalogStartError, NodeDropped, RetrievalError},
     livequery::LiveQuery,
@@ -26,6 +26,7 @@ use crate::{
     session::SessionSet,
     storage::StorageEngine,
     value::ValueType,
+    BaseComponent,
 };
 
 const CACHED_TRUE: MatchArgs<Parsed> =
@@ -46,7 +47,7 @@ fn local_read_failure(error: &RetrievalError) -> bool {
         | RetrievalError::InvalidState(_)
         | RetrievalError::FailedUpdate(_)
         | RetrievalError::StateError(_)
-        | RetrievalError::PropertyError(_)
+        | RetrievalError::PropertyAccessError(_)
         | RetrievalError::EventNotFound(_) => true,
         RetrievalError::Anyhow(error) => error.downcast_ref::<RetrievalError>().is_some_and(local_read_failure),
         _ => false,
@@ -65,6 +66,9 @@ pub struct CatalogManager {
     index: OnceLock<Calculated<CatalogIndex>>,
     ready: Mut<bool>,
     local_ready: Mut<bool>,
+    /// Each descriptor's mint must be checked on this node, even if two
+    /// versions of the same component share an ID.
+    installed_mints: RwLock<HashSet<[u8; 16]>>,
     /// Hold declaration lookup through commit so concurrent registrations reuse identities
     /// rather than both seeing a missing declaration and allocating different IDs.
     pub(crate) allocator: tokio::sync::Mutex<()>,
@@ -72,7 +76,13 @@ pub struct CatalogManager {
 
 impl Default for CatalogManager {
     fn default() -> Self {
-        Self { index: OnceLock::new(), ready: Mut::new(false), local_ready: Mut::new(false), allocator: tokio::sync::Mutex::new(()) }
+        Self {
+            index: OnceLock::new(),
+            ready: Mut::new(false),
+            local_ready: Mut::new(false),
+            installed_mints: RwLock::default(),
+            allocator: tokio::sync::Mutex::new(()),
+        }
     }
 }
 
@@ -149,8 +159,8 @@ impl CatalogManager {
         register::resolve_local(self, registrant)
     }
 
-    pub fn resolve_selection(&self, model: &ModelId, selection: Selection<Parsed>) -> Result<Selection<Resolved>, RetrievalError> {
-        if let ModelId::EntityId(id) = model {
+    pub fn resolve_selection(&self, model: &ComponentId, selection: Selection<Parsed>) -> Result<Selection<Resolved>, RetrievalError> {
+        if let ComponentId::EntityId(id) = model {
             self.model_by_id(id)?.ok_or(RetrievalError::ModelNotFound(*model))?;
         }
         resolver::resolve_selection(model, self, selection).map_err(Into::into)
@@ -216,14 +226,14 @@ impl CatalogManager {
         Ok(())
     }
 
-    pub fn property_id(&self, model: &proto::ModelId, name: &str) -> Result<Option<PropertyId>, RetrievalError> {
+    pub fn property_id(&self, model: &proto::ComponentId, name: &str) -> Result<Option<PropertyId>, RetrievalError> {
         self.try_resolve(model, name)
     }
 
-    pub(crate) fn try_resolve(&self, model: &proto::ModelId, name: &str) -> Result<Option<PropertyId>, RetrievalError> {
+    pub(crate) fn try_resolve(&self, model: &proto::ComponentId, name: &str) -> Result<Option<PropertyId>, RetrievalError> {
         let model = match model {
-            proto::ModelId::EntityId(model) => model,
-            proto::ModelId::System(system) => {
+            proto::ComponentId::EntityId(model) => model,
+            proto::ComponentId::System(system) => {
                 return Ok(super::resolver::resolve_system_property(*system, name).map(PropertyId::System));
             }
         };
@@ -237,11 +247,11 @@ impl CatalogManager {
         })
     }
 
-    pub fn registered_value_type(&self, model: &proto::ModelId, property: &PropertyId) -> Result<ValueType, ModelResolutionError> {
+    pub fn registered_value_type(&self, model: &proto::ComponentId, property: &PropertyId) -> Result<ValueType, ModelResolutionError> {
         let lookup_failed =
             |message: &str| ModelResolutionError::ValueTypeLookup { model: *model, property: *property, message: message.into() };
         match property {
-            PropertyId::Id => Ok(ValueType::EntityId),
+            PropertyId::Id => Ok(ValueType::Ref),
             PropertyId::System(system) => Ok(resolver::system_property_value_type(*system)),
             PropertyId::EntityId(id) => self
                 .with_property_by_id(id, |property| {
@@ -262,7 +272,7 @@ impl CatalogManager {
     }
 
     pub fn property_by_name(&self, model: &EntityId, name: &str) -> Result<Option<(EntityId, SysPropertyRow)>, RetrievalError> {
-        let Some(PropertyId::EntityId(id)) = self.try_resolve(&proto::ModelId::EntityId(*model), name)? else { return Ok(None) };
+        let Some(PropertyId::EntityId(id)) = self.try_resolve(&proto::ComponentId::EntityId(*model), name)? else { return Ok(None) };
         Ok(self.property_by_id(&id)?.map(|row| (id, row)))
     }
 
@@ -272,9 +282,9 @@ impl CatalogManager {
     }
 
     /// Registered model identities and labels, including models that share a label.
-    pub fn model_labels(&self) -> Vec<(ModelId, String)> {
+    pub fn model_labels(&self) -> Vec<(ComponentId, String)> {
         self.index.get().map_or_else(Vec::new, |index| {
-            index.peek_with(|index| index.models_by_id.iter().map(|(id, row)| (ModelId::EntityId(*id), row.label.clone())).collect())
+            index.peek_with(|index| index.models_by_id.iter().map(|(id, row)| (ComponentId::EntityId(*id), row.label.clone())).collect())
         })
     }
 
@@ -293,12 +303,12 @@ impl CatalogManager {
         Ok(index.peek_with(|index| index.memberships.values().find(|(entity, _)| entity == id).map(|(_, row)| row.clone())))
     }
 
-    pub fn model_id_for(&self, label: &str) -> Result<Option<proto::ModelId>, RetrievalError> {
+    pub fn model_id_for(&self, label: &str) -> Result<Option<proto::ComponentId>, RetrievalError> {
         if let Some(system) = crate::schema::system_model_id(label) {
             return Ok(Some(system));
         }
         let Some(index) = self.index.get() else { return Ok(None) };
-        Ok(index.peek_with(|index| index.models_by_label.get(label).map(|(id, _)| proto::ModelId::EntityId(*id))))
+        Ok(index.peek_with(|index| index.models_by_label.get(label).map(|(id, _)| proto::ComponentId::EntityId(*id))))
     }
 
     #[cfg(any(test, feature = "test-helpers"))]
@@ -312,10 +322,10 @@ impl CatalogManager {
 
 #[async_trait::async_trait]
 impl crate::storage::CatalogResolver for CatalogManager {
-    async fn get_model_label(&self, model: &ModelId) -> Option<String> {
+    async fn get_model_label(&self, model: &ComponentId) -> Option<String> {
         match *model {
-            ModelId::System(system) => Some(super::system_model_label(system).into()),
-            ModelId::EntityId(id) => self.wait_for_label(move |index| index.models_by_id.get(&id).map(|row| row.name.clone())).await,
+            ComponentId::System(system) => Some(super::system_model_label(system).into()),
+            ComponentId::EntityId(id) => self.wait_for_label(move |index| index.models_by_id.get(&id).map(|row| row.name.clone())).await,
         }
     }
 
@@ -332,22 +342,22 @@ impl crate::storage::CatalogResolver for CatalogManager {
 mod tests {
     use super::*;
     use crate::{
-        component::Component,
         node::Node,
         policy::{PermissiveAgent, DEFAULT_CONTEXT},
         storage::StorageEngine,
         test_utils::TestStorage,
+        BaseComponent,
     };
     use std::{sync::Arc, time::Duration};
 
     #[derive(ankurah_derive::Component, Debug)]
-    #[component(base = "crate", no_ffi)]
+    #[component(core_path = "crate", no_stream, no_ffi)]
     pub struct PublicationModel {
         pub title: String,
     }
 
     #[derive(ankurah_derive::Component, Debug)]
-    #[component(base = "crate", no_ffi)]
+    #[component(core_path = "crate", no_stream, no_ffi)]
     pub struct MissingPublicationModel {
         pub title: String,
     }
@@ -355,15 +365,15 @@ mod tests {
     #[tokio::test]
     async fn unreadable_catalog_rows_are_skipped() -> anyhow::Result<()> {
         use crate::{component::Mutable, property::backend::LWWBackend};
-        use proto::{SystemModel, SystemProperty};
+        use proto::{SystemComponent, SystemProperty};
 
         for (table, field) in [
-            (SystemModel::Model, SystemProperty::Name),
-            (SystemModel::Model, SystemProperty::Label),
-            (SystemModel::Property, SystemProperty::Backend),
-            (SystemModel::Property, SystemProperty::Name),
-            (SystemModel::ModelProperty, SystemProperty::Optional),
-            (SystemModel::ModelProperty, SystemProperty::Model),
+            (SystemComponent::Model, SystemProperty::Name),
+            (SystemComponent::Model, SystemProperty::Label),
+            (SystemComponent::Property, SystemProperty::Backend),
+            (SystemComponent::Property, SystemProperty::Name),
+            (SystemComponent::ModelProperty, SystemProperty::Optional),
+            (SystemComponent::ModelProperty, SystemProperty::Model),
         ] {
             let storage = Arc::new(TestStorage::default());
             let mut node = Node::new_durable(storage.clone(), PermissiveAgent::new());
@@ -376,9 +386,9 @@ mod tests {
             let (membership, _) = node.catalog.membership(&model, &property)?.unwrap();
             let transaction = node.privileged_context().begin();
             let entity = match table {
-                SystemModel::Model => transaction.get::<SysModelRow>(&model).await?.entity().clone(),
-                SystemModel::Property => transaction.get::<SysPropertyRow>(&property).await?.entity().clone(),
-                SystemModel::ModelProperty => transaction.get::<SysModelPropertyRow>(&membership).await?.entity().clone(),
+                SystemComponent::Model => transaction.get::<SysModelRow>(&model).await?.entity().clone(),
+                SystemComponent::Property => transaction.get::<SysPropertyRow>(&property).await?.entity().clone(),
+                SystemComponent::ModelProperty => transaction.get::<SysModelPropertyRow>(&membership).await?.entity().clone(),
                 _ => unreachable!(),
             };
             entity.get_backend::<LWWBackend>()?.set(PropertyId::System(field), None);
@@ -392,9 +402,9 @@ mod tests {
                 }
                 tokio::time::timeout(Duration::from_secs(2), node.wait_ready()).await??;
                 let missing = match table {
-                    SystemModel::Model => node.catalog.model_by_id(&model)?.is_none(),
-                    SystemModel::Property => node.catalog.property_by_id(&property)?.is_none(),
-                    SystemModel::ModelProperty => node.catalog.membership(&model, &property)?.is_none(),
+                    SystemComponent::Model => node.catalog.model_by_id(&model)?.is_none(),
+                    SystemComponent::Property => node.catalog.property_by_id(&property)?.is_none(),
+                    SystemComponent::ModelProperty => node.catalog.membership(&model, &property)?.is_none(),
                     _ => unreachable!(),
                 };
                 assert!(missing, "{table:?}.{field:?}, restored={restored}");
@@ -425,7 +435,7 @@ mod tests {
             storage.set_state(state);
             let (entered, entered_rx) = tokio::sync::oneshot::channel();
             let (release, release_rx) = tokio::sync::oneshot::channel();
-            storage.hold_fetch.lock().unwrap().insert(ModelId::System(proto::SystemModel::Model), (entered, release_rx));
+            storage.hold_fetch.lock().unwrap().insert(ComponentId::System(proto::SystemComponent::Model), (entered, release_rx));
             let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
             node.system.wait_system_ready().await?;
             // A context built directly skips the readiness check, so this query waits on the catalog.
@@ -483,10 +493,10 @@ mod tests {
             };
             let (fetch_entered, fetch_observed) = tokio::sync::oneshot::channel();
             let (release_fetch, resume_fetch) = tokio::sync::oneshot::channel();
-            storage.hold_fetch.lock().unwrap().insert(ModelId::System(proto::SystemModel::Model), (fetch_entered, resume_fetch));
+            storage.hold_fetch.lock().unwrap().insert(ComponentId::System(proto::SystemComponent::Model), (fetch_entered, resume_fetch));
             let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
             let (publication_observed, release_publication) =
-                node.reactor.pause_next_publication(ModelId::System(proto::SystemModel::Model));
+                node.reactor.pause_next_publication(ComponentId::System(proto::SystemComponent::Model));
             fetch_observed.await?;
 
             while node.catalog.counts() != (0, 1, 1) {
@@ -503,8 +513,11 @@ mod tests {
             let context = Context::new(node.clone(), DEFAULT_CONTEXT);
             let mut registration = Box::pin(context.resolve_model_id::<PublicationModel>());
             assert!(futures::poll!(&mut registration).is_pending());
-            let selection =
-                Selection { predicate: Predicate::MemberOf(ModelId::System(proto::SystemModel::Model)), order_by: None, limit: None };
+            let selection = Selection {
+                predicate: Predicate::MemberOf(ComponentId::System(proto::SystemComponent::Model)),
+                order_by: None,
+                limit: None,
+            };
             assert_eq!(storage.fetch_states(&selection).await?.len(), 1);
             release_publication.send(()).unwrap();
 

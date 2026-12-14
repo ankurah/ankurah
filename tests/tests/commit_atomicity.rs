@@ -71,7 +71,7 @@ impl PolicyAgent for DenySecondAlbumEventAgent {
         // Catalog writes use System models; this workload's only ordinary
         // model is Album, so count the exact allocated model arm without
         // reconstructing identity from its schema label.
-        if event.operations().memberships().any(|proto::Membership::Add(model)| matches!(model, ankurah::ModelId::EntityId(_)))
+        if event.operations().memberships().any(|proto::Membership::Add(model)| matches!(model, ankurah::ComponentId::EntityId(_)))
             && self.album_checks.fetch_add(1, Ordering::SeqCst) >= 1
         {
             return Err(AccessDenied::ByPolicy("test agent denies the second album event"));

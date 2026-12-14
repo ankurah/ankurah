@@ -1,6 +1,8 @@
 use crate::internal::prelude::*;
 use crate::schema::catalog::register::RegistrationAuth;
+use crate::schema::compiled::{needs_resolution, DescriptorRegistrant};
 use crate::schema::registration::RegistrationError;
+use crate::schema::ComponentDescriptorExt;
 use ankql::ast::{Parsed, Resolved, Selection};
 use async_trait::async_trait;
 use futures::future::{ready, BoxFuture};
@@ -15,7 +17,7 @@ pub(crate) trait SchemaResolver: Send + Sync {
     async fn ensure_registered(
         &self,
         schema: &'static ComponentStructDescriptor,
-    ) -> Result<(proto::ModelId, SystemEpoch), RegistrationError>;
+    ) -> Result<(proto::ComponentId, SystemEpoch), RegistrationError>;
 
     /// Bind every component of a query as `ensure_registered` binds one, registering missing declarations.
     async fn ensure_components_registered(&self, components: &[&'static ComponentStructDescriptor]) -> Result<(), RegistrationError> {
@@ -27,7 +29,7 @@ pub(crate) trait SchemaResolver: Send + Sync {
 
     /// Check entity ownership and bind the given descriptor locally, without registration or network access.
     /// Used by synchronous `Transaction::edit`.
-    fn bind_descriptor_local(&self, schema: &'static ComponentStructDescriptor, entity: &Entity) -> Result<ModelId, RetrievalError>;
+    fn bind_descriptor_local(&self, schema: &'static ComponentStructDescriptor, entity: &Entity) -> Result<ComponentId, RetrievalError>;
 
     /// Resolve names and literal types against a query's components for `Context::fetch` after schema registration.
     /// Read-policy filtering is applied separately by `fetch_entities`.
@@ -65,20 +67,17 @@ where
     async fn ensure_registered(
         &self,
         schema: &'static ComponentStructDescriptor,
-    ) -> Result<(proto::ModelId, SystemEpoch), RegistrationError> {
+    ) -> Result<(proto::ComponentId, SystemEpoch), RegistrationError> {
         let node = self.node.upgrade()?;
         node.system.check_not_halted()?;
         if let Some(system) = schema.system {
-            return Ok((proto::ModelId::System(system), node.entities.system_epoch()));
+            return Ok((proto::ComponentId::System(system), node.entities.system_epoch()));
         }
         let epoch = node.system.system_epoch().ok_or(RegistrationError::SystemNotReady)?;
-        if schema.resolved.get(epoch).is_err() {
-            if let Some(events) = schema.minted_events()? {
-                node.catalog.install(node.as_ref(), schema, epoch, events).await?;
-            }
-        }
-        if schema.resolved.get(epoch).is_err() {
-            let mut registrant = schema.registrant(epoch);
+        if let Some(minted) = schema.minted {
+            node.catalog.install(node.as_ref(), schema, epoch, minted).await?;
+        } else if needs_resolution(schema, epoch) {
+            let mut registrant = DescriptorRegistrant::new(schema, epoch);
             let auth = match &self.auth {
                 ContextAuth::Sessions(sessions) => match sessions.write_credential() {
                     Ok(credential) => RegistrationAuth::Credential(credential),
@@ -88,12 +87,7 @@ where
             };
             node.catalog.resolve_or_register(node.as_ref(), &mut registrant, auth).await?;
         }
-        let model = schema.resolved.get(epoch).map_err(|_| {
-            RegistrationError::Retrieval(RetrievalError::Other(format!(
-                "binding of '{}' did not retain its exact model identity",
-                schema.label
-            )))
-        })?;
+        let model = schema.component_id(epoch)?;
         if !matches!(&self.auth, ContextAuth::Privileged) {
             node.policy_agent.preflight(node.as_ref(), model).await?;
         }
@@ -102,7 +96,7 @@ where
 
     /// Check entity ownership and bind the given descriptor locally, without registration or network access.
     /// Used by synchronous `Transaction::edit`.
-    fn bind_descriptor_local(&self, schema: &'static ComponentStructDescriptor, entity: &Entity) -> Result<ModelId, RetrievalError> {
+    fn bind_descriptor_local(&self, schema: &'static ComponentStructDescriptor, entity: &Entity) -> Result<ComponentId, RetrievalError> {
         let node = self.node.upgrade()?;
         let epoch = node.entities.system_epoch();
         entity.check_epoch(epoch)?;
@@ -134,13 +128,9 @@ where
         let node = self.node.upgrade()?;
         node.system.check_not_halted()?;
         crate::schema::resolver::validate_selection_names(components, &selection)?;
-        if node.system.system_epoch().is_none() {
+        let epoch = node.system.system_epoch().ok_or(RetrievalError::NodeNotReady)?;
+        if !node.catalog.is_ready() && components.iter().any(|schema| needs_resolution(schema, epoch)) {
             return Err(RetrievalError::NodeNotReady);
-        }
-        if components.iter().any(|schema| schema.system.is_none()) {
-            if !node.catalog.is_ready() {
-                return Err(RetrievalError::NodeNotReady);
-            }
         }
         resolve_and_scope(self, components, selection)
     }

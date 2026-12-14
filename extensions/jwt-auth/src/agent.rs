@@ -130,7 +130,7 @@ impl JwtAgent {
         self.state.with(|state| state.policy.clone()).ok_or(AccessDenied::ByPolicy("policy has not loaded"))
     }
 
-    pub fn can_access_model<C: Iterable<JwtContext>>(&self, data: &C, model: &proto::ModelId) -> Result<(), AccessDenied> {
+    pub fn can_access_model<C: Iterable<JwtContext>>(&self, data: &C, model: &proto::ComponentId) -> Result<(), AccessDenied> {
         if data.iterable().any(JwtContext::is_privileged) {
             return Ok(());
         }
@@ -174,7 +174,7 @@ impl PolicyAgent for JwtAgent {
     async fn preflight<SE: StorageEngine + Send + Sync + 'static>(
         &self,
         node: &Node<SE, Self>,
-        model: proto::ModelId,
+        model: proto::ComponentId,
     ) -> Result<(), ankurah_core::error::RetrievalError> {
         let needs_bindings = self.state.with(|state| {
             !state.policy_models.is_empty()
@@ -251,12 +251,12 @@ impl PolicyAgent for JwtAgent {
             return Err(AccessDenied::ByPolicy("Anonymous contexts cannot change the catalog"));
         }
         let protected = self.state.with(|state| state.policy_models.clone());
-        let protects = |id| protected.contains(&proto::ModelId::EntityId(id));
+        let protects = |id| protected.contains(&proto::ComponentId::EntityId(id));
         let modifies_policy = plan.creates_models.iter().any(|(_, model)| model.label.starts_with("jwtagent_"))
             || plan.creates_properties.iter().any(|(_, property)| property.minted_for.is_some_and(protects))
             || plan.creates_memberships.iter().any(|membership| protects(membership.model))
             || plan.updates.iter().any(|update| match update.collection {
-                proto::ModelId::System(proto::SystemModel::ModelProperty) => match node.catalog.membership_by_id(&update.entity) {
+                proto::ComponentId::System(proto::SystemComponent::ModelProperty) => match node.catalog.membership_by_id(&update.entity) {
                     Ok(Some(membership)) => protects(membership.model),
                     _ => true,
                 },

@@ -19,5 +19,5 @@ pub(crate) mod prelude {
     pub(crate) use crate::session::SessionSet;
     pub(crate) use crate::storage::StorageEngine;
     pub(crate) use crate::transaction::Transaction;
-    pub(crate) use ankurah_proto::{self as proto, ModelId};
+    pub(crate) use ankurah_proto::{self as proto, ComponentId};
 }

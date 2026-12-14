@@ -54,7 +54,7 @@ async fn test_ref_basic_creation() -> Result<()> {
     // Fetch the album and verify the ref is stored correctly
     let album: RefTestAlbumView = ctx.get(album_id).await?;
     assert_eq!(album.name().unwrap(), "OK Computer");
-    assert_eq!(album.artist().unwrap().id(), artist_id);
+    assert_eq!(album.artist().unwrap().id()?, artist_id);
 
     Ok(())
 }
@@ -85,8 +85,8 @@ async fn test_ref_get_traversal() -> Result<()> {
     let album: RefTestAlbumView = ctx.get(album_id).await?;
     let artist_ref = album.artist().unwrap();
 
-    // This is the key test - calling .get() on the Ref to fetch the referenced entity
-    let artist: RefTestArtistView = artist_ref.get(&ctx).await?;
+    // This is the key test - awaiting the reference fetches the referenced entity through the album's context
+    let artist: RefTestArtistView = artist_ref.await?;
     assert_eq!(artist.name().unwrap(), "Muse");
 
     Ok(())
@@ -98,10 +98,10 @@ async fn test_ref_from_entity_id() -> Result<()> {
 
     // Test From<EntityId> conversion
     let artist_ref: Ref<RefTestArtist> = id.clone().into();
-    assert_eq!(artist_ref.id(), id);
+    assert_eq!(artist_ref.id()?, id);
 
-    // Test Into<EntityId> conversion
-    let recovered_id: EntityId = artist_ref.into();
+    // Extracting an EntityId is fallible because a reference may be graph-local.
+    let recovered_id: EntityId = artist_ref.try_into()?;
     assert_eq!(recovered_id, id);
 
     Ok(())
@@ -117,7 +117,7 @@ async fn test_ref_serialization() -> Result<()> {
 
     // Deserialize
     let recovered: Ref<RefTestArtist> = serde_json::from_str(&json)?;
-    assert_eq!(recovered.id(), id);
+    assert_eq!(recovered.id()?, id);
 
     Ok(())
 }

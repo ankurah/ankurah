@@ -5,7 +5,7 @@ use crate::{
     retrieval::GetEvents,
     value::Value,
 };
-use ankurah_proto::{Clock, Event, ModelId, OperationSet, PropertyId, State};
+use ankurah_proto::{Clock, ComponentId, Event, OperationSet, PropertyId, State};
 use ankurah_signals::broadcast::Broadcast;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,7 +18,7 @@ use tracing::{debug, error, warn};
 pub(super) struct EntityInnerState {
     pub(super) head: Clock,
     /// This state's model memberships, including a local transaction's own additions.
-    pub(super) memberships: BTreeSet<ModelId>,
+    pub(super) memberships: BTreeSet<ComponentId>,
     // TODO: remove interior mutability from backends; make mutation methods take &mut self
     pub(super) backends: BTreeMap<String, Arc<dyn PropertyBackend>>,
 }
@@ -112,7 +112,7 @@ impl EntityState {
 
     pub(super) fn take(&self) -> EntityInnerState { std::mem::replace(&mut *self.inner.write().unwrap(), EntityInnerState::empty()) }
 
-    pub(super) fn memberships(&self) -> BTreeSet<ModelId> { self.inner.read().unwrap().memberships.clone() }
+    pub(super) fn memberships(&self) -> BTreeSet<ComponentId> { self.inner.read().unwrap().memberships.clone() }
 
     /// Replace this state only if its head matches `expected_head`.
     /// Fork `prepared` so its backends remain independent, then notify this state's listeners.
@@ -127,13 +127,12 @@ impl EntityState {
         true
     }
 
-    /// Add a membership to this working state, reporting whether it is new.
-    pub(super) fn add_membership(&self, model: ModelId) -> bool {
-        let added = self.inner.write().unwrap().memberships.insert(model);
-        if added {
-            self.broadcast.send(());
-        }
-        added
+    /// Update all memberships before the transaction notifies observers.
+    pub(super) fn add_memberships(&self, models: &[ComponentId], staged: &mut BTreeSet<ComponentId>) -> bool {
+        let mut state = self.inner.write().unwrap();
+        let before = staged.len();
+        staged.extend(models.iter().copied().filter(|model| state.memberships.insert(*model)));
+        staged.len() != before
     }
 
     pub(crate) fn value(&self, property: &PropertyId) -> Option<Value> {

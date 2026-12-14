@@ -261,7 +261,7 @@ impl SqlBuilder {
                 Value::Bool(bool) => self.arg(*bool),
                 Value::I16(i) => self.arg(*i),
                 Value::I32(i) => self.arg(*i),
-                Value::EntityId(id) => self.arg(id.to_base64()),
+                Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => self.arg(lit.to_string()),
                 Value::Object(bytes) => self.arg(bytes.clone()),
                 Value::Binary(bytes) => self.arg(bytes.clone()),
                 Value::Json(json) => self.arg(json.clone()),
@@ -293,7 +293,7 @@ impl SqlBuilder {
                             Value::Bool(bool) => self.arg(*bool),
                             Value::I16(i) => self.arg(*i),
                             Value::I32(i) => self.arg(*i),
-                            Value::EntityId(id) => self.arg(id.to_base64()),
+                            Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => self.arg(lit.to_string()),
                             Value::Object(bytes) => self.arg(bytes.clone()),
                             Value::Binary(bytes) => self.arg(bytes.clone()),
                             Value::Json(json) => self.arg(json.clone()),
@@ -439,7 +439,7 @@ mod tests {
     use ankql::parser::parse_selection;
     use ankql::selection::map_references;
     use ankurah_core::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
-    use ankurah_proto::{EntityId, ModelId, PropertyId};
+    use ankurah_proto::{ComponentId, EntityId, PropertyId};
     use ankurah_storage_common::ColumnPath;
     use anyhow::Result;
 
@@ -455,7 +455,7 @@ mod tests {
     }
 
     impl ModelResolver for FixtureResolver {
-        fn resolve_property(&self, _model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+        fn resolve_property(&self, _model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
             let value_type = match name {
                 "age" => ankurah_core::value::ValueType::I64,
                 "person" | "licensing" | "data" | "a" => ankurah_core::value::ValueType::Json,
@@ -468,7 +468,7 @@ mod tests {
     /// Bind a query's names, as the query boundary does before an engine
     /// sees it. This is the stage the predicate split reads.
     fn resolved(query: &str) -> ankql::ast::Selection<Resolved> {
-        let model = ModelId::EntityId(EntityId::from_bytes([0x77; 32]));
+        let model = ComponentId::EntityId(EntityId::from_bytes([0x77; 32]));
         resolve_selection(&model, &FixtureResolver, parse_selection(query).unwrap()).unwrap()
     }
 

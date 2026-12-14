@@ -1,4 +1,5 @@
 use super::*;
+use ankurah_core::BaseComponent;
 use ankurah_core::{
     node::Node,
     policy::{PermissiveAgent, DEFAULT_CONTEXT},
@@ -78,21 +79,20 @@ fn held(node: &TestNode) -> anyhow::Result<(String, String, Vec<Given>)> {
 /// What `minted`, the definitions of `Album`, state, as `held` reads them from a catalog.
 fn stated(minted: &[Genesis]) -> (String, String, Vec<Given>) {
     let [model, properties @ ..] = minted else { panic!("no definition was minted") };
-    assert_eq!(model.operations.memberships, [ModelId::System(SystemModel::Model)]);
-    let names = |definition: &Genesis, property: SystemProperty, entity: &Genesis| {
-        value(definition, property) == Some(Value::EntityId(entity.entity))
-    };
+    assert_eq!(model.operations.memberships, [ComponentId::System(SystemComponent::Model)]);
+    let names =
+        |definition: &Genesis, property: SystemProperty, entity: &Genesis| value(definition, property) == Some(Value::Ref(entity.entity));
     let mut given = Vec::new();
     // After the model's definition, each property's is followed by its link's.
     for pair in properties.chunks(2) {
         let [property, link] = pair else { panic!("a property's definition without its link") };
-        assert_eq!(property.operations.memberships, [ModelId::System(SystemModel::Property)]);
-        assert_eq!(link.operations.memberships, [ModelId::System(SystemModel::ModelProperty)]);
+        assert_eq!(property.operations.memberships, [ComponentId::System(SystemComponent::Property)]);
+        assert_eq!(link.operations.memberships, [ComponentId::System(SystemComponent::ModelProperty)]);
         let names_its_own = names(property, SystemProperty::MintedFor, model)
             && names(link, SystemProperty::Model, model)
             && names(link, SystemProperty::Property, property);
         let target_model = value(property, SystemProperty::TargetModel).map(|target| match target {
-            Value::EntityId(target) => target,
+            Value::Ref(target) => target,
             other => panic!("a target that is no entity: {other:?}"),
         });
         let Some(Value::Bool(optional)) = value(link, SystemProperty::Optional) else { panic!("a link that states no optionality") };

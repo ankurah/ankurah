@@ -4,6 +4,7 @@ use ankurah::core::{
     connector::PeerConnectionError,
     error::{NodeHaltReason, NodeReadinessError, RetrievalError},
 };
+use ankurah::BaseComponent;
 use common::*;
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Notify;

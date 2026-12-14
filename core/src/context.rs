@@ -1,6 +1,9 @@
-use crate::component::ComponentViews;
+use crate::component::{Component, ComponentViews};
+use crate::entity::EntityAndContext;
 use crate::internal::prelude::*;
+use crate::BaseComponent;
 use ankql::ast::Parsed;
+use ankurah_core_types::{Ref, RefResolver};
 use std::sync::Arc;
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::*;
@@ -19,6 +22,10 @@ pub(crate) use schema_resolver::SchemaResolver;
 #[derive(Clone)]
 pub struct Context(pub(crate) Arc<dyn DynContextInner + Send + Sync + 'static>);
 
+impl std::fmt::Debug for Context {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.debug_tuple("Context").field(&self.node_id()).finish() }
+}
+
 // This whole impl is conditionalized by the wasm feature flag
 #[cfg(feature = "wasm")]
 #[wasm_bindgen]
@@ -33,7 +40,7 @@ impl Context {
     /// Resolve `M`'s identity, registering missing declarations locally or through a durable peer.
     pub async fn resolve_model_id<M: crate::component::Component>(
         &self,
-    ) -> Result<proto::ModelId, crate::schema::registration::RegistrationError> {
+    ) -> Result<proto::ComponentId, crate::schema::registration::RegistrationError> {
         self.0.schema_resolver().ensure_registered(M::descriptor()).await.map(|(model, _epoch)| model)
     }
 }
@@ -74,16 +81,14 @@ impl Context {
     pub fn node_id(&self) -> proto::EntityId { self.0.node_id() }
 
     pub async fn get<R: View>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
-        use crate::component::Component;
         self.0.schema_resolver().ensure_registered(R::Component::descriptor()).await?;
-        R::from_entity(self.0.get_entity(id, false).await?)
+        R::from_entity(EntityAndContext::new(self.0.get_entity(id, false).await?, self.clone()))
     }
 
     /// Get an entity, allowing a local result when no durable peer is connected.
     pub async fn get_cached<R: View>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
-        use crate::component::Component;
         self.0.schema_resolver().ensure_registered(R::Component::descriptor()).await?;
-        R::from_entity(self.0.get_entity(id, true).await?)
+        R::from_entity(EntityAndContext::new(self.0.get_entity(id, true).await?, self.clone()))
     }
 
     /// Fetch the entities matching a selection, each seen through every component of `R`:
@@ -102,7 +107,7 @@ impl Context {
 
         let entities = self.0.fetch_entities(args).await?;
 
-        entities.into_iter().map(R::views_of).collect()
+        entities.into_iter().map(|entity| R::views_of(EntityAndContext::new(entity, self.clone()))).collect()
     }
 
     pub async fn fetch_one<R: ComponentViews + Clone + 'static>(
@@ -140,5 +145,20 @@ impl Context {
         let livequery = self.query::<R>(args)?;
         livequery.wait_initialized().await?;
         Ok(livequery)
+    }
+}
+
+impl<T: Component> RefResolver<T> for Context
+where T::View: 'static
+{
+    type Output = Result<T::View, RetrievalError>;
+    type Future = futures::future::BoxFuture<'static, Self::Output>;
+    fn resolve_ref(&self, reference: Ref<T>) -> Self::Future {
+        let context = self.clone();
+        let target = reference.target();
+        Box::pin(async move {
+            let id = target.id().map_err(|_| RetrievalError::UnresolvedReference(target))?;
+            context.get::<T::View>(id).await
+        })
     }
 }

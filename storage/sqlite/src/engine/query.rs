@@ -92,11 +92,11 @@ mod tests {
         storage::{StorageCommitOutcome, StorageTransaction},
         value::Value,
     };
-    use ankurah_proto::{Clock, ModelId, State, StateBuffers};
+    use ankurah_proto::{Clock, ComponentId, State, StateBuffers};
 
     use super::*;
 
-    fn model() -> ModelId { ModelId::EntityId(EntityId::from_bytes([101; 32])) }
+    fn model() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([101; 32])) }
 
     fn property() -> PropertyId { PropertyId::EntityId(EntityId::from_bytes([201; 32])) }
 
@@ -147,11 +147,11 @@ mod tests {
             assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
             ids.push(id);
         }
-        let above = compare(PropertyPath::id(), ComparisonOperator::GreaterThan, Value::EntityId(ids[7]));
+        let above = compare(PropertyPath::id(), ComparisonOperator::GreaterThan, Value::Ref(ids[7]));
         let prefix = EntityId::base64_prefix_range(&ids[7].to_base64()[..2])?;
         let in_prefix = and(
-            compare(PropertyPath::id(), ComparisonOperator::GreaterThanOrEqual, Value::EntityId(*prefix.start())),
-            compare(PropertyPath::id(), ComparisonOperator::LessThanOrEqual, Value::EntityId(*prefix.end())),
+            compare(PropertyPath::id(), ComparisonOperator::GreaterThanOrEqual, Value::Ref(*prefix.start())),
+            compare(PropertyPath::id(), ComparisonOperator::LessThanOrEqual, Value::Ref(*prefix.end())),
         );
         let beside_property = and(in_prefix, compare(property().into(), ComparisonOperator::Equal, Value::String("1".into())));
         let cases = [
