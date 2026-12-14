@@ -52,7 +52,9 @@ impl BoundPolicy {
     pub(crate) fn from_graph(graph: &PolicyGraph, policy_models: BTreeSet<ComponentId>) -> anyhow::Result<Self> {
         let mut config = PolicyConfig::default();
         for grant in graph.grants.values().filter(|grant| grant.status == RuleStatus::Active) {
-            let (Some(role), Some(privilege)) = (graph.roles.get(&grant.role.id()?), graph.privileges.get(&grant.privilege.id()?)) else {
+            // A stream slot cannot name a policy row. Treat it like a missing link.
+            let (Ok(role), Ok(privilege)) = (grant.role.id(), grant.privilege.id()) else { continue };
+            let (Some(role), Some(privilege)) = (graph.roles.get(&role), graph.privileges.get(&privilege)) else {
                 continue;
             };
             config.roles.entry(role.name.clone()).or_default().push(privilege.name.clone());
@@ -60,8 +62,9 @@ impl BoundPolicy {
         let privilege = |reference: &Option<ankurah::Ref<crate::Privilege>>| -> anyhow::Result<Option<String>> {
             reference
                 .as_ref()
-                .map(|reference| {
-                    let id = reference.id()?;
+                // No grant (or scope bypass) is possible through an anonymous slot.
+                .and_then(|reference| reference.id().ok())
+                .map(|id| {
                     graph
                         .privileges
                         .get(&id)
@@ -74,7 +77,7 @@ impl BoundPolicy {
         for (id, policy) in graph.models.iter().filter(|(_, policy)| policy.status == RuleStatus::Active) {
             let mut scopes = Vec::new();
             for scope in graph.scopes.values() {
-                if scope.policy.id()? == *id && scope.status == RuleStatus::Active {
+                if scope.status == RuleStatus::Active && scope.policy.id().ok() == Some(*id) {
                     scopes.push(scope);
                 }
             }
@@ -238,7 +241,7 @@ fn stored_predicate(graph: &PolicyGraph, scope: &crate::PolicyScope) -> Result<B
     let predicate = graph.resolved_scopes.get(&resolved).ok_or_else(missing)?.predicate.0.clone();
     let mut parameters = Vec::new();
     for parameter in graph.parameters.values() {
-        if parameter.scope.id().map_err(|_| missing())? == resolved {
+        if parameter.scope.id().ok() == Some(resolved) {
             parameters.push(parameter);
         }
     }
@@ -321,5 +324,59 @@ impl ModelRules {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Binding, ModelPolicy, PolicyScope, RolePrivilege};
+    use ankurah::{
+        types::{LocalRefScope, RefTarget},
+        EntityId, Ref,
+    };
+
+    #[test]
+    fn slot_references_neither_grant_privileges_nor_disable_unrelated_policies() {
+        let slot = RefTarget::Local { scope: LocalRefScope::new(), index: 3 };
+        let mut graph = PolicyGraph::default();
+        graph.grants.insert(
+            EntityId::random(),
+            RolePrivilege { role: Ref::from_target(slot), privilege: Ref::from_target(slot), status: RuleStatus::Active },
+        );
+        for status in [RuleStatus::Active, RuleStatus::Retired] {
+            graph.scopes.insert(
+                EntityId::random(),
+                PolicyScope {
+                    policy: Ref::from_target(slot),
+                    filter: "true".into(),
+                    unless_privilege: None,
+                    applies_to: ScopeRuleOp::ReadWrite,
+                    resolved: None,
+                    status,
+                },
+            );
+        }
+        let model = ComponentId::EntityId(EntityId::random());
+        let restricted = ComponentId::EntityId(EntityId::random());
+        for (id, scope_count) in [(model, 0), (restricted, 1)] {
+            graph.models.insert(
+                EntityId::random(),
+                ModelPolicy {
+                    label: id.to_string(),
+                    model: Binding::AtPolicySet(id),
+                    read: Some(Ref::from_target(slot)),
+                    retrieve: None,
+                    write: None,
+                    scope_count,
+                    status: RuleStatus::Active,
+                },
+            );
+        }
+        let bound = BoundPolicy::from_graph(&graph, BTreeSet::new()).unwrap();
+        assert!(bound.is_bound(&model));
+        assert!(bound.model(&model).read.is_none());
+        assert!(bound.config.roles.is_empty());
+        assert!(!bound.is_bound(&restricted), "an expected scope is still absent");
     }
 }

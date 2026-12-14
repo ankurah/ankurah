@@ -322,6 +322,16 @@ impl CatalogManager {
 
 #[async_trait::async_trait]
 impl crate::storage::CatalogResolver for CatalogManager {
+    fn property_value_type(&self, property: &PropertyId) -> Option<ValueType> {
+        match property {
+            PropertyId::Id => Some(ValueType::Ref),
+            PropertyId::System(system) => Some(resolver::system_property_value_type(*system)),
+            PropertyId::EntityId(id) => {
+                self.index.get()?.peek_with(|index| ValueType::from_property_str(&index.properties.get(id)?.value_type))
+            }
+        }
+    }
+
     async fn get_model_label(&self, model: &ComponentId) -> Option<String> {
         match *model {
             ComponentId::System(system) => Some(super::system_model_label(system).into()),

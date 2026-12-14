@@ -1,8 +1,4 @@
-use crate::{
-    facts::SlotScope,
-    wire::{self, Input},
-    Error,
-};
+use crate::{target::SlotScope, wire::Input, Error};
 use ankurah_core_types::{EntityId, RefTarget, Value};
 
 const ENTITY: u8 = 6;
@@ -110,6 +106,18 @@ fn json_bytes(value: &serde_json::Value, out: &mut Vec<u8>, depth: usize) -> Res
             }
             out.push(b'}');
         }
+        // Cargo can enable serde_json's arbitrary_precision feature through
+        // another crate. Never sign the original spelling of a JSON number.
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_u64() {
+                out.extend_from_slice(i.to_string().as_bytes());
+            } else if let Some(i) = n.as_i64() {
+                out.extend_from_slice(i.to_string().as_bytes());
+            } else {
+                let value = n.as_f64().filter(|f| f.is_finite()).ok_or(Error::Invalid("JSON number"))?;
+                out.extend_from_slice(ryu::Buffer::new().format_finite(value).as_bytes());
+            }
+        }
         scalar => out.extend_from_slice(&serde_json::to_vec(scalar).map_err(|_| Error::Invalid("JSON scalar"))?),
     }
     Ok(())
@@ -148,4 +156,16 @@ pub(crate) fn decode(bytes: &[u8], scope: SlotScope, entity_limit: usize) -> Res
     input.end()?;
     Ok(value)
 }
-pub(crate) fn append(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Error> { wire::sized(out, bytes) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_numbers_do_not_depend_on_serde_json_features() {
+        let value = serde_json::from_str("[1.2300,1e-8,1.000,-0.0,-9223372036854775808,18446744073709551615]").unwrap();
+        let bytes = encode(&Value::Json(value), SlotScope::default(), 0).unwrap();
+        assert_eq!(bytes, b"\x09[1.23,1e-8,1.0,-0.0,-9223372036854775808,18446744073709551615]");
+        decode(&bytes, SlotScope::default(), 0).unwrap();
+    }
+}

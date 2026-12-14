@@ -1,30 +1,25 @@
+mod lifecycle;
 use crate::{
     component::{self, ComponentTuple, IntoComponentTuple},
-    facts::{encode_target, Dictionary, EncodedComponent, Facts, SlotScope},
+    facts::Facts,
+    record::{Dictionary, EncodedComponent},
     signature::{self, Transcript},
+    target::{encode_target, SlotScope},
     wire::{self, Limits},
     Bindings, EntityAccess, Error, FinishError, Insert, IntoEntity, StreamEntity, StreamId,
 };
-use ankurah_core_types::{EntityId, Ref, RefTarget};
+use ankurah_core_types::{Ref, RefTarget};
 use ed25519_dalek::SigningKey;
 use futures::{
     io::{AsyncWrite, AsyncWriteExt},
-    lock::{Mutex, MutexGuard},
+    lock::Mutex,
 };
+use lifecycle::Accepted;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     future::Future,
-    sync::{
-        atomic::{AtomicU8, Ordering},
-        Arc, Weak,
-    },
+    sync::{atomic::AtomicU8, Arc, Weak},
 };
-
-const OPEN: u8 = 0;
-const CLOSING: u8 = 1;
-const CLOSED: u8 = 2;
-const FAILED: u8 = 3;
-const CANCELLED: u8 = 4;
 
 /// When to sign a checkpoint in addition to the signature at the end.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,7 +28,12 @@ pub enum SigningSchedule {
     #[default]
     OnFinish,
     /// Sign after this many inserts, component writes, or entry point designations.
-    Every(usize),
+    Every(std::num::NonZeroUsize),
+}
+
+impl SigningSchedule {
+    /// Sign each update individually.
+    pub const EACH: Self = Self::Every(std::num::NonZeroUsize::MIN);
 }
 
 /// Write entities and their relationships to a stream.
@@ -54,14 +54,13 @@ struct State<S> {
     schedule: SigningSchedule,
     unsigned_writes: usize,
     limits: Limits,
-    started: bool,
     bytes: u64,
     transcript: Transcript,
     dictionary: Dictionary,
     facts: Facts,
     next_slot: u32,
     signatures: usize,
-    endorsements: BTreeSet<(u64, [u8; 32])>,
+    endorsements: BTreeSet<[u8; 32]>,
 }
 
 /// Shared access to the output. Holding it does not keep the signing key
@@ -93,15 +92,11 @@ impl Writer<Vec<u8>> {
 }
 impl<S: AsyncWrite + Unpin> Writer<S> {
     /// Write to `sink` with the given signing key and checkpoint schedule.
-    ///
-    /// # Panics
-    /// Panics if the signing schedule is `Every(0)`.
     pub fn new(sink: S, signer: &SigningKey, schedule: SigningSchedule) -> Self {
-        assert!(schedule != SigningSchedule::Every(0), "signing interval must be positive");
         let signer = Arc::new(signer.clone());
         Self {
             shared: Arc::new(Shared {
-                lifecycle: AtomicU8::new(OPEN),
+                lifecycle: AtomicU8::default(),
                 state: Mutex::new(State {
                     bindings: Bindings::default(),
                     scope: SlotScope::default(),
@@ -110,7 +105,6 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
                     schedule,
                     unsigned_writes: 0,
                     limits: Limits::default(),
-                    started: false,
                     bytes: 0,
                     transcript: Transcript::new(),
                     dictionary: Dictionary::default(),
@@ -127,7 +121,7 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
     pub fn with_bindings(self, bindings: Bindings) -> Result<Self, Error> {
         {
             let mut state = self.shared.try_lock().ok_or(Error::Invalid("writer is busy"))?;
-            if state.started {
+            if state.bytes != 0 {
                 return Err(Error::Invalid("bindings must precede output"));
             }
             state.bindings = bindings;
@@ -138,7 +132,7 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
     pub fn with_limits(self, limits: Limits) -> Result<Self, Error> {
         {
             let mut state = self.shared.try_lock().ok_or(Error::Invalid("writer is busy"))?;
-            if state.started || state.next_slot != 0 {
+            if state.bytes != 0 || state.next_slot != 0 {
                 return Err(Error::Invalid("limits must precede reservations and output"));
             }
             state.limits = limits;
@@ -150,13 +144,13 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
     pub async fn set_id(&self, id: StreamId) -> Result<(), Error> {
         let mut state = self.shared.lock().await;
         self.shared.require_open()?;
-        if state.started || state.next_slot != 0 {
+        if state.bytes != 0 || state.next_slot != 0 {
             return Err(Error::Invalid("stream ID must be first"));
         }
         let frame = wire::frame(wire::STREAM_ID, &id.to_bytes(), &state.limits)?;
         state.check_update(std::slice::from_ref(&frame))?;
         let mut operation = Accepted::new(&self.shared.lifecycle);
-        state.output(&[frame]).await?;
+        state.write_content(&[frame]).await?;
         state.scope = SlotScope::Stream(id);
         operation.complete();
         Ok(())
@@ -231,23 +225,15 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
 
     /// Finish with additional signatures alongside the writer's own signature.
     pub fn finish_with_signers<'a>(self, additional: &'a [&'a SigningKey]) -> impl Future<Output = Result<S, FinishError<S>>> + use<'a, S> {
-        let signer = self.signer.clone();
-        let previous = self.shared.lifecycle.compare_exchange(OPEN, CLOSING, Ordering::SeqCst, Ordering::SeqCst);
-        // Own the guard before constructing the future so even unpolled
-        // cancellation fails closed.
-        let shared = self.shared.clone();
-        let cancellation = FinishCancellation { shared: shared.clone(), completed: false };
+        // Seal synchronously. The future owns the writer, so dropping even an
+        // unpolled future runs the same cleanup as abandoning the writer.
+        self.shared.seal();
         async move {
-            let mut cancellation = cancellation;
-            let mut state = shared.lock().await;
-            let result = if previous.is_err() || shared.lifecycle.load(Ordering::SeqCst) == FAILED {
-                Err(Error::Failed)
-            } else {
-                state.finish(&signer, additional).await
-            };
-            shared.lifecycle.store(if result.is_ok() { CLOSED } else { FAILED }, Ordering::SeqCst);
-            cancellation.completed = true;
-            let sink = state.sink.take().expect("only the consumed stream takes its sink");
+            let writer = self;
+            let mut state = writer.shared.lock().await;
+            let result = if writer.shared.failed() { Err(Error::Failed) } else { state.finish(&writer.signer, additional).await };
+            let sink = state.sink.take().expect("only the consumed writer takes its sink");
+            writer.shared.finished(result.is_ok());
             match result {
                 Ok(()) => Ok(sink),
                 Err(error) => Err(FinishError { sink, error }),
@@ -255,9 +241,7 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
         }
     }
 }
-impl<S> Drop for Writer<S> {
-    fn drop(&mut self) { let _ = self.shared.lifecycle.compare_exchange(OPEN, CLOSED, Ordering::SeqCst, Ordering::SeqCst); }
-}
+
 impl<S: AsyncWrite + Unpin> StreamEntity<WriteAccess<S>> {
     /// Add or update one component or a tuple of components on this entity.
     ///
@@ -295,13 +279,14 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
         };
         let merged = bindings.as_ref().map(|extra| state.bindings.merged(extra)).transpose()?;
         let components = component::written(merged.as_ref().unwrap_or(&state.bindings), &components)?;
-        let encoded = EncodedComponent::prepare(&components, state.scope, state.next_slot, &state.limits)?;
-        state.facts.validate(entry, &encoded, &state.limits)?;
+        state.facts.check_write(&state.limits)?;
+        let encoded = EncodedComponent::encode_all(&components, state.scope, state.next_slot, &state.facts.remaining(state.limits))?;
+        state.facts.validate(entry, &encoded)?;
         let mut prefix = encode_target(target);
         prefix.push(u8::from(entry));
-        let (definitions, frames) = state.prepare(prefix, &encoded)?;
-        let mut operation = state.write_update(&self.lifecycle, frames).await?;
-        state.commit_definitions(definitions)?;
+        let write = state.dictionary.prepare_write(prefix, &encoded, &state.limits)?;
+        let mut operation = state.write_update(&self.lifecycle, write.frames).await?;
+        state.dictionary.commit(write.definitions);
         if let Some(bindings) = merged {
             state.bindings = bindings;
         }
@@ -313,69 +298,6 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
         Ok(StreamEntity { access: WriteAccess { shared: self.clone() }, target })
     }
 }
-impl<S> Shared<S> {
-    async fn lock(&self) -> StateGuard<'_, S> { StateGuard { shared: self, guard: Some(self.state.lock().await) } }
-    fn try_lock(&self) -> Option<StateGuard<'_, S>> { self.state.try_lock().map(|guard| StateGuard { shared: self, guard: Some(guard) }) }
-    fn require_open(&self) -> Result<(), Error> {
-        match self.lifecycle.load(Ordering::SeqCst) {
-            OPEN => Ok(()),
-            FAILED | CANCELLED => Err(Error::Failed),
-            _ => Err(Error::Closed),
-        }
-    }
-}
-// Release first, then check cancellation: a finish canceled during lock handoff must
-// either acquire the lock itself or leave cleanup to the next holder of this guard.
-struct StateGuard<'a, S> {
-    shared: &'a Shared<S>,
-    guard: Option<MutexGuard<'a, State<S>>>,
-}
-impl<S> std::ops::Deref for StateGuard<'_, S> {
-    type Target = State<S>;
-    fn deref(&self) -> &Self::Target { self.guard.as_deref().expect("guard is held until drop") }
-}
-impl<S> std::ops::DerefMut for StateGuard<'_, S> {
-    fn deref_mut(&mut self) -> &mut Self::Target { self.guard.as_deref_mut().expect("guard is held until drop") }
-}
-impl<S> Drop for StateGuard<'_, S> {
-    fn drop(&mut self) {
-        drop(self.guard.take());
-        if self.shared.lifecycle.load(Ordering::SeqCst) == CANCELLED {
-            if let Some(mut state) = self.shared.state.try_lock() {
-                state.sink.take();
-            }
-        }
-    }
-}
-struct Accepted<'a> {
-    lifecycle: &'a AtomicU8,
-    complete: bool,
-}
-impl<'a> Accepted<'a> {
-    fn new(lifecycle: &'a AtomicU8) -> Self { Self { lifecycle, complete: false } }
-    fn complete(&mut self) { self.complete = true; }
-}
-impl Drop for Accepted<'_> {
-    fn drop(&mut self) {
-        if !self.complete {
-            self.lifecycle.fetch_max(FAILED, Ordering::SeqCst);
-        }
-    }
-}
-struct FinishCancellation<S> {
-    shared: Arc<Shared<S>>,
-    completed: bool,
-}
-impl<S> Drop for FinishCancellation<S> {
-    fn drop(&mut self) {
-        if !self.completed {
-            self.shared.lifecycle.store(CANCELLED, Ordering::SeqCst);
-            if let Some(mut state) = self.shared.state.try_lock() {
-                state.sink.take();
-            }
-        }
-    }
-}
 impl<S: AsyncWrite + Unpin> State<S> {
     fn fresh_target(&self) -> Result<RefTarget, Error> {
         if self.next_slot == u32::MAX || self.next_slot as usize >= self.limits.entities {
@@ -383,40 +305,6 @@ impl<S: AsyncWrite + Unpin> State<S> {
         }
         Ok(self.scope.target(self.next_slot))
     }
-    fn prepare(&self, mut prefix: Vec<u8>, components: &[EncodedComponent]) -> Result<(Vec<EntityId>, Vec<Vec<u8>>), Error> {
-        let mut new = BTreeSet::new();
-        for component in components {
-            if !self.dictionary.contains(component.id) {
-                new.insert(component.id);
-            }
-            for (id, _) in &component.properties {
-                if !self.dictionary.contains(*id) {
-                    new.insert(*id);
-                }
-            }
-        }
-        let definitions_len = self.dictionary.len().checked_add(new.len()).ok_or(Error::Limit("definitions"))?;
-        if definitions_len > self.limits.definitions || definitions_len > u32::MAX as usize {
-            return Err(Error::Limit("definitions"));
-        }
-        let definitions: Vec<_> = new.into_iter().collect();
-        let indices: BTreeMap<_, _> = definitions.iter().enumerate().map(|(i, id)| (*id, (self.dictionary.len() + i) as u32)).collect();
-        EncodedComponent::write_all(components, |id| self.dictionary.index(id).unwrap_or_else(|| indices[&id]), &mut prefix)?;
-        let operation = wire::frame(wire::WRITE, &prefix, &self.limits)?;
-        let mut frames = Vec::new();
-        for id in &definitions {
-            frames.push(wire::frame(wire::DICTIONARY, &id.to_bytes(), &self.limits)?);
-        }
-        frames.push(operation);
-        Ok((definitions, frames))
-    }
-    fn commit_definitions(&mut self, definitions: Vec<EntityId>) -> Result<(), Error> {
-        for id in definitions {
-            self.dictionary.insert(id, &self.limits)?;
-        }
-        Ok(())
-    }
-    // Even a manual checkpoint must leave room for the mandatory trailer.
     fn check_update(&self, frames: &[Vec<u8>]) -> Result<(), Error> {
         if self.limits.frame_bytes < wire::SIGNATURE_LEN {
             return Err(Error::Limit("frame bytes"));
@@ -428,7 +316,7 @@ impl<S: AsyncWrite + Unpin> State<S> {
     }
 
     fn check_output(&self, frames: &[Vec<u8>], reserve: u64) -> Result<(), Error> {
-        let mut bytes = self.bytes + if self.started { 0 } else { wire::HEADER.len() as u64 };
+        let mut bytes = self.bytes + if self.bytes != 0 { 0 } else { wire::HEADER.len() as u64 };
         for frame in frames {
             bytes = bytes.checked_add(frame.len() as u64).ok_or(Error::Limit("total bytes"))?;
         }
@@ -437,25 +325,30 @@ impl<S: AsyncWrite + Unpin> State<S> {
         }
         Ok(())
     }
-    async fn output(&mut self, frames: &[Vec<u8>]) -> Result<(), Error> {
+    async fn write_content(&mut self, frames: &[Vec<u8>]) -> Result<(), Error> {
+        self.write_frames(frames).await?;
+        self.endorsements.clear();
+        for frame in frames {
+            self.transcript.include(frame);
+        }
+        Ok(())
+    }
+
+    async fn write_frames(&mut self, frames: &[Vec<u8>]) -> Result<(), Error> {
         let sink = self.sink.as_mut().ok_or(Error::Closed)?;
-        if !self.started {
+        if self.bytes == 0 {
             sink.write_all(wire::HEADER).await?;
-            self.started = true;
             self.bytes += wire::HEADER.len() as u64;
         }
         for frame in frames {
             sink.write_all(frame).await?;
             self.bytes += frame.len() as u64;
-            if frame[0] < wire::SIGNATURE {
-                self.transcript.include(frame);
-            }
         }
         Ok(())
     }
     async fn write_update<'a>(&mut self, lifecycle: &'a AtomicU8, frames: Vec<Vec<u8>>) -> Result<Accepted<'a>, Error> {
         if let SigningSchedule::Every(interval) = self.schedule {
-            if self.unsigned_writes == interval - 1 {
+            if self.unsigned_writes == interval.get() - 1 {
                 let key = self.signer.upgrade().ok_or(Error::Closed)?;
                 let operation = self.checkpoint(lifecycle, frames, &key).await?;
                 self.unsigned_writes = 0;
@@ -464,7 +357,7 @@ impl<S: AsyncWrite + Unpin> State<S> {
         }
         self.check_update(&frames)?;
         let operation = Accepted::new(lifecycle);
-        self.output(&frames).await?;
+        self.write_content(&frames).await?;
         self.unsigned_writes += 1;
         Ok(operation)
     }
@@ -476,8 +369,9 @@ impl<S: AsyncWrite + Unpin> State<S> {
             transcript.include(frame);
         }
         let boundary = transcript.boundary(false);
-        let endorsement = (boundary.records, key.verifying_key().to_bytes());
-        if self.endorsements.contains(&endorsement) {
+        let endorsement = key.verifying_key().to_bytes();
+        let advances = !frames.is_empty();
+        if !advances && self.endorsements.contains(&endorsement) {
             return Err(Error::Invalid("duplicate signer at boundary"));
         }
         if self.signatures.saturating_add(1) >= self.limits.signatures {
@@ -486,9 +380,13 @@ impl<S: AsyncWrite + Unpin> State<S> {
         frames.push(wire::frame(wire::SIGNATURE, &signature::encode(key, &boundary), &self.limits)?);
         self.check_update(&frames)?;
         let operation = Accepted::new(lifecycle);
-        self.output(&frames).await?;
+        self.write_frames(&frames).await?;
         self.sink.as_mut().ok_or(Error::Closed)?.flush().await?;
+        self.transcript = transcript;
         self.signatures += 1;
+        if advances {
+            self.endorsements.clear();
+        }
         self.endorsements.insert(endorsement);
         Ok(operation)
     }
@@ -514,7 +412,7 @@ impl<S: AsyncWrite + Unpin> State<S> {
         }
         frames.push(wire::frame(wire::TERMINATOR, &[], &self.limits)?);
         self.check_output(&frames, 0)?;
-        self.output(&frames).await?;
+        self.write_frames(&frames).await?;
         self.sink.as_mut().ok_or(Error::Closed)?.flush().await?;
         Ok(())
     }

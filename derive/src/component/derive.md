@@ -1,0 +1,28 @@
+Derive a component from a Rust struct.
+
+With the default `ankurah` features, `#[derive(Component)]` on `Artist` generates three types.
+
+- The `core` feature adds `ArtistView` and `ArtistMut` for queries and transactions.
+  Use `#[component(no_core)]` to omit them for this component.
+- The `stream` feature adds `ArtistStreamView` for reading a stream.
+  `#[component(no_stream)]` omits this view. Core views can still be
+  exported when Core's stream conversions are enabled. The stream view
+  follows the live entity. Use `reader.events()` to see each write's fields.
+  Getters keep their field names. When a field is named `cast`, `take` or
+  `materialize`, the corresponding helper is named `cast_components`,
+  `take_entity` or `materialize_component`, with trailing underscores as needed.
+
+Every component implements `BaseComponent`, even with both features disabled.
+A stream gets its component and property IDs from a mint, explicit ID
+attributes or runtime `Bindings`. Use `#[component(must_understand)]` to require typed readers
+to include this component whenever the entity has it.
+
+Applications import the derive from `ankurah`. Internal crates can set
+`core_path` and `stream_path` to use the runtime crates directly.
+Each path requires the corresponding derive feature. When using
+`ankurah_derive` directly with explicit paths, name each runtime to use.
+
+Reference getters recognize `Ref<T>` and `Option<Ref<T>>`, including qualified paths, and return
+awaitable `ViewRef`s. A stream view requires a stream view for each reference target.
+Type aliases remain ordinary property values. Use `Ref::get` to follow an aliased reference.
+Materialization and foreign bindings retain plain reference values.

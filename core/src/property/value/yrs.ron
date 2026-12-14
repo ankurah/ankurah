@@ -1,21 +1,11 @@
 BackendConfig(
     backend_name: "yrs",
-    namespace: "::ankurah::property::value::yrs", 
+    namespace: "property::value::yrs",
     provided_wrapper_types: ["String","Option<String>"],
-    substitutions: {
-        "local": {
-            "PREFIX": "crate::property",
-            "ERROR_PREFIX": "crate::error",
-        },
-        "external": {
-            "PREFIX": "::ankurah::property",
-            "ERROR_PREFIX": "::ankurah::error",
-        },
-    },
     values: [
         ValueConfig(
             type_pattern: "YrsString(?:Mut)?(?:<(.+)>)?",
-            fully_qualified_type: "{PREFIX}::value::YrsStringMut<{T}>",
+            fully_qualified_type: "{CORE}::property::value::YrsStringMut<{T}>",
             accepts: "^String$",
             generic_params: ["T"],
             materialized_pattern: "YrsString{T}",
@@ -28,22 +18,22 @@ BackendConfig(
                 Method(
                     name: "insert",
                     args: [("index", "u32"), ("value", "&str")],
-                    return_type: "Result<(), {ERROR_PREFIX}::MutationError>",
+                    return_type: "Result<(), {CORE}::error::MutationError>",
                 ),
                 Method(
                     name: "delete",
                     args: [("index", "u32"), ("length", "u32")],
-                    return_type: "Result<(), {ERROR_PREFIX}::MutationError>",
+                    return_type: "Result<(), {CORE}::error::MutationError>",
                 ),
                 Method(
                     name: "overwrite",
                     args: [("start", "u32"), ("length", "u32"), ("value", "&str")],
-                    return_type: "Result<(), {ERROR_PREFIX}::MutationError>",
+                    return_type: "Result<(), {CORE}::error::MutationError>",
                 ),
                 Method(
                     name: "replace",
                     args: [("value", "&str")],
-                    return_type: "Result<(), {ERROR_PREFIX}::MutationError>",
+                    return_type: "Result<(), {CORE}::error::MutationError>",
                 ),
             ],
         ),

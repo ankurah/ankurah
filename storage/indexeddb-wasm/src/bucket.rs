@@ -148,6 +148,19 @@ impl std::fmt::Display for IndexedDBBucket {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "IndexedDBBucket({})", self.materialization_name) }
 }
 
+// IndexedDB stores reference properties as text, so ranges on them need the
+// same typed evaluation as ranges on an unknown or absent property.
+fn has_reference_range(predicate: &Predicate<Resolved>) -> bool {
+    match predicate {
+        Predicate::Comparison { left, operator, right } => {
+            ankurah_storage_common::selection::needs_reference_filter(ankql::ast::Comparison { left, operator: operator.clone(), right })
+        }
+        Predicate::And(a, b) | Predicate::Or(a, b) => has_reference_range(a) || has_reference_range(b),
+        Predicate::Not(inner) => has_reference_range(inner),
+        _ => false,
+    }
+}
+
 impl IndexedDBBucket {
     /// Assign any missing durable fields and build a projection ready for the
     /// engine's atomic state transaction.
@@ -211,7 +224,12 @@ impl IndexedDBBucket {
         // this engine never materialized to NULL, and drop any ORDER BY key on
         // one.
         let absent: Vec<PropertyId> = referenced.into_iter().filter(|pid| column_of(pid).is_none()).collect();
-        if selection.predicate.referenced_properties().iter().any(|property| absent.contains(property)) {
+        let reference_sort =
+            ankurah_storage_common::selection::needs_reference_sort(selection, |id| assigned.get(&id).map(|c| c.value_type));
+        if reference_sort
+            || has_reference_range(&selection.predicate)
+            || selection.predicate.referenced_properties().iter().any(|property| absent.contains(property))
+        {
             // Preserve fail-closed comparisons under NOT; NULL folding can change their meaning.
             let mut selection = selection.clone();
             selection.predicate = Predicate::And(Box::new(Predicate::MemberOf(self.model_id)), Box::new(selection.predicate));

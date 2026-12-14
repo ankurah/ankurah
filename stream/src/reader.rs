@@ -1,39 +1,20 @@
+mod decoder;
 use crate::{
-    component::ComponentData,
-    facts::{Dictionary, EncodedComponent, Facts, SlotScope},
-    graph::GraphInner,
-    observe::Changes,
-    signature::{self, Boundary, Transcript, VerifiedSignature},
-    wire::{self, Input, Limits},
-    Bindings, EntityIdentity, Error, Graph, ReadAccess, StreamComponent, StreamEntity, StreamId, VerifyingKey,
+    graph::Cursor, signal::Changes, signature::Boundary, target::SlotScope, wire::Limits, Bindings, Error, Event, Graph, ReadAccess,
+    StreamComponent, StreamEntity, VerifyingKey,
 };
-use ankurah_core_types::{EntityId, Ref, RefResolver, RefTarget};
+use ankurah_core_types::{Ref, RefResolver, RefTarget, SyncRefResolver};
+use decoder::Decoder;
 use futures::{
     future::{select, BoxFuture, Either},
-    io::{AsyncRead, AsyncReadExt},
+    io::AsyncRead,
     lock::Mutex,
 };
 use std::{
-    collections::{BTreeSet, VecDeque},
+    future::{ready, Ready},
     marker::PhantomData,
-    sync::{Arc, RwLock},
+    sync::{Arc, Weak},
 };
-
-/// An event in stream order. By default, data can arrive before a signature
-/// covers it. Only `Complete` indicates that the stream has ended.
-#[derive(Clone, Debug)]
-pub enum Event {
-    StreamId(StreamId),
-    /// The fields supplied for one entity. Other resident fields are unchanged.
-    Write {
-        entity: EntityIdentity,
-        entry_point: bool,
-        components: Vec<ComponentData>,
-    },
-    EntryPoint(EntityIdentity),
-    Signature(VerifiedSignature),
-    Complete(Boundary),
-}
 
 /// Read a stream as it arrives. Clones share one stream and one graph.
 /// Views see updates as any handle advances the stream. Canceling a wait
@@ -45,33 +26,95 @@ pub struct Reader<'source, R> {
     source: PhantomData<&'source ()>,
 }
 
+struct Input<R> {
+    decoder: Decoder<R>,
+    // Events already applied to the graph but not yet returned by events().
+    unread: std::collections::VecDeque<Event>,
+}
 struct Stream<R> {
-    decoder: Mutex<Decoder<R>>,
+    input: Mutex<Input<R>>,
     changed: event_listener::Event,
     // Views can read the graph while a different task waits for more bytes.
-    graph: Arc<RwLock<GraphInner>>,
+    graph: Graph,
 }
 
 impl<R> Clone for Reader<'_, R> {
     fn clone(&self) -> Self { Self { stream: self.stream.clone(), source: PhantomData } }
 }
 
-// The source type stays out of generated views. A view can drive the same
-// cursor as a reader without borrowing the reader or starting another task.
-pub(crate) trait Drive: Send + Sync {
+/// A view keeps the graph alive even after the reader returns its source.
+/// Only a pending lookup needs to keep the shared cursor alive.
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct ReaderResolver<'source> {
+    pub(crate) graph: Graph,
+    reader: Option<Weak<dyn Drive + 'source>>,
+}
+
+impl ReaderResolver<'static> {
+    pub(crate) fn resident(graph: Graph) -> Self { Self { graph, reader: None } }
+}
+
+// Erase the source type so that all readers produce the same generated view types.
+trait Drive: Send + Sync {
     fn wait_for_target(&self, target: RefTarget) -> BoxFuture<'_, Result<(), Error>>;
 }
 
 impl<R: AsyncRead + Unpin + Send> Drive for Stream<R> {
     fn wait_for_target(&self, target: RefTarget) -> BoxFuture<'_, Result<(), Error>> {
-        Box::pin(self.advance_until(move || self.graph.read().unwrap().available(target)))
+        Box::pin(async move {
+            self.advance_until(|| {
+                let state = self.graph.read();
+                match state.entity(target) {
+                    Ok(_) => Ok(Some(())),
+                    Err(Error::MissingEntity) if !state.is_complete() => Ok(None),
+                    Err(error) => Err(error),
+                }
+            })
+            .await?
+            .ok_or(Error::MissingEntity)
+        })
+    }
+}
+
+impl<'source, C: StreamComponent<'source>> SyncRefResolver<C> for ReaderResolver<'source> {
+    fn resolve_ref_sync(&self, reference: Ref<C>) -> Self::Output { C::view_in(self, reference) }
+}
+
+impl<'source, C: StreamComponent<'source>> RefResolver<C> for ReaderResolver<'source> {
+    type Output = Result<C::View, Error>;
+    type Future = Either<Ready<Self::Output>, BoxFuture<'source, Self::Output>>;
+    fn resolve_ref(&self, reference: Ref<C>) -> Self::Future {
+        let result = self.resolve_ref_sync(reference);
+        if !matches!(result, Err(Error::MissingEntity)) {
+            return Either::Left(ready(result));
+        }
+        let Some(reader) = self.reader.as_ref().and_then(Weak::upgrade) else {
+            return Either::Left(ready(result));
+        };
+        let resolver = self.clone();
+        Either::Right(Box::pin(async move {
+            loop {
+                reader.wait_for_target(reference.target()).await?;
+                // A concurrent drainer can release the target before we pin it.
+                // Wait for its next write in that case.
+                match resolver.resolve_ref_sync(reference) {
+                    Err(Error::MissingEntity) => continue,
+                    result => return result,
+                }
+            }
+        }))
     }
 }
 
 impl<'source, R: AsyncRead + Unpin + Send + 'source, C: StreamComponent<'source>> RefResolver<C> for Reader<'source, R> {
-    type Output = <Graph<'source> as RefResolver<C>>::Output;
-    type Future = <Graph<'source> as RefResolver<C>>::Future;
-    fn resolve_ref(&self, reference: Ref<C>) -> Self::Future { self.graph().resolve_ref(reference) }
+    type Output = Result<C::View, Error>;
+    type Future = <ReaderResolver<'source> as RefResolver<C>>::Future;
+    fn resolve_ref(&self, reference: Ref<C>) -> Self::Future { self.resolver().resolve_ref(reference) }
+}
+
+impl<'source, R: AsyncRead + Unpin + Send + 'source, C: StreamComponent<'source>> SyncRefResolver<C> for Reader<'source, R> {
+    fn resolve_ref_sync(&self, reference: Ref<C>) -> Self::Output { self.resolver().resolve_ref_sync(reference) }
 }
 
 /// The shared event cursor returned by [`Reader::events`].
@@ -85,36 +128,24 @@ impl<R: AsyncRead + Unpin> Events<'_, R> {
 /// Live, untyped entities returned by [`Reader::observe`] or [`Reader::drain`].
 pub struct Entities<'source, R> {
     reader: Reader<'source, R>,
-    // Observers have independent positions. Draining readers share one.
-    position: Option<usize>,
+    cursor: Cursor,
 }
 
 impl<'source, R: AsyncRead + Unpin + Send + 'source> Entities<'source, R> {
     /// Yield one live entity per write, in stream order. If several writes
     /// have arrived for the same entity, each view sees its latest values.
     pub async fn next(&mut self) -> Result<Option<StreamEntity<ReadAccess<'source>>>, Error> {
-        let mut target = None;
         let reader = &self.reader.stream;
-        reader
-            .advance_until(|| {
-                target = match &mut self.position {
-                    Some(next) => reader.graph.write().unwrap().observed(next),
-                    None => reader.graph.write().unwrap().drain_one(),
-                };
-                Ok(target.is_some())
-            })
-            .await?;
-        Ok(target.map(|target| StreamEntity::untyped(self.reader.graph(), target)))
+        let target = reader.advance_until(|| Ok(reader.graph.write().next_delivery(&mut self.cursor))).await?;
+        Ok(target.map(|target| StreamEntity::untyped(self.reader.resolver(), target)))
     }
 }
 
 impl<R> Drop for Entities<'_, R> {
     fn drop(&mut self) {
-        if let Some(next) = self.position {
-            self.reader.stream.graph.write().unwrap().stop_observing(next);
-        } else {
-            self.reader.stream.graph.write().unwrap().stop_draining();
-        }
+        // Drop any listener closures after unlocking, including on early exit.
+        let retired = self.reader.stream.graph.write().unsubscribe(&mut self.cursor);
+        drop(retired);
     }
 }
 
@@ -124,38 +155,39 @@ impl<'source, R: AsyncRead + Unpin + 'source> Reader<'source, R> {
         let scope = SlotScope::default();
         Self {
             stream: Arc::new(Stream {
-                decoder: Mutex::new(Decoder::new(source, scope)),
+                input: Mutex::new(Input { decoder: Decoder::new(source, scope), unread: Default::default() }),
                 changed: event_listener::Event::new(),
-                graph: Arc::new(RwLock::new(GraphInner::new(scope))),
+                graph: Graph::new(scope),
             }),
             source: PhantomData,
         }
     }
 
     fn configure(&mut self) -> Result<&mut Decoder<R>, Error> {
-        let decoder = Arc::get_mut(&mut self.stream).ok_or(Error::Invalid("configure the reader before cloning it"))?.decoder.get_mut();
-        if decoder.started || decoder.received != 0 || decoder.poisoned {
+        let decoder =
+            &mut Arc::get_mut(&mut self.stream).ok_or(Error::Invalid("configure the reader before cloning it"))?.input.get_mut().decoder;
+        if !decoder.can_configure() {
             return Err(Error::Invalid("configure the reader before reading"));
         }
         Ok(decoder)
     }
 
     pub fn with_limits(mut self, limits: Limits) -> Result<Self, Error> {
-        self.configure()?.limits = limits;
+        self.configure()?.set_limits(limits);
         Ok(self)
     }
 
     /// Use these component and property IDs for all typed reads, including reference lookups.
     pub fn with_bindings(mut self, bindings: Bindings) -> Result<Self, Error> {
         self.configure()?;
-        self.stream.graph.write().unwrap().bindings = bindings;
+        self.stream.graph.write().bindings = bindings;
         Ok(self)
     }
 
     /// Wait for a signature from this key before making the preceding records visible.
     /// A checkpoint or a final signature suffices.
     pub fn with_required_signer(mut self, key: &VerifyingKey) -> Result<Self, Error> {
-        self.configure()?.required_signer = Some(key.to_bytes());
+        self.configure()?.require_signer(key.to_bytes());
         Ok(self)
     }
 
@@ -165,14 +197,14 @@ impl<'source, R: AsyncRead + Unpin + 'source> Reader<'source, R> {
 
     /// Take the source at its current position, discarding buffered events and partial records.
     /// Drop any other reader handles first. Views can outlive the reader.
-    pub fn into_inner(self) -> Result<R, Error> { Ok(self.into_stream()?.decoder.into_inner().source) }
+    pub fn into_inner(self) -> Result<R, Error> { Ok(self.into_stream()?.input.into_inner().decoder.into_source()) }
 
-    pub fn is_complete(&self) -> bool { self.stream.graph.read().unwrap().is_complete() }
+    /// Share the graph as it grows. Views obtained from it can only follow resident references.
+    pub fn graph(&self) -> Graph { self.stream.graph.clone() }
 
-    pub async fn boundary(&self) -> Boundary {
-        let decoder = self.stream.decoder.lock().await;
-        decoder.transcript.boundary(decoder.ended)
-    }
+    pub fn is_complete(&self) -> bool { self.stream.graph.read().is_complete() }
+
+    pub async fn boundary(&self) -> Boundary { self.stream.input.lock().await.decoder.boundary() }
 
     /// Read events from the current stream position. Reader clones share
     /// this cursor. Advancing through other methods also consumes events.
@@ -181,83 +213,80 @@ impl<'source, R: AsyncRead + Unpin + 'source> Reader<'source, R> {
     /// Finish reading and return the same graph and the source just after the terminator.
     /// Drop other reader handles first. Existing views stay live and see the remaining writes.
     /// Entities already released by taking or draining are not reconstructed.
-    pub async fn read_all(self) -> Result<(Graph<'static>, R), Error> {
+    pub async fn read_all(self) -> Result<(Graph, R), Error> {
         let stream = self.into_stream()?;
-        stream.advance_until(|| Ok(false)).await?;
-        Ok((Graph { inner: stream.graph, driver: None }, stream.decoder.into_inner().source))
+        stream.advance_until(|| Ok(None::<()>)).await?;
+        Ok((stream.graph, stream.input.into_inner().decoder.into_source()))
     }
 }
 
 impl<'source, R: AsyncRead + Unpin + Send + 'source> Reader<'source, R> {
-    /// Share this reader's graph. Keep a reader alive to follow references that need more input.
-    pub fn graph(&self) -> Graph<'source> {
-        Graph { inner: self.stream.graph.clone(), driver: Some(Arc::downgrade(&self.stream) as std::sync::Weak<dyn Drive + 'source>) }
+    fn resolver(&self) -> ReaderResolver<'source> {
+        ReaderResolver { graph: self.graph(), reader: Some(Arc::downgrade(&self.stream) as Weak<dyn Drive + 'source>) }
     }
 
     /// Observe each subsequent write without taking the entity. Each
     /// observer keeps unread entities alive until it advances or is dropped.
     pub fn observe(&self) -> Entities<'source, R> {
-        let position = self.stream.graph.write().unwrap().observe();
-        Entities { reader: self.clone(), position: Some(position) }
+        let cursor = self.stream.graph.write().observe();
+        Entities { reader: self.clone(), cursor }
     }
 
     /// Take each resident, untaken entity once, then each incoming write.
     /// Drainers split the work. Taken entities are released after the last
     /// view or queued delivery drops.
     pub fn drain(&self) -> Entities<'source, R> {
-        self.stream.graph.write().unwrap().start_draining();
-        Entities { reader: self.clone(), position: None }
+        let cursor = self.stream.graph.write().drain();
+        Entities { reader: self.clone(), cursor }
     }
 
     /// Wait for the entry point and view it through component `C`.
     /// If it was released, wait for a new write to the same target.
     /// Returns [`Error::MissingEntity`] if the stream ends without an entry point.
     pub async fn entry_point<C: StreamComponent<'source>>(&self) -> Result<C::View, Error> {
-        self.stream.advance_until(|| Ok(self.stream.graph.read().unwrap().entry_point.is_some())).await?;
-        let target = self.stream.graph.read().unwrap().entry_point.ok_or(Error::MissingEntity)?;
+        let target = self.stream.advance_until(|| Ok(self.stream.graph.read().entry_point)).await?.ok_or(Error::MissingEntity)?;
         self.resolve_ref(Ref::<C>::from_target(target)).await
     }
 
     /// Advance this stream until `entity` has component `C`. Return the new view,
     /// or [`Error::MissingComponent`] if the stream ends before it arrives.
     pub async fn wait_for<C: StreamComponent<'source>>(&self, entity: &StreamEntity<ReadAccess<'source>>) -> Result<C::View, Error> {
-        if !entity.belongs_to(&self.stream.graph) {
+        if !self.stream.graph.shares_state(entity.graph()) {
             return Err(Error::ForeignReference);
         }
-        self.stream.advance_until(|| entity.has::<C>()).await?;
-        entity.cast::<C>()
+        self.stream.advance_until(|| Ok(entity.has::<C>()?.then_some(()))).await?;
+        self.resolve_ref_sync(entity.r::<C>())
     }
 }
 
 impl<R: AsyncRead + Unpin> Stream<R> {
     // Publish all records covered by a signature together before yielding the first event.
     async fn next_event(&self) -> Result<Option<Event>, Error> {
-        let mut decoder = self.decoder.lock().await;
-        if let Some(event) = decoder.ready.pop_front() {
+        let mut input = self.input.lock().await;
+        if let Some(event) = input.unread.pop_front() {
             return Ok(Some(event));
         }
-        let Some(changes) = self.advance(&mut decoder, true).await? else { return Ok(None) };
-        let event = decoder.ready.pop_front();
-        drop(decoder);
+        let Some(changes) = self.advance(&mut input, true).await? else { return Ok(None) };
+        let event = input.unread.pop_front();
+        drop(input);
         self.notify(changes);
         Ok(event)
     }
 
     // Apply a signed group atomically. Only the event cursor needs the individual
     // records afterwards. Other lookups can move their values straight into the graph.
-    async fn advance(&self, decoder: &mut Decoder<R>, keep_events: bool) -> Result<Option<Changes>, Error> {
-        decoder.ready.clear();
-        if !decoder.read_batch().await? {
-            return Ok(None);
-        }
+    async fn advance(&self, input: &mut Input<R>, keep_events: bool) -> Result<Option<Changes>, Error> {
+        input.unread.clear();
+        let Some(batch) = input.decoder.read_batch().await? else { return Ok(None) };
         let mut changes = Changes::default();
-        let mut graph = self.graph.write().unwrap();
+        let mut graph = self.graph.write();
         if keep_events {
-            for event in &decoder.ready {
+            input.unread = batch;
+            for event in &input.unread {
                 graph.apply(event.clone(), &mut changes);
             }
         } else {
-            for event in decoder.ready.drain(..) {
+            for event in batch {
                 graph.apply(event, &mut changes);
             }
         }
@@ -273,239 +302,22 @@ impl<R: AsyncRead + Unpin> Stream<R> {
 
     // A handle waiting for a different component can reacquire the cursor
     // and block on I/O. Wake graph waiters independently of the cursor.
-    async fn advance_until(&self, mut available: impl FnMut() -> Result<bool, Error>) -> Result<(), Error> {
+    async fn advance_until<T>(&self, mut find: impl FnMut() -> Result<Option<T>, Error>) -> Result<Option<T>, Error> {
         loop {
             let changed = self.changed.listen();
-            if available()? {
-                return Ok(());
+            if let Some(value) = find()? {
+                return Ok(Some(value));
             }
-            let mut decoder = match select(self.decoder.lock(), changed).await {
+            let mut input = match select(self.input.lock(), changed).await {
                 Either::Left((guard, _)) => guard,
                 Either::Right(_) => continue,
             };
-            if available()? || decoder.complete {
-                return Ok(());
+            if let Some(value) = find()? {
+                return Ok(Some(value));
             }
-            let Some(changes) = self.advance(&mut decoder, false).await? else { return Ok(()) };
-            drop(decoder);
+            let Some(changes) = self.advance(&mut input, false).await? else { return Ok(None) };
+            drop(input);
             self.notify(changes);
-        }
-    }
-}
-
-struct Decoder<R> {
-    source: R,
-    limits: Limits,
-    scope: SlotScope,
-    started: bool,
-    poisoned: bool,
-    ended: bool,
-    complete: bool,
-    bytes: u64,
-    signatures: usize,
-    transcript: Transcript,
-    dictionary: Dictionary,
-    facts: Facts,
-    endorsements: BTreeSet<(u64, [u8; 32])>,
-    has_final_signature: bool,
-    required_signer: Option<[u8; 32]>,
-    // A read future can be dropped at any await. The cursor owns all
-    // progress, including bytes of an unfinished frame and unsigned events.
-    frame: Vec<u8>,
-    received: usize,
-    pending: VecDeque<Event>,
-    ready: VecDeque<Event>,
-}
-impl<R: AsyncRead + Unpin> Decoder<R> {
-    fn new(source: R, scope: SlotScope) -> Self {
-        Self {
-            source,
-            limits: Limits::default(),
-            scope,
-            started: false,
-            poisoned: false,
-            ended: false,
-            complete: false,
-            bytes: 0,
-            signatures: 0,
-            transcript: Transcript::new(),
-            dictionary: Dictionary::default(),
-            facts: Facts::default(),
-            endorsements: BTreeSet::new(),
-            has_final_signature: false,
-            required_signer: None,
-            frame: Vec::new(),
-            received: 0,
-            pending: VecDeque::new(),
-            ready: VecDeque::new(),
-        }
-    }
-    async fn read_batch(&mut self) -> Result<bool, Error> {
-        if self.poisoned {
-            return Err(Error::Failed);
-        }
-        if self.complete {
-            return Ok(false);
-        }
-        debug_assert!(self.ready.is_empty());
-        loop {
-            let event = match self.next_record().await {
-                Ok(event) => event,
-                Err(error) => {
-                    self.poisoned = true;
-                    self.pending.clear();
-                    return Err(error);
-                }
-            };
-            let release = match &event {
-                Event::Complete(_) if !self.pending.is_empty() => {
-                    self.poisoned = true;
-                    self.pending.clear();
-                    return Err(Error::MissingSignature);
-                }
-                Event::Complete(_) => {
-                    self.complete = true;
-                    true
-                }
-                // Signatures are public when there is no unreleased data.
-                Event::Signature(s) => self.pending.is_empty() || Some(s.signer) == self.required_signer,
-                _ => self.required_signer.is_none(),
-            };
-            self.pending.push_back(event);
-            if release {
-                std::mem::swap(&mut self.pending, &mut self.ready);
-                return Ok(true);
-            }
-        }
-    }
-
-    async fn fill(&mut self, end: usize) -> Result<(), Error> {
-        if self.frame.len() < end {
-            self.frame.try_reserve(end - self.frame.len()).map_err(|_| Error::Limit("frame bytes"))?;
-            self.frame.resize(end, 0);
-        }
-        while self.received < end {
-            match self.source.read(&mut self.frame[self.received..end]).await {
-                Ok(0) => return Err(Error::Incomplete),
-                Ok(n) => self.received += n,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Err(Error::Incomplete),
-                Err(error) => return Err(Error::Io(error)),
-            }
-        }
-        Ok(())
-    }
-
-    async fn next_record(&mut self) -> Result<Event, Error> {
-        if !self.started {
-            if wire::HEADER.len() as u64 > self.limits.total_bytes {
-                return Err(Error::Limit("total bytes"));
-            }
-            self.fill(wire::HEADER.len()).await?;
-            if &self.frame[..wire::HEADER.len()] != wire::HEADER {
-                return Err(Error::Invalid("protocol header or version"));
-            }
-            self.received = 0;
-            self.bytes = wire::HEADER.len() as u64;
-            self.started = true;
-        }
-        loop {
-            let first = self.bytes == wire::HEADER.len() as u64;
-            self.fill(5).await?;
-            let header: [u8; 5] = self.frame[..5].try_into().unwrap();
-            let tag = header[0];
-            let length = u32::from_be_bytes(header[1..].try_into().expect("four byte length")) as usize;
-            if length > self.limits.frame_bytes {
-                return Err(Error::Limit("frame bytes"));
-            }
-            let total = self.bytes.checked_add(5 + length as u64).ok_or(Error::Limit("total bytes"))?;
-            if total > self.limits.total_bytes {
-                return Err(Error::Limit("total bytes"));
-            }
-            if self.ended && tag != wire::SIGNATURE && tag != wire::TERMINATOR {
-                return Err(Error::Invalid("content after ending"));
-            }
-            // Refuse control records and fixed-width lengths before allocating.
-            match tag {
-                wire::STREAM_ID if !first => return Err(Error::Invalid("stream ID must be first")),
-                wire::STREAM_ID if length != StreamId::BYTE_LEN => return Err(Error::Invalid("stream ID width")),
-                wire::DICTIONARY if length != 32 => return Err(Error::Invalid("dictionary width")),
-                wire::ENTRY_POINT if !matches!(length, 5 | 33) => return Err(Error::Invalid("entry point width")),
-                wire::END if length != wire::END_LEN => return Err(Error::Invalid("ending width")),
-                wire::SIGNATURE if length != wire::SIGNATURE_LEN => return Err(Error::Invalid("signature width")),
-                wire::TERMINATOR if length != 0 => return Err(Error::Invalid("terminator width")),
-                wire::STREAM_ID => {}
-                wire::DICTIONARY | wire::WRITE | wire::ENTRY_POINT | wire::END | wire::SIGNATURE | wire::TERMINATOR => {}
-                _ => return Err(Error::Invalid("record tag")),
-            }
-            if tag == wire::SIGNATURE && self.signatures >= self.limits.signatures {
-                return Err(Error::Limit("signatures"));
-            }
-            let end = length.checked_add(5).ok_or(Error::Limit("frame bytes"))?;
-            self.fill(end).await?;
-            self.received = 0;
-            self.bytes = total;
-            let payload = &self.frame[5..end];
-            let mut input = Input::new(payload);
-            let event = match tag {
-                wire::STREAM_ID => {
-                    let id = StreamId::from_bytes(input.array()?);
-                    self.scope = SlotScope::Stream(id);
-                    Some(Event::StreamId(id))
-                }
-                wire::DICTIONARY => {
-                    let id = EntityId::from_bytes(input.array()?);
-                    self.dictionary.insert(id, &self.limits)?;
-                    None
-                }
-                wire::WRITE => {
-                    let target = self.scope.read_target(&mut input, &self.limits)?;
-                    let entry_point = input.flag()?;
-                    let (encoded, components) = EncodedComponent::read_all(&mut input, &self.dictionary, self.scope, &self.limits)?;
-                    input.end()?;
-                    self.facts.validate(entry_point, &encoded, &self.limits)?;
-                    self.facts.record(entry_point, &encoded);
-                    Some(Event::Write { entity: EntityIdentity { target }, entry_point, components })
-                }
-                wire::ENTRY_POINT => {
-                    self.facts.check_entry()?;
-                    let target = self.scope.read_target(&mut input, &self.limits)?;
-                    input.end()?;
-                    self.facts.entry_point = true;
-                    Some(Event::EntryPoint(EntityIdentity { target }))
-                }
-                wire::END => {
-                    if payload != self.facts.ending() {
-                        return Err(Error::Invalid("ending counters"));
-                    }
-                    self.ended = true;
-                    None
-                }
-                wire::SIGNATURE => {
-                    self.signatures += 1;
-                    let signature = signature::verify(payload, &self.transcript.boundary(self.ended))?;
-                    if !self.endorsements.insert((signature.boundary.records, signature.signer)) {
-                        return Err(Error::Invalid("duplicate signer at boundary"));
-                    }
-                    if self.ended {
-                        self.has_final_signature = true;
-                    }
-                    Some(Event::Signature(signature))
-                }
-                wire::TERMINATOR => {
-                    if !self.ended || !self.has_final_signature {
-                        return Err(Error::MissingFinalSignature);
-                    }
-                    Some(Event::Complete(self.transcript.boundary(true)))
-                }
-                _ => unreachable!("tag checked before allocation"),
-            };
-            if tag < wire::SIGNATURE {
-                self.transcript.include_record(&header, payload);
-            }
-            if let Some(event) = event {
-                return Ok(event);
-            }
         }
     }
 }
@@ -513,8 +325,7 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SigningKey, SigningSchedule, Writer};
-    use ankurah_core_types::SyncRefResolver;
+    use crate::{EntityId, SigningKey, SigningSchedule, Writer};
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
     #[derive(ankurah::Component)]
@@ -547,14 +358,14 @@ mod tests {
         writer.insert((id, Entry { number: 1 })).await?;
         writer.insert((id, Entry { number: 2 })).await?;
         let reader = Reader::new(futures::io::Cursor::new(writer.finish().await?));
-        let mut graph = reader.graph();
+        let graph = reader.graph();
         let driver: Arc<dyn Drive> = Arc::new(DrainFirst(reader, AtomicBool::new(true)));
-        graph.driver = Some(Arc::downgrade(&driver));
+        let resolver = ReaderResolver { graph, reader: Some(Arc::downgrade(&driver)) };
         let reference = Ref::<Entry>::new(id);
-        let second = reference.get(&graph).await?.take();
+        let second = reference.get(&resolver).await?.take();
         assert_eq!(second.number()?, 2);
         drop(second);
-        assert!(matches!(reference.get(&graph).await, Err(Error::MissingEntity)));
+        assert!(matches!(reference.get(&resolver).await, Err(Error::MissingEntity)));
         Ok(())
     }
 
@@ -594,7 +405,7 @@ mod tests {
         let bytes = writer.finish().await?;
         let reader = Reader::new(bytes.as_slice());
         let mut entries = reader.drain();
-        let usage = || reader.stream.graph.read().unwrap().usage();
+        let usage = || reader.stream.graph.read().usage();
         for number in 1..=2048 {
             let entity = entries.next().await?.expect("missing entry");
             assert_eq!(entity.get::<Entry>()?.number, number);
@@ -615,7 +426,7 @@ mod tests {
         let reader = Reader::new(source.compat());
         let root = writer.insert_entry_point(Entry { number: 0 }).await?;
         let pinned = reader.entry_point::<Entry>().await?.take();
-        let usage = || reader.stream.graph.read().unwrap().usage();
+        let usage = || reader.stream.graph.read().usage();
         let mut events = reader.events();
         for number in 1_i64..=2048 {
             let mut bytes = [0; 32];
@@ -627,7 +438,7 @@ mod tests {
             assert_eq!(usage(), (2, 0));
             drop(view);
             assert_eq!(usage().0, 1);
-            assert!(matches!(reader.graph().resolve_ref_sync(entity.reference::<Entry>()), Err(Error::MissingEntity)));
+            assert!(matches!(reader.resolve_ref_sync(entity.reference::<Entry>()), Err(Error::MissingEntity)));
         }
         root.add_components(Entry { number: -1 }).await?;
         writer.finish().await?;
@@ -672,7 +483,7 @@ mod tests {
             writer.finish().await.map_err(|e| e.error)
         });
         let reader = Reader::new(source.compat());
-        let usage = || reader.stream.graph.read().unwrap().usage();
+        let usage = || reader.stream.graph.read().usage();
         let mut branch = reader.entry_point::<Branch>().await?.take();
         let mut siblings = Vec::new();
         let mut expected = 1;

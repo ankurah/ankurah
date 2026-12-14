@@ -1,7 +1,7 @@
 use ankql::ast::{Comparison, ComparisonOperator, Expr, OrderByItem, OrderDirection, Predicate, Resolved, Selection};
 use ankurah_core::error::RetrievalError;
 use ankurah_core_types::Value;
-use ankurah_storage_common::{materialization_join::entity_id_bound, EngineColumns};
+use ankurah_storage_common::{materialization_join::entity_id_bound, selection::needs_reference_filter, EngineColumns};
 use thiserror::Error;
 use tokio_postgres::types::ToSql;
 
@@ -62,8 +62,8 @@ pub fn split_predicate_for_postgres(predicate: &Predicate<Resolved>) -> SplitPre
 fn split_predicate_recursive(predicate: &Predicate<Resolved>) -> (Predicate<Resolved>, Predicate<Resolved>) {
     match predicate {
         // Leaf predicates - check if they support pushdown
-        Predicate::Comparison { left, operator: _, right } => {
-            if can_pushdown_comparison(left, right) {
+        Predicate::Comparison { left, operator, right } => {
+            if can_pushdown_comparison(left, right) && !needs_reference_filter(Comparison { left, operator: operator.clone(), right }) {
                 (predicate.clone(), Predicate::True)
             } else {
                 // Can't pushdown - keep for post-filter

@@ -1,47 +1,11 @@
-use crate::{component, Bindings, ComponentTuple, EntityAccess, EntityView, Error, Graph, Insert, StreamEntity};
-use ankurah_core_types::{
-    BaseComponent, ComponentSet, EntityId, Property, Ref, RefResolver, RefTarget, StructProperty, SyncRefResolver, ViewRef,
-};
-use futures::future::{BoxFuture, Either};
-use std::{
-    future::{ready, Ready},
-    sync::{Arc, RwLock, Weak},
-};
+use crate::{component, Bindings, ComponentTuple, EntityAccess, EntityView, Error, Graph, Insert, ReaderResolver, StreamEntity};
+use ankurah_core_types::{BaseComponent, ComponentSet, EntityId, Property, Ref, RefTarget, StructProperty, ViewRef};
 
 /// A component with a generated stream view.
 pub trait StreamComponent<'source>: BaseComponent + 'source {
     type View;
     #[doc(hidden)]
-    fn view_in(graph: &Graph<'source>, reference: Ref<Self>) -> Result<Self::View, Error>;
-}
-
-impl<'source, C: StreamComponent<'source>> SyncRefResolver<C> for Graph<'source> {
-    fn resolve_ref_sync(&self, reference: Ref<C>) -> Self::Output { C::view_in(self, reference) }
-}
-
-impl<'source, C: StreamComponent<'source>> RefResolver<C> for Graph<'source> {
-    type Output = Result<C::View, Error>;
-    type Future = Either<Ready<Self::Output>, BoxFuture<'source, Self::Output>>;
-    fn resolve_ref(&self, reference: Ref<C>) -> Self::Future {
-        let result = self.resolve_ref_sync(reference);
-        if matches!(result, Err(Error::MissingEntity)) {
-            if let Some(driver) = self.driver.as_ref().and_then(Weak::upgrade) {
-                let graph = self.clone();
-                return Either::Right(Box::pin(async move {
-                    loop {
-                        driver.wait_for_target(reference.target()).await?;
-                        // Another task may have drained the target between waking
-                        // and pinning it. Wait for the next write in that case.
-                        match graph.resolve_ref_sync(reference) {
-                            Err(Error::MissingEntity) => continue,
-                            result => return result,
-                        }
-                    }
-                }));
-            }
-        }
-        Either::Left(ready(result))
-    }
+    fn view_in(resolver: &ReaderResolver<'source>, reference: Ref<Self>) -> Result<Self::View, Error>;
 }
 
 /// Read an entity from a complete graph, an entity iterator, or a typed stream view.
@@ -62,43 +26,50 @@ impl<'a, V: std::ops::Deref<Target = StreamEntity<ReadAccess<'a>>>> ReadEntity f
 /// Read access to a live entity in a reader's graph.
 #[derive(Clone)]
 pub struct ReadAccess<'source> {
-    graph: Graph<'source>,
+    resolver: ReaderResolver<'source>,
     component: Option<EntityId>,
 }
 
 impl EntityAccess for ReadAccess<'_> {
-    fn retain(&self, target: RefTarget) { self.graph.inner.write().unwrap().retain(target); }
-    fn release(&self, target: RefTarget) { self.graph.inner.write().unwrap().release(target); }
+    fn retain(&self, target: RefTarget) { self.resolver.graph.write().pin(target); }
+    fn release(&self, target: RefTarget) {
+        let retired = self.resolver.graph.write().release(target);
+        drop(retired);
+    }
+}
+
+impl StreamEntity<ReadAccess<'static>> {
+    pub(crate) fn resident(graph: Graph, target: RefTarget) -> Self { Self::untyped(ReaderResolver::resident(graph), target) }
 }
 
 impl<'source> StreamEntity<ReadAccess<'source>> {
     // The caller already reserved a view in the graph.
-    pub(crate) fn untyped(graph: Graph<'source>, target: RefTarget) -> Self {
-        Self { target, access: ReadAccess { graph, component: None } }
+    pub(crate) fn untyped(resolver: ReaderResolver<'source>, target: RefTarget) -> Self {
+        Self { target, access: ReadAccess { resolver, component: None } }
     }
 
     /// Release this entity when its last live view or pending delivery drops.
     pub fn take(self) -> Self {
-        self.access.graph.inner.write().unwrap().take(self.target);
+        self.graph().write().take(self.target);
         self
     }
 
     #[doc(hidden)]
-    pub fn new<C: BaseComponent>(graph: Graph<'source>, target: RefTarget) -> Result<Self, Error> {
+    pub fn typed<C: BaseComponent>(resolver: ReaderResolver<'source>, target: RefTarget) -> Result<Self, Error> {
         let descriptor = C::descriptor();
         // Validate and pin under one lock so a concurrent drop cannot evict the target.
         let component = {
-            let mut state = graph.inner.write().unwrap();
+            let mut state = resolver.graph.write();
             let component = state.bindings.component_id(descriptor)?;
             let entity = state.entity(target)?;
             component::check_required(&entity.components, &[component])?;
             if !entity.components.contains_key(&component) {
                 return Err(Error::MissingComponent(component));
             }
-            state.retain(target);
+            state.pin(target);
             component
         };
-        Ok(Self { target, access: ReadAccess { graph, component: Some(component) } })
+        Ok(Self { target, access: ReadAccess { resolver, component: Some(component) } })
     }
 
     /// Track this entity as a dependency of the current observer.
@@ -114,11 +85,9 @@ impl<'source> StreamEntity<ReadAccess<'source>> {
     fn read_untracked<T>(&self, read: impl FnOnce(&EntityView) -> T) -> T {
         // Release the lock before invoking user code. A concurrent write
         // copies this entity only if a read is still using its values.
-        let entity = self.access.graph.inner.read().unwrap().entity_handle(self.target).expect("a view retains its entity").clone();
+        let entity = self.graph().read().entity_handle(self.target).expect("a view retains its entity").clone();
         read(&entity)
     }
-
-    pub(crate) fn belongs_to(&self, graph: &Arc<RwLock<crate::graph::GraphInner>>) -> bool { Arc::ptr_eq(&self.access.graph.inner, graph) }
 
     // Read the ID, fields and their bindings together, even if the reader is advancing.
     #[doc(hidden)]
@@ -135,7 +104,7 @@ impl<'source> StreamEntity<ReadAccess<'source>> {
         })
     }
 
-    pub fn graph(&self) -> &Graph<'source> { &self.access.graph }
+    pub fn graph(&self) -> &Graph { &self.access.resolver.graph }
 
     /// Check whether this entity has component `C` yet.
     pub fn has<C: BaseComponent>(&self) -> Result<bool, Error> { self.read(EntityView::has::<C>) }
@@ -144,7 +113,7 @@ impl<'source> StreamEntity<ReadAccess<'source>> {
     pub fn cast<C: StreamComponent<'source>>(&self) -> Result<C::View, Error> {
         #[cfg(feature = "signals")]
         self.track();
-        C::view_in(self.graph(), self.r())
+        C::view_in(&self.access.resolver, self.r())
     }
 
     /// Read the current values of one component or a tuple of components.
@@ -163,21 +132,21 @@ impl<'source> StreamEntity<ReadAccess<'source>> {
     }
 
     /// Read a reference property. Await it to view its target in this stream.
-    pub fn reference<C: StreamComponent<'source>>(&self, property: &StructProperty) -> Result<ViewRef<C, Graph<'source>>, Error> {
-        Ok(ViewRef::new(self.value(property)?, self.access.graph.clone()))
+    pub fn reference<C: StreamComponent<'source>>(&self, property: &StructProperty) -> Result<ViewRef<C, ReaderResolver<'source>>, Error> {
+        Ok(ViewRef::new(self.value(property)?, self.access.resolver.clone()))
     }
 
     pub fn optional_reference<C: StreamComponent<'source>>(
         &self,
         property: &StructProperty,
-    ) -> Result<Option<ViewRef<C, Graph<'source>>>, Error> {
-        Ok(self.value::<Option<Ref<C>>>(property)?.map(|reference| ViewRef::new(reference, self.access.graph.clone())))
+    ) -> Result<Option<ViewRef<C, ReaderResolver<'source>>>, Error> {
+        Ok(self.value::<Option<Ref<C>>>(property)?.map(|reference| ViewRef::new(reference, self.access.resolver.clone())))
     }
 }
 
 #[cfg(feature = "signals")]
 impl StreamEntity<ReadAccess<'_>> {
-    fn broadcast(&self) -> ankurah_signals::broadcast::Broadcast { self.access.graph.inner.read().unwrap().broadcast(self.target) }
+    fn broadcast(&self) -> ankurah_signals::broadcast::Broadcast { self.graph().read().broadcast(self.target) }
 }
 
 #[cfg(feature = "signals")]

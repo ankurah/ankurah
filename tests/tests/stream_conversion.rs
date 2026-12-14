@@ -54,56 +54,98 @@ async fn node() -> anyhow::Result<Node<SledStorageEngine, AccessAgent>> {
 fn signer() -> SigningKey { SigningKey::from_bytes(&[42; 32]) }
 fn writer() -> Writer<Vec<u8>> { Writer::in_memory(&signer()) }
 
-async fn graph(stream: Writer<Vec<u8>>) -> anyhow::Result<Graph<'static>> {
+async fn read_all(stream: Writer<Vec<u8>>) -> anyhow::Result<Graph> {
     let bytes = stream.finish().await?;
     Ok(Reader::new(bytes.as_slice()).read_all().await?.0)
 }
 
 fn never<V>(_: &V) -> Result<(), ConversionError> { panic!("only an existing entity reaches the callback") }
 
-#[tokio::test]
-async fn inserting_borrowed_views_preserves_identity_and_includes_only_the_selected_components() -> anyhow::Result<()> {
-    let node = node().await?;
-    let ctx = node.context_async(Access::Full).await?;
+async fn artist_with_label() -> anyhow::Result<ArtistView> {
+    let ctx = node().await?.context_async(Access::Full).await?;
     let trx = ctx.begin();
     let artist = trx.create(&Artist { name: "Muse".into() }).await?;
     artist.add_components(Label { text: "Indie".into() }).await?;
-    let artist_id = artist.id();
+    let id = artist.id();
+    trx.commit().await?;
+    Ok(ctx.get::<ArtistView>(id).await?)
+}
+
+#[tokio::test]
+async fn stream_preserves_entity_id() -> anyhow::Result<()> {
+    let artist = artist_with_label().await?;
+    let stream = writer();
+    let handle = stream.insert_entry_point(&artist).await?;
+    assert_eq!(handle.entity_id(), Some(artist.id()));
+    assert_eq!(read_all(stream).await?.entry_point()?.entity_id(), Some(artist.id()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn inserting_a_view_omits_other_components() -> anyhow::Result<()> {
+    let artist = artist_with_label().await?;
+    let stream = writer();
+    stream.insert_entry_point(&artist).await?;
+
+    let exported = read_all(stream).await?.entry_point()?;
+    assert!(exported.has::<Artist>()?);
+    assert!(!exported.has::<Label>()?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn inserting_a_tuple_keeps_one_entity() -> anyhow::Result<()> {
+    let artist = artist_with_label().await?;
+    let views = artist.cast::<(ArtistView, LabelView)>()?;
+    let stream = writer();
+    stream.insert_entry_point(&views).await?;
+
+    let (artist, label) = read_all(stream).await?.entry_point()?.get::<(Artist, Label)>()?;
+    assert_eq!(artist.name, "Muse");
+    assert_eq!(label.text, "Indie");
+    Ok(())
+}
+
+async fn album_and_artist() -> anyhow::Result<(ankurah::Context, AlbumView, ArtistView)> {
+    let ctx = node().await?.context_async(Access::Full).await?;
+    let trx = ctx.begin();
+    let artist_id = trx.create(&Artist { name: "Muse".into() }).await?.id();
     let album_id = trx.create(&Album { name: "Absolution".into(), artist: artist_id.into() }).await?.id();
     trx.commit().await?;
+    let album = ctx.get::<AlbumView>(album_id).await?;
+    let artist = ctx.get::<ArtistView>(artist_id).await?;
+    Ok((ctx, album, artist))
+}
 
-    let (album, artist) = (ctx.get::<AlbumView>(album_id).await?, ctx.get::<ArtistView>(artist_id).await?);
-    assert_eq!(ctx.get::<LabelView>(artist_id).await?.text()?, "Indie");
+#[tokio::test]
+async fn stream_preserves_refs_without_following_them() -> anyhow::Result<()> {
+    let (_, album, artist) = album_and_artist().await?;
     let stream = writer();
     stream.insert_entry_point(&album).await?;
-    assert_eq!(stream.insert(&artist).await?.entity_id(), Some(artist_id));
+
+    let graph = read_all(stream).await?;
+    assert_eq!(graph.entities().count(), 1);
+    let exported = graph.entry_point()?.cast::<Album>()?;
+    assert_eq!(exported.materialize()?, Album { name: "Absolution".into(), artist: artist.id().into() });
+    Ok(())
+}
+
+#[tokio::test]
+async fn ref_resolves_in_core_and_stream() -> anyhow::Result<()> {
+    let (ctx, album, artist) = album_and_artist().await?;
+    let stream = writer();
+    stream.insert_entry_point(&album).await?;
     stream.insert(&artist).await?;
 
-    let both = writer();
-    let views = artist.cast::<(ArtistView, LabelView)>()?;
-    both.insert(&views).await?;
-    assert_eq!(views.1.text()?, "Indie");
-    let combined = graph(both).await?;
-    let exported = combined.resolve(&Ref::<Artist>::new(artist_id))?;
-    let (artist, label) = exported.get::<(Artist, Label)>()?;
-    assert_eq!((artist.name.as_str(), label.text.as_str()), ("Muse", "Indie"));
-
-    let graph = graph(stream).await?;
-    assert_eq!(graph.entities().count(), 2, "the album's reference was not followed; the artist was exported explicitly");
-    let exported = graph.resolve(&Ref::<Artist>::new(artist_id))?;
-    assert!(exported.has::<Artist>()? && !exported.has::<Label>()?, "only the selected component is exported");
-
-    // Core components declared with `stream` read the export through their generated stream Views.
-    let album = graph.entry_point()?.cast::<Album>()?;
-    assert_eq!(album.entity_id(), Some(album_id));
-    let materialized = album.materialize()?;
-    assert_eq!(materialized, Album { name: "Absolution".into(), artist: artist_id.into() });
+    let bytes = stream.finish().await?;
+    let reader = Reader::new(bytes.as_slice());
+    let album = reader.entry_point::<Album>().await?;
     assert_eq!(album.artist()?.await?.name()?, "Muse");
-
-    let core_artist: ArtistView = materialized.artist.get(&ctx).await?;
-    let stream_artist: ArtistStreamView = materialized.artist.get(&graph).await?;
-    assert_eq!(core_artist.id(), artist_id);
-    assert_eq!(stream_artist.entity_id(), Some(artist_id));
+    let reference = album.materialize()?.artist;
+    let core_artist: ArtistView = reference.get(&ctx).await?;
+    let stream_artist: ArtistStreamView = reference.get(&reader).await?;
+    assert_eq!(core_artist.id(), artist.id());
+    assert_eq!(stream_artist.entity_id(), Some(artist.id()));
     Ok(())
 }
 
@@ -135,7 +177,7 @@ async fn a_view_tuple_must_share_one_entity_and_transaction_before_writing() -> 
     // Neither rejected insertion wrote an entity or consumed the entry point.
     let views = artist.cast::<(ArtistView, LabelView)>()?;
     writer.insert_entry_point(&views).await?;
-    let graph = graph(writer).await?;
+    let graph = read_all(writer).await?;
     assert_eq!(graph.entities().count(), 1);
     let entry = graph.entry_point()?;
     assert_eq!(entry.entity_id(), Some(id));
@@ -149,7 +191,7 @@ async fn saving_an_anonymous_entity_creates_one_entity_with_every_selected_compo
     let ctx = node.context_async(Access::Full).await?;
     let stream = writer();
     stream.insert_entry_point((Artist { name: "Muse".into() }, Label { text: "Indie".into() })).await?;
-    let graph = graph(stream).await?;
+    let graph = read_all(stream).await?;
 
     let trx = ctx.begin();
     let (artist, label) = graph.entry_point()?.save_components::<(Artist, Label)>(&trx).await?;
@@ -194,7 +236,7 @@ async fn saving_an_existing_entity_leaves_incoming_values_to_the_callback() -> a
     trx.commit().await?;
     let stream = writer();
     stream.insert_entry_point((id, Artist { name: "Incoming".into() })).await?;
-    let graph = graph(stream).await?;
+    let graph = read_all(stream).await?;
     let incoming = graph.entry_point()?;
 
     // Inspection needs only read permission, and nothing incoming is applied.
@@ -228,7 +270,7 @@ async fn save_refuses_missing_entities_and_components_and_denied_creation() -> a
     let anonymous = stream.insert(Artist { name: "Anonymous".into() }).await?;
     let album = Album { name: "Unsaved".into(), artist: (&anonymous).into() };
     stream.insert_entry_point((Artist { name: "Half".into() }, album)).await?;
-    let graph = graph(stream).await?;
+    let graph = read_all(stream).await?;
     let album = graph.entry_point()?.cast::<Album>()?;
 
     let trx = full.begin();
@@ -255,7 +297,7 @@ async fn save_keeps_the_slot_without_importing_its_target() -> anyhow::Result<()
     let stream = writer();
     let artist = stream.insert(Artist { name: "Muse".into() }).await?;
     stream.insert_entry_point(Album { name: "Absolution".into(), artist: artist.r() }).await?;
-    let graph = graph(stream).await?;
+    let graph = read_all(stream).await?;
     let album = graph.entry_point()?.cast::<Album>()?;
     let target = album.artist()?.target();
     let trx = ctx.begin();
@@ -286,7 +328,7 @@ async fn save_callbacks_edit_the_callers_pending_state_and_return_updated_views(
         };
         let stream = writer();
         stream.insert_entry_point((id, Artist { name: "Incoming is ignored".into() })).await?;
-        let graph = graph(stream).await?;
+        let graph = read_all(stream).await?;
         let incoming = graph.entry_point()?;
         let first = incoming
             .save_with::<Artist>(&trx, |artist| {
@@ -341,7 +383,7 @@ async fn existing_save_checks_required_memberships_before_invoking_the_callback(
     setup.commit().await?;
     let stream = writer();
     stream.insert_entry_point((id, (Artist { name: "Incoming".into() }, RequiredLabel { text: "condition".into() }))).await?;
-    let graph = graph(stream).await?;
+    let graph = read_all(stream).await?;
     let trx = ctx.begin();
     assert!(matches!(
         graph.entry_point()?.save_with::<Artist>(&trx, never).await,
@@ -358,7 +400,7 @@ async fn duplicate_component_selection_does_not_initialize_text_twice_or_stage_a
     let ctx = node.context_async(Access::Full).await?;
     let stream = writer();
     stream.insert_entry_point(Artist { name: "Muse".into() }).await?;
-    let graph = graph(stream).await?;
+    let graph = read_all(stream).await?;
     let trx = ctx.begin();
     let unrelated = trx.create(&Label { text: "Keep this".into() }).await?.id();
     assert!(matches!(
@@ -506,4 +548,45 @@ fn registration_cannot_override_a_mint() {
     let artist = Artist::descriptor();
     assert!(ids.bind_component(artist, EntityId::random()).is_err());
     assert!(ids.bind_property(&artist.properties[0], EntityId::random()).is_err());
+}
+
+#[derive(Component)]
+struct Marker {}
+
+#[tokio::test]
+async fn rolled_back_components_cannot_be_exported_even_without_fields() -> anyhow::Result<()> {
+    let node = node().await?;
+    let ctx = node.context_async(Access::Full).await?;
+    let trx = ctx.begin();
+    let label = trx.create(&Label { text: "Original".into() }).await?;
+    let id = label.id();
+    trx.commit().await?;
+
+    let draft = ctx.begin();
+    let dead = draft.create(&Marker {}).await?.read()?;
+    let existing = draft.get::<Label>(&id).await?;
+    let added = existing.add_components(Marker {}).await?.read()?;
+    let pair = (existing.read()?, added.clone());
+    draft.rollback();
+
+    let stream = writer();
+    assert!(matches!(stream.insert(&dead).await, Err(ConversionError::Retrieval(RetrievalError::PropertyAccessError(_)))));
+    assert!(matches!(stream.insert(&added).await, Err(ConversionError::Retrieval(RetrievalError::MissingComponent { .. }))));
+    assert!(matches!(stream.insert(&pair).await, Err(ConversionError::Retrieval(RetrievalError::MissingComponent { .. }))));
+    assert_eq!(read_all(stream).await?.entities().len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn copying_a_view_uses_the_outgoing_components_requirements() -> anyhow::Result<()> {
+    let source = writer();
+    source.insert_entry_point(RequiredLabel { text: "A".into() }).await?;
+    let original = read_all(source).await?;
+    let label = original.entry_point()?.cast::<Label>()?;
+    let outgoing = writer();
+    outgoing.insert_entry_point(&label).await?;
+    let copy = read_all(outgoing).await?;
+    assert!(original.entry_point()?.with_entity(|e| e.components().next().unwrap().must_understand));
+    assert!(!copy.entry_point()?.with_entity(|e| e.components().next().unwrap().must_understand));
+    Ok(())
 }

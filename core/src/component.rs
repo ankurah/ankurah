@@ -23,8 +23,6 @@ use anyhow::Result;
 use js_sys;
 #[cfg(feature = "wasm")]
 use wasm_bindgen;
-#[cfg(feature = "wasm")]
-use wasm_bindgen::JsCast;
 
 /// A Rust struct whose fields represent one component of an entity.
 /// Its descriptor binds the struct and its fields to catalog model and property identities.
@@ -64,7 +62,8 @@ pub trait UniffiComponent: Component {
     type RefObject: Clone + From<crate::property::Ref<Self>> + Into<crate::property::Ref<Self>>;
 }
 
-/// A read-only view of an entity with typed accessors.
+/// A read-only view of an entity with typed accessors. Generated views retain
+/// the originating context and keep its node alive for reference traversal.
 pub trait View {
     type Component: Component;
     type Mutable: Mutable;
@@ -100,7 +99,7 @@ impl<'rec, T: Mutable> MutableBorrow<'rec, T> {
     /// values cannot overlap each other or overwrite an existing value.
     pub async fn add_components<C: Components>(&self, components: C) -> Result<C::Mutables<'rec>, MutationError> {
         self.transaction.add_components(self.mutable.entity(), &components).await?;
-        Ok(C::mutables(self)?)
+        Ok(C::mutables(self.transaction, self.mutable.entity())?)
     }
 
     /// Extract the core mutable (for WASM usage)
@@ -179,40 +178,36 @@ where
     ankurah_signals::SubscriptionGuard::new(subscription)
 }
 
-// Preprocess a Ref<T> field in a JS object before serde deserialization.
-// Uses duck typing: if value has an `.id` property (View/Ref types), extracts it.
-// Otherwise tries to parse as base64 string.
+/// Extract the same target from a generated reference, a view, an ID or a string.
+/// A slot-backed wrapper can supply its target even though its ID getter throws.
+#[doc(hidden)]
+#[cfg(feature = "wasm")]
+pub fn js_ref_target(value: &wasm_bindgen::JsValue) -> Result<ankurah_core_types::RefTarget, wasm_bindgen::JsValue> {
+    use ankurah_core_types::RefTarget;
+    use wasm_bindgen::JsValue;
+
+    if let Some(text) = value.as_string() {
+        return text.parse::<RefTarget>().map_err(|e| JsValue::from_str(&e.to_string()));
+    }
+    if let Some(id) = js_entity_id(value) {
+        return Ok(RefTarget::Entity(id));
+    }
+    if let Some(text) = js_sys::Reflect::get(value, &JsValue::from_str("refTarget"))?.as_string() {
+        return text.parse::<RefTarget>().map_err(|e| JsValue::from_str(&e.to_string()));
+    }
+    let id = js_sys::Reflect::get(value, &JsValue::from_str("id"))?;
+    js_entity_id(&id).map(RefTarget::Entity).ok_or_else(|| JsValue::from_str("Expected a View, Ref, EntityId or reference string"))
+}
+
 #[doc(hidden)]
 #[cfg(feature = "wasm")]
 pub fn js_preprocess_ref_field(obj: &wasm_bindgen::JsValue, field_name: &str) -> Result<(), wasm_bindgen::JsValue> {
-    let field_key = wasm_bindgen::JsValue::from_str(field_name);
-    if let Ok(v) = js_sys::Reflect::get(obj, &field_key) {
-        // Skip if already a string
-        if v.as_string().is_some() {
-            return Ok(());
-        }
-
-        // Duck typing: check if value has an `.id` property (View/Ref types have this)
-        let id_key = wasm_bindgen::JsValue::from_str("id");
-        if let Ok(id_value) = js_sys::Reflect::get(&v, &id_key) {
-            // id_value should be an EntityId - get its base64 representation
-            let base64_key = wasm_bindgen::JsValue::from_str("to_base64");
-            if let Ok(to_base64_fn) = js_sys::Reflect::get(&id_value, &base64_key) {
-                if let Some(func) = to_base64_fn.dyn_ref::<js_sys::Function>() {
-                    if let Ok(result) = func.call0(&id_value) {
-                        if let Some(id_str) = result.as_string() {
-                            js_sys::Reflect::set(obj, &field_key, &wasm_bindgen::JsValue::from_str(&id_str))?;
-                            return Ok(());
-                        }
-                    }
-                }
-            }
-        }
-
-        // If we get here and it's not a string, it's an invalid value
-        if !v.is_undefined() && !v.is_null() {
-            return Err(wasm_bindgen::JsValue::from_str(&format!("Field '{}' must be a View, Ref, or base64 string", field_name)));
-        }
+    use wasm_bindgen::JsValue;
+    let key = JsValue::from_str(field_name);
+    let value = js_sys::Reflect::get(obj, &key)?;
+    if !value.is_undefined() && !value.is_null() && !value.is_string() {
+        let target = js_ref_target(&value)?;
+        js_sys::Reflect::set(obj, &key, &JsValue::from_str(&target.to_string()))?;
     }
     Ok(())
 }
@@ -244,7 +239,7 @@ pub fn js_populate_predicate(
 }
 
 // Duck-typed detection of a WASM EntityId instance: a non-string object with a
-// callable `to_base64` returning a parseable id (mirrors js_preprocess_ref_field).
+// callable `to_base64` returning a parseable id.
 #[cfg(feature = "wasm")]
 fn js_entity_id(value: &wasm_bindgen::JsValue) -> Option<ankurah_proto::EntityId> {
     use wasm_bindgen::JsCast;

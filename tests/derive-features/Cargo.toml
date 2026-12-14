@@ -1,0 +1,23 @@
+[package]
+name    = "ankurah-derive-tests"
+version = "0.10.0"
+edition = "2021"
+publish = false
+
+[features]
+host-stream   = ["ankurah/stream"]
+target-stream = ["ankurah-core/stream"]
+
+# Cargo builds Core separately for the host and target, but shares the proc macro.
+[build-dependencies]
+ankurah = { path = "../../ankurah", default-features = false, features = ["derive", "core"] }
+
+# The target uses both runtimes directly, without the facade.
+[dev-dependencies]
+ankurah-core   = { path = "../../core" }
+ankurah-derive = { path = "../../derive", features = ["core", "stream"] }
+ankurah-stream = { path = "../../stream", default-features = false }
+
+[[test]]
+name = "component_features"
+path = "component_features.rs"

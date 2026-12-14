@@ -16,9 +16,7 @@ use super::{description::generic_argument, ViewAttributes};
 /// Generate UniFFI-specific attributes for Mutable struct.
 /// Returns (struct_attributes, field_attributes)
 /// NOTE: We use ::uniffi directly for the same reason as view_attributes.
-pub fn mutable_attributes() -> (TokenStream, TokenStream) {
-    (quote! { #[cfg_attr(feature = "uniffi", derive(::uniffi::Object))] }, quote! {})
-}
+pub fn mutable_attributes() -> (TokenStream, TokenStream) { (quote! { #[derive(::uniffi::Object)] }, quote! {}) }
 
 /// Generate UniFFI-specific attributes for View struct.
 /// NOTE: We use ::uniffi directly, not ::ankurah::derive_deps::uniffi, because
@@ -28,8 +26,8 @@ pub fn mutable_attributes() -> (TokenStream, TokenStream) {
 /// it needs access to model names that aren't available here.
 pub fn view_attributes() -> ViewAttributes {
     ViewAttributes {
-        struct_attr: quote! { #[cfg_attr(feature = "uniffi", derive(::uniffi::Object))] },
-        impl_attr: quote! { #[cfg_attr(feature = "uniffi", ::uniffi::export)] },
+        struct_attr: quote! { #[derive(::uniffi::Object)] },
+        impl_attr: quote! { #[::uniffi::export] },
         id_method_attr: quote! {},
         extra_impl: quote! {},
     }
@@ -82,15 +80,7 @@ pub fn uniffi_mutable_field_methods(model: &crate::component::description::Compo
             // Get the backend description for this field
             let backend_desc = model.backend_registry.resolve_active_type(field)?;
 
-            // Get the wrapper type path (fully qualified for provided types, local for custom)
-            let wrapper_type_str = if backend_desc.is_provided_type() {
-                // Provided types: use full path from ankurah-core
-                backend_desc.wrapper_type_path("local")
-            } else {
-                // Custom types: generated in same hygiene module, use local name
-                backend_desc.wrapper_type_name_for_component(&model_name_str)
-            };
-            let wrapper_type: syn::Type = syn::parse_str(&wrapper_type_str).expect("Failed to parse wrapper type path");
+            let wrapper_type = backend_desc.wrapper_type(model.core_path().expect("Core mutable"), &model_name_str);
 
             Some(quote! {
                 /// Get the active property wrapper for this field
@@ -114,41 +104,6 @@ pub fn uniffi_mutable_field_methods(model: &crate::component::description::Compo
 
             #(#methods)*
         }
-    }
-}
-
-/// Generate UniFFI wrapper types for active types.
-///
-/// For each unique active type used in the model, generates a wrapper struct
-/// with the methods defined in the RON config. These are similar to WASM wrappers
-/// but use UniFFI attributes.
-pub fn uniffi_custom_wrappers(model: &crate::component::description::ComponentDescription) -> TokenStream {
-    let model_name_str = model.name().to_string();
-    let mut seen = std::collections::HashSet::new();
-
-    let wrappers: Vec<TokenStream> = model
-        .active_fields()
-        .iter()
-        .filter_map(|field| {
-            let backend_desc = model.backend_registry.resolve_active_type(field)?;
-
-            // Only generate wrappers for custom types (non-provided)
-            // Provided types are generated globally elsewhere
-            if backend_desc.is_provided_type() {
-                return None;
-            }
-
-            // Deduplicate: skip if we've already generated this wrapper for this model
-            if !seen.insert(backend_desc.wrapper_type_name_for_component(&model_name_str)) {
-                return None;
-            }
-
-            Some(backend_desc.uniffi_wrapper("external", Some(&model_name_str)))
-        })
-        .collect();
-
-    quote! {
-        #(#wrappers)*
     }
 }
 
@@ -256,7 +211,7 @@ pub fn uniffi_impl(model: &crate::component::description::ComponentDescription) 
     let resultset_wrapper = uniffi_resultset_wrapper(&resultset_name, &view_name);
     let changeset_wrapper = uniffi_changeset_wrapper(&changeset_name, &view_name, &resultset_name);
     let livequery_wrapper = uniffi_livequery_wrapper(&name, &livequery_name, &view_name, &resultset_name, &changeset_name);
-    let custom_wrappers = uniffi_custom_wrappers(model);
+    let custom_wrappers = model.custom_active_type_wrappers();
 
     quote! {
         #view_edit_impl
@@ -267,7 +222,7 @@ pub fn uniffi_impl(model: &crate::component::description::ComponentDescription) 
         #resultset_wrapper
         #changeset_wrapper
         #livequery_wrapper
-        #custom_wrappers
+        #(#custom_wrappers)*
     }
 }
 

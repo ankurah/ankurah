@@ -67,6 +67,16 @@ jobs:
         with:
           key: docker-${{ runner.os }}
 
+      - name: Check component derives with mixed dependencies
+        run: |
+          for features in ankurah/derive ankurah/derive,ankurah/core ankurah/derive,ankurah/stream; do
+            cargo test -p ankurah -p ankurah-derive-tests --test component_features --no-default-features --features "$features"
+          done
+          cargo test -p ankurah-derive-tests --features host-stream
+          cargo test -p ankurah-derive-tests --features target-stream
+          cargo test -p ankurah-core --features stream --lib stream::tests
+          cargo test -p ankurah --test component_features --no-default-features --features derive,core,ankurah-derive/wasm
+
       - name: Run tests
         run: cargo test
         env:

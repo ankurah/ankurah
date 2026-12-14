@@ -61,16 +61,20 @@ impl SledModelStore {
     /// Query this model's projection and hydrate matching canonical states.
     pub(crate) async fn fetch_states(
         &self,
-        selection: &ankql::ast::Selection<Resolved>,
+        selection: ankql::ast::Selection<Resolved>,
+        sort_in_rust: bool,
     ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
         let inner = self.0.clone();
-        let selection = selection.clone();
-        Ok(task::spawn_blocking(move || inner.fetch_states_blocking(selection)).await??)
+        Ok(task::spawn_blocking(move || inner.fetch_states_blocking(selection, sort_in_rust)).await??)
     }
 }
 
 impl SledModelStoreInner {
-    fn fetch_states_blocking(&self, selection: ankql::ast::Selection<Resolved>) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+    fn fetch_states_blocking(
+        &self,
+        selection: ankql::ast::Selection<Resolved>,
+        sort_in_rust: bool,
+    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
         let resolved_selection = selection.clone();
         let manager = &self.database.property_manager;
 
@@ -100,13 +104,22 @@ impl SledModelStoreInner {
         }
         let selection = if absent.is_empty() { selection } else { selection.assume_null(&absent) };
 
-        let selection = map_references(
+        let mut selection = map_references(
             &selection,
             &|path| ColumnPath::new(resolved_columns[&path.property_id()].clone(), path.subpath.clone()),
             &|model| *model,
         );
+        // The planner assumes string keys for ORDER BY. Keep indexes for the
+        // predicate, then sort reference slots numerically before applying LIMIT.
+        let order = if sort_in_rust { selection.order_by.take() } else { None };
         let plans = Planner::new(PlannerConfig::full_support()).plan(&selection, "id");
-        let plan = plans.into_iter().next().ok_or_else(|| RetrievalError::Other("No plan generated".into()))?;
+        let mut plan = plans.into_iter().next().ok_or_else(|| RetrievalError::Other("No plan generated".into()))?;
+        if let Some(order) = order {
+            match &mut plan {
+                Plan::Index { order_by_spill, .. } | Plan::TableScan { order_by_spill, .. } => order_by_spill.spill = order,
+                Plan::EmptyScan => return Ok(Vec::new()),
+            }
+        }
 
         // Execute the chosen plan using streaming pipeline architecture
         match plan {

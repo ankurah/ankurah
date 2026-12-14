@@ -77,6 +77,7 @@
 //! `features = ["derive", "stream"]` on your `ankurah` dependency.
 //! To omit either set of views for just one component, use `#[component(no_core)]`
 //! or `#[component(no_stream)]`. The component always implements `BaseComponent`.
+//! With both runtimes enabled, `no_stream` still lets a writer insert a borrowed Core view.
 //!
 //! ## Example: Inter-Node Subscription
 //!
@@ -151,7 +152,39 @@ pub use ankurah_core as core;
 pub use ankurah_core_types as types;
 pub use ankurah_core_types::{BaseComponent, ComponentId, EntityId, Property, PropertyId, Ref, Value, ValueType};
 #[cfg(feature = "derive")]
-pub use ankurah_derive as derive;
+pub mod derive {
+    #[cfg(not(feature = "wasm"))]
+    #[doc(inline)]
+    pub use ankurah_derive::__PlainProperty as Property;
+    #[cfg(feature = "wasm")]
+    pub use ankurah_derive::Property;
+    #[cfg(feature = "wasm")]
+    pub use ankurah_derive::WasmSignal;
+    pub use ankurah_derive::{fetch, livequery, selection};
+    #[cfg(any(feature = "wasm", feature = "uniffi"))]
+    pub use ankurah_derive::{impl_provided_wrapper_types, impl_wrapper_type};
+
+    // Select here because unrelated users of ankurah-derive can enable
+    // additional features without bringing those runtimes into this facade.
+    #[cfg(not(any(feature = "core", feature = "stream")))]
+    #[doc(inline)]
+    pub use ankurah_derive::__BaseComponent as Component;
+    #[cfg(all(feature = "core", not(any(feature = "stream", feature = "wasm", feature = "uniffi"))))]
+    #[doc(inline)]
+    pub use ankurah_derive::__CoreComponent as Component;
+    #[cfg(all(not(feature = "stream"), any(feature = "wasm", feature = "uniffi")))]
+    #[doc(inline)]
+    pub use ankurah_derive::__CoreComponentWithBindings as Component;
+    #[cfg(all(feature = "core", feature = "stream", not(any(feature = "wasm", feature = "uniffi"))))]
+    #[doc(inline)]
+    pub use ankurah_derive::__CoreStreamComponent as Component;
+    #[cfg(all(feature = "stream", any(feature = "wasm", feature = "uniffi")))]
+    #[doc(inline)]
+    pub use ankurah_derive::__CoreStreamComponentWithBindings as Component;
+    #[cfg(all(feature = "stream", not(feature = "core")))]
+    #[doc(inline)]
+    pub use ankurah_derive::__StreamComponent as Component;
+}
 #[cfg(feature = "core")]
 pub use ankurah_proto as proto;
 #[cfg(feature = "signals")]
@@ -182,7 +215,7 @@ pub use ankurah_core::task::set_runtime_handle;
 
 // Re-export the derive macro
 #[cfg(feature = "derive")]
-pub use ankurah_derive::*;
+pub use derive::*;
 
 // Re-export macros for ergonomic entity creation
 #[cfg(feature = "core")]

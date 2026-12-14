@@ -36,6 +36,7 @@ pub struct SledStorageEngine {
     pub prefix_guard_disabled: Arc<AtomicBool>,
     /// The in-process locks that map transactions, snapshots and resets take.
     map_locks: MapLocks,
+    resolver: Mutex<Option<std::sync::Weak<dyn ankurah_core::storage::CatalogResolver>>>,
 }
 
 impl SledStorageEngine {
@@ -65,6 +66,7 @@ impl SledStorageEngine {
             #[cfg(debug_assertions)]
             prefix_guard_disabled: Arc::new(AtomicBool::new(false)),
             map_locks: MapLocks::default(),
+            resolver: Mutex::new(None),
         })
     }
 
@@ -81,6 +83,7 @@ impl SledStorageEngine {
             #[cfg(debug_assertions)]
             prefix_guard_disabled: Arc::new(AtomicBool::new(false)),
             map_locks: MapLocks::default(),
+            resolver: Mutex::new(None),
         })
     }
 
@@ -130,14 +133,22 @@ impl StorageEngine for SledStorageEngine {
         .await?
     }
 
+    fn set_catalog_resolver(&self, resolver: std::sync::Weak<dyn ankurah_core::storage::CatalogResolver>) {
+        *self.resolver.lock().unwrap() = Some(resolver);
+    }
+
     async fn fetch_states(
         &self,
         selection: &ankql::ast::Selection<ankql::ast::Resolved>,
     ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
         let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
         if let Some((model, selection)) = plan.indexed_materialization() {
+            let resolver = self.resolver.lock().unwrap().as_ref().and_then(std::sync::Weak::upgrade);
+            let sort_in_rust = ankurah_storage_common::selection::needs_reference_sort(&selection, |id| {
+                resolver.as_ref().and_then(|r| r.property_value_type(&id))
+            });
             return match self.materialization(&model)? {
-                Some(materialization) => materialization.fetch_states(&selection).await,
+                Some(materialization) => materialization.fetch_states(selection, sort_in_rust).await,
                 None => Ok(Vec::new()),
             };
         }

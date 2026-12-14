@@ -207,6 +207,36 @@ struct Review {
 }
 
 #[tokio::test]
+async fn create_tuple_returns_mutables_for_one_entity() -> Result<()> {
+    let ctx = durable_sled_setup().await?.context_async(DEFAULT_CONTEXT).await?;
+    let trx = ctx.begin();
+    let album = Album { name: "Original".into(), year: "2024".into() };
+    let review = Review { text: "Good".into(), rating: Rating::Stars(4) };
+    let (album, review) = trx.create(&(album, review)).await?;
+    assert_eq!(album.entity(), review.entity());
+    assert!(album.entity().head().is_empty(), "creation must not force an ID");
+    album.name()?.replace("Updated")?;
+    review.text()?.replace("Great")?;
+    let id = album.id();
+    assert_eq!(review.id(), id);
+    trx.commit().await?;
+    assert_eq!(ctx.get::<AlbumView>(id).await?.name()?, "Updated");
+    assert_eq!(ctx.get::<ReviewView>(id).await?.text()?, "Great");
+    Ok(())
+}
+
+#[tokio::test]
+async fn create_tuple_rejects_duplicate_components() -> Result<()> {
+    let ctx = durable_sled_setup().await?.context_async(DEFAULT_CONTEXT).await?;
+    let trx = ctx.begin();
+    let album = || Album { name: "Original".into(), year: "2024".into() };
+    assert!(matches!(trx.create(&(album(), album())).await, Err(MutationError::DuplicateComponent(_))));
+    trx.commit().await?;
+    assert!(ctx.fetch::<AlbumView>("true").await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn failed_component_conversion_leaves_the_pending_entity_unchanged() -> Result<()> {
     let ctx = durable_sled_setup().await?.context_async(DEFAULT_CONTEXT).await?;
     let trx = ctx.begin();

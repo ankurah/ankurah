@@ -4,6 +4,7 @@ use ankurah_proto::{Attested, EntityId, EntityState, PropertyId};
 use ankurah_storage_common::{
     materialization_join::{MaterializationJoin, MaterializationTable},
     materialization_plan::MaterializationPlan,
+    selection::needs_reference_sort,
     selection::select_states,
 };
 use tokio_postgres::types::ToSql;
@@ -45,10 +46,12 @@ impl Query {
             split.sql_predicate = Predicate::True;
             split.remaining_predicate = selection.predicate.clone();
         }
+        let resolver = engine.resolver.read().unwrap().as_ref().and_then(std::sync::Weak::upgrade);
+        let sort_in_rust = needs_reference_sort(selection, |id| resolver.as_ref().and_then(|r| r.property_value_type(&id)));
         let pushed = Selection {
             predicate: split.sql_predicate.clone(),
-            order_by: selection.order_by.clone(),
-            limit: if split.needs_post_filter() { None } else { selection.limit },
+            order_by: if sort_in_rust { None } else { selection.order_by.clone() },
+            limit: if sort_in_rust || split.needs_post_filter() { None } else { selection.limit },
         };
         let mut builder = SqlBuilder::new();
         builder.selection(&join.lower(&pushed))?;
@@ -59,7 +62,11 @@ impl Query {
                 join.sql(ENTITY_TABLE, &properties, &plan.models)
             ),
             params,
-            remaining: Selection { predicate: split.remaining_predicate, order_by: None, limit: selection.limit },
+            remaining: Selection {
+                predicate: split.remaining_predicate,
+                order_by: if sort_in_rust { selection.order_by.clone() } else { None },
+                limit: selection.limit,
+            },
         })
     }
 

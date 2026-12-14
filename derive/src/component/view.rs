@@ -2,9 +2,9 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 /// Generate the View struct and all its implementations
-pub fn view_impl(model: &crate::component::description::ComponentDescription) -> TokenStream {
-    let Some(core) = model.core_path() else { return quote! {} };
+pub fn view_impl(model: &crate::component::description::ComponentDescription, core: &syn::Path) -> TokenStream {
     let view_name = model.view_name();
+    let cast = model.view_helper("cast", "cast_components");
     let name = model.name();
     let visibility = &model.generated_visibility;
     let mutable_name = model.mutable_name();
@@ -96,8 +96,6 @@ pub fn view_impl(model: &crate::component::description::ComponentDescription) ->
                 )*
             }
 
-            #core::__impl_core_view_insert!(#view_name, #name);
-
             impl<S: #core::ankql::ast::Stage> From<#view_name> for #core::ankql::ast::Expr<S> {
                 fn from(view: #view_name) -> #core::ankql::ast::Expr<S> {
                     view.entity.id().into()
@@ -161,7 +159,7 @@ pub fn view_impl(model: &crate::component::description::ComponentDescription) ->
 
             impl #view_name {
                 /// Read one component or a tuple of components of this entity through the same context.
-                pub fn cast<V: #core::component::ComponentViews>(&self) -> Result<V, #core::error::RetrievalError> {
+                pub fn #cast<V: #core::component::ComponentViews>(&self) -> Result<V, #core::error::RetrievalError> {
                     V::views_of(self.entity.clone())
                 }
 

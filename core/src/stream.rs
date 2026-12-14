@@ -10,11 +10,10 @@ use crate::{
     transaction::Transaction,
     BaseComponent,
 };
-use ankurah_core_types::ComponentSet;
+use ankurah_core_types::{ComponentSet, PropertyError, PropertyReader, StructProperty, Value};
 use ankurah_proto::{ComponentId, PropertyId};
-use ankurah_stream::{Bindings, ComponentTuple, EntityView, ReadEntity};
-#[doc(hidden)]
-pub use ankurah_stream::{Insert, IntoEntity};
+use ankurah_stream::{Bindings, Borrowed, ComponentTuple, EntityView, Insert, IntoEntity, ReadEntity};
+use std::collections::BTreeMap;
 use std::future::Future;
 
 /// A failure converting between Core and a stream.
@@ -63,44 +62,52 @@ fn bind_descriptor(
     Ok(())
 }
 
-// Core owns the optional stream dependency. Select this impl here so
-// the derive works for components built with Core alone, too.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __impl_core_view_insert {
-    ($view:ident, $component:ident) => {
-        impl $crate::stream::IntoEntity<$view> for &$view {
-            type Components = ($component,);
-            type Error = $crate::stream::ConversionError;
-            fn into_entity(self) -> ::std::result::Result<$crate::stream::Insert<Self::Components>, Self::Error> {
-                $crate::stream::view_insert(self)
-            }
-        }
-    };
+struct ExportFields {
+    epoch: SystemEpoch,
+    values: BTreeMap<(&'static str, PropertyId), Option<Value>>,
 }
 
-#[doc(hidden)]
-pub fn view_insert<V: View>(view: &V) -> Result<Insert<(V::Component,)>, ConversionError> {
-    let components = (view.to_component()?,);
-    entity_insert(view.entity(), components, [V::Component::descriptor()])
+impl PropertyReader for ExportFields {
+    fn read(&self, property: &StructProperty) -> Result<Option<Value>, PropertyError> {
+        let id = property.resolved_id(self.epoch).map_err(|error| PropertyError::DeserializeError(Box::new(error)))?;
+        self.values.get(&(property.backend, id)).cloned().ok_or(PropertyError::Missing)
+    }
 }
 
 fn entity_insert<C: ComponentTuple>(
     entity: &Entity,
-    components: C,
     descriptors: impl IntoIterator<Item = &'static ComponentStructDescriptor>,
+    decode: impl FnOnce(&ExportFields) -> Result<C, PropertyError>,
 ) -> Result<Insert<C>, ConversionError> {
     let epoch = entity.system_epoch();
     let mut bindings = Bindings::default();
+    let mut components = Vec::new();
+    let mut fields = ExportFields { epoch, values: BTreeMap::new() };
     for descriptor in descriptors {
-        bind_descriptor(&mut bindings, descriptor, descriptor.component_id(epoch)?, epoch)?;
+        let id = descriptor.component_id(epoch)?;
+        bind_descriptor(&mut bindings, descriptor, id, epoch)?;
+        components.push(id);
+        for property in descriptor.properties {
+            fields.values.insert((property.backend, property.resolved_id(epoch)?), None);
+        }
     }
+    entity.read_components(&components, &mut fields.values)?;
+    let components = decode(&fields).map_err(PropertyAccessError::from)?;
     Ok(Insert { id: Some(entity.id()), components, bindings: Some(bindings) })
 }
 
-// A local marker lets Core implement the stream trait for borrowed tuples.
+// A local marker lets Core implement the stream trait for views and tuples.
 #[doc(hidden)]
 pub struct CoreViews;
+
+impl<V: View> IntoEntity<CoreViews> for Borrowed<&V> {
+    type Components = (V::Component,);
+    type Error = ConversionError;
+
+    fn into_entity(self) -> Result<Insert<Self::Components>, Self::Error> {
+        entity_insert(self.0.entity(), [V::Component::descriptor()], |fields| Ok((V::Component::read_properties(fields)?,)))
+    }
+}
 
 macro_rules! view_tuples {
     ($first:ident $(, $rest:ident)*) => {
@@ -116,8 +123,8 @@ macro_rules! view_tuples {
                 $(if $rest.entity() != entity { return Err(ConversionError::MixedEntities); })*
                 entity_insert(
                     entity,
-                    ($first.to_component()?, $($rest.to_component()?,)*),
                     [$first::Component::descriptor() $(, $rest::Component::descriptor())*],
+                    |fields| Ok(($first::Component::read_properties(fields)?, $($rest::Component::read_properties(fields)?,)*)),
                 )
             }
         }
@@ -190,6 +197,46 @@ mod tests {
     };
     use ankurah_core_types::{PropertyError, PropertyReader, PropertyWriter};
     use std::sync::Arc;
+
+    #[derive(ankurah_derive::Component, Debug, PartialEq)]
+    #[component(core_path = "crate", no_stream, no_ffi)]
+    struct Price {
+        amount: i64,
+        #[active_type(LWW)]
+        currency: String,
+    }
+
+    // Run with Core's stream feature alone, without ankurah-derive/stream.
+    #[test]
+    fn core_exports_single_views_and_tuples() {
+        use ankurah_stream::Writer;
+        let _ = Writer::<Vec<u8>>::insert::<_, &PriceView>;
+        let _ = Writer::<Vec<u8>>::insert::<_, &(PriceView,)>;
+    }
+
+    #[tokio::test]
+    async fn export_freezes_all_fields_before_decoding_the_first_component() -> anyhow::Result<()> {
+        use crate::component::Mutable;
+        let node = Node::new_durable(Arc::new(TestStorage::default()), PermissiveAgent::new());
+        node.system.create().await?;
+        let ctx = node.privileged_context();
+        let trx = ctx.begin();
+        let original = Price { amount: 100, currency: "USD".into() };
+        let price = trx.create(&original).await?;
+        let view = price.read()?;
+        let export = entity_insert(view.entity(), [Price::descriptor()], |fields| {
+            // Force an edit between two conversions without relying on thread timing.
+            let amount = fields.read(&Price::descriptor().properties[0])?;
+            price.amount().unwrap().set(&200).unwrap();
+            price.currency().unwrap().set(&"EUR".to_owned()).unwrap();
+            let currency = fields.read(&Price::descriptor().properties[1])?;
+            use ankurah_core_types::Property;
+            Ok((Price { amount: i64::from_value(amount)?, currency: String::from_value(currency)? },))
+        })?;
+        assert_eq!(export.components.0, original);
+        assert_eq!(view.currency()?, "EUR");
+        Ok(())
+    }
 
     // A handwritten component can reject View construction after its properties have initialized.
     struct Rejecting(SysModelRow);

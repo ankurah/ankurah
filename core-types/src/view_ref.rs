@@ -19,7 +19,7 @@
 //! ```
 //!
 //! Awaiting the reference calls [`Ref::get`] with the view's [`RefResolver`].
-//! Core uses `Context` as its resolver. A stream uses `Graph`.
+//! Core uses `Context` as its resolver. Stream views use their reader to follow references.
 //!
 //! If the resolver also implements [`SyncRefResolver`], [`ViewRef::get`] returns
 //! the same [result type](RefResolver::Output) using only data already available.

@@ -150,7 +150,8 @@ async fn bind_properties_and_scopes(
         if property.property.id().is_some() {
             continue;
         }
-        let Some(policy) = graph.models.get(&property.policy.id()?).filter(|policy| policy.status == RuleStatus::Active) else { continue };
+        let Ok(policy_id) = property.policy.id() else { continue };
+        let Some(policy) = graph.models.get(&policy_id).filter(|policy| policy.status == RuleStatus::Active) else { continue };
         let Some(model) = policy.model.id() else { continue };
         let Some(resolved) = catalog.property(&model, &property.label).map_err(anyhow::Error::msg)? else { continue };
         property.property = if at_registration { Binding::AtRegistration(resolved.id) } else { Binding::AtPolicySet(resolved.id) };
@@ -163,12 +164,12 @@ async fn bind_properties_and_scopes(
         if scope.status != RuleStatus::Active || scope.resolved.is_some() {
             continue;
         }
-        let policy_id = scope.policy.id()?;
+        let Ok(policy_id) = scope.policy.id() else { continue };
         let Some(policy) = graph.models.get(&policy_id).filter(|policy| policy.status == RuleStatus::Active) else { continue };
         let Some(model) = policy.model.id() else { continue };
         let mut properties = Vec::new();
         for property in graph.properties.values() {
-            if property.policy.id()? == policy_id {
+            if property.policy.id().ok() == Some(policy_id) {
                 properties.push(property);
             }
         }
