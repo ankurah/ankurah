@@ -2,8 +2,10 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use ankql::ast::{Resolved, Selection};
 use ankurah_core::error::RetrievalError;
+use ankurah_core::selection::ordering::OrderBoundary;
 use ankurah_proto::{Attested, EntityId, EntityState, StateFragment};
 use ankurah_storage_common::{materialization_plan::MaterializationPlan, selection::StateSelection};
+use tokio::sync::OwnedRwLockReadGuard;
 
 use crate::{database::Database, error::sled_error};
 
@@ -12,10 +14,21 @@ use crate::{database::Database, error::sled_error};
 pub(super) async fn fetch(
     database: Arc<Database>,
     selection: Selection<Resolved>,
-    reset: tokio::sync::OwnedRwLockReadGuard<()>,
+    reset: OwnedRwLockReadGuard<()>,
 ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+    fetch_after(database, selection, None, reset).await
+}
+
+pub(super) async fn fetch_after(
+    database: Arc<Database>,
+    selection: Selection<Resolved>,
+    boundary: Option<&OrderBoundary>,
+    reset: OwnedRwLockReadGuard<()>,
+) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+    let boundary = boundary.cloned();
     tokio::task::spawn_blocking(move || {
         let _reset = reset;
+        let mut selected = StateSelection::new(&selection).after(boundary.as_ref())?;
         let plan = MaterializationPlan::new(&selection);
         let mut materializations = std::collections::BTreeMap::new();
         for model in &plan.models {
@@ -26,7 +39,6 @@ pub(super) async fn fetch(
             materializations.insert(*model, ids);
         }
         let all = if plan.needs_all_entities() { entity_ids(&database.entities_tree)? } else { BTreeSet::new() };
-        let mut selected = StateSelection::new(&selection);
         for id in plan.candidate_ids(&materializations, all) {
             if let Some(bytes) = database.entities_tree.get(id.to_bytes()).map_err(sled_error)? {
                 let fragment: StateFragment = bincode::deserialize(bytes.as_ref())?;
