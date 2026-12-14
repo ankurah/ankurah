@@ -124,6 +124,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
                 let entities = if !node.durable {
                     node.fetch_from_peer(args.selection, &cdata).await
                 } else {
+                    let _digest_tree = node.digest_tree(args.selection.clone()).await?;
                     let states = node.storage.fetch_states(&args.selection).await?;
 
                     let mut entities = Vec::new();
@@ -139,6 +140,10 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
                 Ok(entities.into_iter().filter(|entity| policy.can_read(entity)).collect())
             })
             .await
+    }
+
+    async fn digest_tree(&self, selection: ankql::ast::Selection<Resolved>) -> Result<Box<dyn Send + Sync>, RetrievalError> {
+        self.node.upgrade()?.digest_tree(selection).await
     }
 
     /// Validate and commit the transaction, then publish its entity changes.

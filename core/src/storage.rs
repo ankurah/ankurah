@@ -33,6 +33,9 @@ pub use catalog::CatalogResolver;
 mod read;
 pub use read::GetStateResult;
 
+mod state;
+pub use state::{StateCursor, StateScan, StateSnapshot};
+
 mod lock;
 pub use lock::LockName;
 
@@ -210,6 +213,12 @@ pub trait StorageEngine: Send + Sync {
     /// readers' locks while the snapshot is open. A task that holds it open keeps the rule
     /// [`StorageTransaction`] states, and waits on no other map transaction, snapshot or reset.
     async fn map_snapshot(&self, locks: &[LockName]) -> Result<Self::Snapshot, RetrievalError>;
+
+    /// Read changed entities or a complete limited selection at one boundary.
+    /// The engine validates a change cursor's
+    /// format and storage incarnation; an unusable cursor requires a full scan.
+    /// Events alone do not constitute an entity-state change.
+    async fn state_snapshot(&self, scan: StateScan<'_>) -> Result<Box<dyn StateSnapshot>, RetrievalError>;
 
     /// Retrieve canonical state by entity identity.
     async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError>;

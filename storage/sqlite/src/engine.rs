@@ -29,6 +29,7 @@ mod materialization;
 mod query;
 #[cfg(test)]
 mod reset_tests;
+mod state;
 mod transaction;
 use maps::Maps;
 pub use maps::SqliteMapSnapshot;
@@ -52,7 +53,7 @@ pub(crate) const ENTITY_MODEL_TABLE: &str = "_ankurah_entity_model";
 /// engine creates it once, before its first map call.
 pub(crate) const MAP_TABLE: &str = "_ankurah_map";
 const FIXED_STORAGE_TABLES: &[&str] =
-    &[META_TABLE, MODEL_MAP_TABLE, COLUMN_MAP_TABLE, ENTITY_TABLE, EVENT_TABLE, ENTITY_MODEL_TABLE, MAP_TABLE];
+    &[META_TABLE, MODEL_MAP_TABLE, COLUMN_MAP_TABLE, ENTITY_TABLE, EVENT_TABLE, ENTITY_MODEL_TABLE, MAP_TABLE, state::CHANGES_TABLE];
 
 fn quote_identifier(identifier: &str) -> String { format!(r#""{}""#, identifier.replace('"', "\"\"")) }
 
@@ -212,6 +213,7 @@ impl SqliteStorageEngine {
             resolver: Arc::new(std::sync::RwLock::new(None)),
         };
         engine.check_protocol_version().await?;
+        engine.maps.memory_connection().await?;
         Ok(engine)
     }
 
@@ -292,6 +294,7 @@ impl SqliteStorageEngine {
                 ),
                 [],
             )?;
+            state::initialize(c)?;
             Ok(())
         })
         .await
@@ -367,11 +370,17 @@ impl StorageEngine for SqliteStorageEngine {
 
     fn transaction(&self) -> Self::Transaction<'_> { SqliteTransaction::new(self) }
 
-    /// A read transaction on a connection of its own. In the engine's
-    /// write-ahead-log journal mode its reads never wait for a commit, so it
-    /// takes no lock: `locks` go unused.
+    /// A WAL read transaction on a connection of its own, or revision-checked
+    /// short reads for a private-memory database. Neither takes named locks.
     async fn map_snapshot(&self, _locks: &[LockName]) -> Result<SqliteMapSnapshot, RetrievalError> {
         Ok(SqliteMapSnapshot::begin(&self.maps).await?)
+    }
+
+    async fn state_snapshot(
+        &self,
+        scan: ankurah_core::storage::StateScan<'_>,
+    ) -> Result<Box<dyn ankurah_core::storage::StateSnapshot>, RetrievalError> {
+        Ok(Box::new(state::SqliteStateSnapshot::begin(self, scan).await?))
     }
 
     async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError> {
@@ -435,6 +444,7 @@ impl StorageEngine for SqliteStorageEngine {
 
     async fn delete_all(&self) -> Result<bool, MutationError> {
         self.materializations.clear();
+        let memory = self.maps.in_memory().await?;
         let conn = self.pool.get().await.map_err(|e| MutationError::General(Box::new(SqliteError::Pool(e.to_string()))))?;
 
         conn.reset(move |c| {
@@ -448,6 +458,9 @@ impl StorageEngine for SqliteStorageEngine {
             // in turn. Past the busy timeout, whichever waits fails as busy.
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let emptied = maps::statements::empty(&tx)?;
+            if memory {
+                maps::memory::advance(&tx)?;
+            }
 
             // Dynamic materializations are engine-owned only when named by the
             // durable model map. Arbitrary tables may belong to the embedding
@@ -475,6 +488,7 @@ impl StorageEngine for SqliteStorageEngine {
             for table in &owned {
                 tx.execute(&format!("DROP TABLE IF EXISTS {}", quote_identifier(table)), [])?;
             }
+            tx.execute(&format!(r#"DELETE FROM "{META_TABLE}" WHERE "key" = ?"#), [state::CURSOR_KEY])?;
 
             tx.commit()?;
             Ok(emptied || !owned.is_empty())
@@ -527,15 +541,18 @@ fn decode_state_row(
 }
 
 async fn load_state(conn: &PooledConnection, id: EntityId) -> Result<Attested<EntityState>, RetrievalError> {
-    conn.with_connection_mut(move |c| load_states(&c.transaction()?, &[id]))
-        .await?
-        .into_iter()
-        .next()
-        .ok_or(RetrievalError::EntityNotFound(id))
+    conn.with_connection_mut(move |c| {
+        let transaction = c.transaction()?;
+        load_states(&transaction, &[id])
+    })
+    .await?
+    .into_iter()
+    .next()
+    .ok_or(RetrievalError::EntityNotFound(id))
 }
 
 /// Reconstruct state and memberships within the caller's read snapshot.
-fn load_states(snapshot: &rusqlite::Transaction<'_>, ids: &[EntityId]) -> Result<Vec<Attested<EntityState>>, SqliteError> {
+fn load_states(snapshot: &Connection, ids: &[EntityId]) -> Result<Vec<Attested<EntityState>>, SqliteError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
