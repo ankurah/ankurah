@@ -17,8 +17,7 @@ fn reset_drains_cancelled_queued_commits_without_map_calls() -> anyhow::Result<(
         let occupied = Builder::new_current_thread().max_blocking_threads(1).enable_all().build()?;
         let free = Builder::new_current_thread().max_blocking_threads(1).enable_all().build()?;
         free.block_on(async {
-            let directory = tempfile::tempdir()?;
-            let engine = engine(&directory).await?;
+            let engine = engine().await?;
             let first = engine.pool.get().await?;
             let reserved = engine.pool.get().await?;
             let observed = first.clone();
@@ -73,8 +72,7 @@ fn reset_drains_cancelled_map_commit_and_its_cleanup() -> anyhow::Result<()> {
     let occupied = Builder::new_current_thread().max_blocking_threads(1).enable_all().build()?;
     let free = Builder::new_current_thread().max_blocking_threads(1).enable_all().build()?;
     free.block_on(async {
-        let directory = tempfile::tempdir()?;
-        let engine = engine(&directory).await?;
+        let engine = engine().await?;
         let map = MapId::new("reset");
         let mut trx = engine.transaction();
         trx.map_write(vec![MapWrite::Put { map: map.clone(), key: b"k".to_vec(), value: b"v".to_vec() }]).await?;
@@ -101,8 +99,7 @@ fn reset_drains_cancelled_schema_preparation() -> anyhow::Result<()> {
     let occupied = Builder::new_current_thread().max_blocking_threads(1).enable_all().build()?;
     let free = Builder::new_current_thread().max_blocking_threads(1).enable_all().build()?;
     free.block_on(async {
-        let directory = tempfile::tempdir()?;
-        let engine = engine(&directory).await?;
+        let engine = engine().await?;
         let writer = engine.pool.get().await?;
         // Reset has an idle second connection and needs no native pool validation.
         drop(engine.pool.get().await?);
@@ -125,8 +122,8 @@ fn reset_drains_cancelled_schema_preparation() -> anyhow::Result<()> {
     })
 }
 
-async fn engine(directory: &tempfile::TempDir) -> anyhow::Result<SqliteStorageEngine> {
-    let manager = SqliteConnectionManager::file(directory.path().join("reset.sqlite"));
+async fn engine() -> anyhow::Result<SqliteStorageEngine> {
+    let manager = SqliteConnectionManager::temporary(tempfile::tempdir()?);
     let pool = bb8::Pool::builder().max_size(2).test_on_check_out(false).build(manager).await?;
     Ok(SqliteStorageEngine::new(pool).await?)
 }
