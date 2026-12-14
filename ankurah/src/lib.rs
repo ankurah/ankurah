@@ -201,7 +201,7 @@ pub use ankurah_core::{
     context::Context,
     entity, error,
     livequery::LiveQuery,
-    node::{CachePolicy, MatchArgs, Node, NodeState},
+    node::{CachePolicy, MatchArgs, Node, NodeState, Replication, ReplicationState},
     policy::{self, PermissiveAgent},
     property,
     query_value::QueryValue,
