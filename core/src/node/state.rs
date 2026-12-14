@@ -3,9 +3,9 @@ use crate::error::{NodeHaltReason, NodeReadinessError};
 /// A node's initialization and terminal lifecycle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeState {
-    /// Catalog or policy initialization is still in progress.
+    /// Keypair, catalog or policy initialization is still in progress.
     Startup,
-    /// Catalog and policy initialization are complete; connectivity is independent.
+    /// Keypair, catalog, and policy initialization are complete; connectivity is independent.
     Running,
     /// Permanently stopped accepting new work. Discard this node and its contexts and queries.
     Halted(NodeHaltReason),

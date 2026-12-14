@@ -20,7 +20,14 @@ async fn inter_node_fetch() -> Result<()> {
     let node1 = Node::new_durable(Arc::new(SledStorageEngine::new_test().unwrap()), PermissiveAgent::new());
     let node2 = Node::new(Arc::new(SledStorageEngine::new_test().unwrap()), PermissiveAgent::new());
 
+    node1.wait_ready().await?;
+
+    // Verify node2 is not ready before connection
+    assert!(node2.check_ready().is_err());
+
+    // Create connection between nodes
     let _conn = LocalProcessConnection::new(&node1, &node2).await?;
+
     let ctx1 = node1.context_async(c).await.unwrap();
 
     {
@@ -260,7 +267,7 @@ async fn test_client_server_propagation() -> Result<()> {
     let client_a = client_a.context(c)?;
     let client_b = client_b.context(c)?;
 
-    info!("Server: {}, client_a: {}, client_b: {}", server.node_id(), client_a.node_id(), client_b.node_id());
+    info!("Server: {}, client_a: {}, client_b: {}", server.node_id().unwrap(), client_a.node_id().unwrap(), client_b.node_id().unwrap());
 
     // Create an entity on client_a
     {

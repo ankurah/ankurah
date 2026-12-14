@@ -65,6 +65,9 @@ fn generate_expr_sql<S: Stage>(
             Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => {
                 write_string(&lit.to_string(), buffer);
             }
+            Value::NodeId(id) => {
+                write_string(&id.to_base64(), buffer);
+            }
             Value::Object(_) | Value::Binary(_) => {
                 return Err(SqlGenerationError::InvalidExpression("Object and Binary values have no AnkQL literal syntax".to_string()));
             }

@@ -22,10 +22,11 @@ where PA: PolicyAgent
         }
     }
 
-    pub fn node_id(&self) -> proto::EntityId {
+    /// The node's id, or `None` while the node is unkeyed.
+    pub fn node_id(&self) -> Option<proto::NodeId> {
         match self {
             Self::Weak(node) => node.node_id(),
-            Self::Strong(node) => node.id,
+            Self::Strong(node) => node.id(),
         }
     }
 }
@@ -71,6 +72,7 @@ mod tests {
     #[tokio::test]
     async fn upgrade_borrows_strong_handles_and_retains_live_weak_handles() {
         let node = Node::new(Arc::new(TestStorage::default()), PermissiveAgent::new());
+        node.wait_id().await.unwrap();
         let weak = NodeHandle::Weak(node.weak());
         let strong = NodeHandle::Strong(node);
         let borrowed = strong.upgrade().unwrap();

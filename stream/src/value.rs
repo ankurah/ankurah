@@ -1,8 +1,9 @@
 use crate::{target::SlotScope, wire::Input, Error};
-use ankurah_core_types::{EntityId, RefTarget, Value};
+use ankurah_core_types::{EntityId, NodeId, RefTarget, Value};
 
 const ENTITY: u8 = 6;
 const SLOT: u8 = 10;
+const NODE_ID: u8 = 11;
 
 // The same reference property can point to a named or anonymous entity.
 pub(crate) fn property_kind(encoded: &[u8]) -> u8 {
@@ -50,6 +51,10 @@ pub(crate) fn encode(value: &Value, scope: SlotScope, entities: usize) -> Result
         }
         Value::Ref(id) => {
             out.push(ENTITY);
+            out.extend_from_slice(&id.to_bytes());
+        }
+        Value::NodeId(id) => {
+            out.push(NODE_ID);
             out.extend_from_slice(&id.to_bytes());
         }
         Value::Object(bytes) => {
@@ -132,6 +137,7 @@ pub(crate) fn decode(bytes: &[u8], scope: SlotScope, entity_limit: usize) -> Res
         4 => Value::Bool(input.flag()?),
         5 => Value::String(std::str::from_utf8(input.take(input.remaining())?).map_err(|_| Error::Invalid("UTF-8 value"))?.to_owned()),
         ENTITY => Value::Ref(EntityId::from_bytes(input.array()?)),
+        NODE_ID => Value::NodeId(NodeId::from_bytes(input.array()?)),
         7 => Value::Object(input.take(input.remaining())?.to_vec()),
         8 => Value::Binary(input.take(input.remaining())?.to_vec()),
         9 => {
@@ -160,6 +166,16 @@ pub(crate) fn decode(bytes: &[u8], scope: SlotScope, entity_limit: usize) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn node_ids_keep_their_own_value_kind_and_fixed_width() {
+        let value = Value::NodeId(NodeId::from_bytes([7; 32]));
+        let bytes = encode(&value, SlotScope::default(), 0).unwrap();
+        assert_eq!(bytes, [&[11][..], &[7; 32]].concat());
+        assert_ne!(property_kind(&bytes), ENTITY);
+        assert_eq!(decode(&bytes, SlotScope::default(), 0).unwrap(), value);
+        assert!(decode(&bytes[..32], SlotScope::default(), 0).is_err());
+    }
 
     #[test]
     fn canonical_numbers_do_not_depend_on_serde_json_features() {

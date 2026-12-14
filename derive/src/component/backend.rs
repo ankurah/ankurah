@@ -340,7 +340,7 @@ impl ActiveTypeDesc {
 
     /// UniFFI methods - generates methods with PropertyAccessError for error handling.
     /// PropertyAccessError has #[uniffi(flat_error)] so it serializes via ToString.
-    /// Entity ids (EntityId or Ref<T>, optional or not) cross as the objects `IdBinding` describes,
+    /// Ids (EntityId, NodeId or Ref<T>, optional or not) cross as the objects `IdBinding` describes,
     /// as in the Input record.
     #[cfg(all(feature = "uniffi", not(feature = "wasm")))]
     fn uniffi_methods(&self, core: &str) -> Vec<TokenStream> {

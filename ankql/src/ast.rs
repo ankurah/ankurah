@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use crate::selection::sql::generate_selection_sql;
-pub use ankurah_core_types::{ComponentId, EntityId, PropertyId, PropertyPath, SystemComponent, SystemProperty, Value};
+pub use ankurah_core_types::{ComponentId, EntityId, NodeId, PropertyId, PropertyPath, SystemComponent, SystemProperty, Value};
 use ankurah_core_types::{Ref, ViewRef};
 use serde::{Deserialize, Serialize};
 
@@ -789,6 +789,14 @@ impl<S: Stage> From<EntityId> for Expr<S> {
 
 impl<S: Stage> From<&EntityId> for Expr<S> {
     fn from(id: &EntityId) -> Self { Expr::Literal(Value::Ref(*id)) }
+}
+
+impl<S: Stage> From<NodeId> for Expr<S> {
+    fn from(id: NodeId) -> Self { Expr::Literal(Value::NodeId(id)) }
+}
+
+impl<S: Stage> From<&NodeId> for Expr<S> {
+    fn from(id: &NodeId) -> Self { Expr::Literal(Value::NodeId(*id)) }
 }
 
 // These create Expr::ExprList for use in IN clauses

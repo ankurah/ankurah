@@ -234,6 +234,7 @@ impl SqlBuilder {
             Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => {
                 self.push_param(rusqlite::types::Value::Text(lit.to_string()))
             }
+            Value::NodeId(id) => self.push_param(rusqlite::types::Value::Blob(id.to_bytes().to_vec())),
             Value::Object(bytes) => self.push_param(rusqlite::types::Value::Blob(bytes.clone())),
             Value::Binary(bytes) => self.push_param(rusqlite::types::Value::Blob(bytes.clone())),
             // For JSON literals, extract the raw SQL value since json_extract() returns SQL types.

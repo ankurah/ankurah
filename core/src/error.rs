@@ -16,6 +16,8 @@ pub enum NodeHaltReason {
     CatalogLoad(String),
     #[error("failed to initialize policy: {0}")]
     PolicyAgentStartFailed(String),
+    #[error("failed to look up the node's keypair: {0}")]
+    KeypairLookup(String),
     #[error("the node was reset")]
     Reset,
 }

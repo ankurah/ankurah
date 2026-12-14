@@ -213,6 +213,7 @@ mod reset_tests {
         let storage = Arc::new(TestStorage::default());
         let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
         node.wait_ready().await.unwrap();
+        let old_id = node.id();
         let (entered, entered_rx) = oneshot::channel();
         let (release, release_rx) = oneshot::channel();
         *storage.hold_reset.lock().unwrap() = Some((entered, release_rx));
@@ -228,8 +229,12 @@ mod reset_tests {
         release.send(()).unwrap();
         second.await.unwrap();
         assert_eq!(storage.reset_count(), 1);
-        // A completed reset stays idempotent.
+        let fresh = Node::new_durable(storage.clone(), PermissiveAgent::new());
+        fresh.wait_ready().await.unwrap();
+        assert_ne!(fresh.id(), old_id);
         node.reset().await.unwrap();
+        // Idempotence includes not wiping a successor's newly stored key.
+        assert_eq!(Node::new_durable(fresh.storage.clone(), PermissiveAgent::new()).wait_id().await.unwrap(), fresh.id().unwrap());
         assert_eq!(storage.reset_count(), 1);
     }
 
@@ -238,11 +243,28 @@ mod reset_tests {
         let storage = Arc::new(TestStorage::default());
         let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
         node.wait_ready().await.unwrap();
+        let old_id = node.id();
         storage.fail_reset.store(true, Ordering::SeqCst);
         assert!(matches!(*node.reset().await.unwrap_err(), MutationError::WriteConflict));
         assert_eq!(node.state().value(), NodeState::Halted(NodeHaltReason::Reset));
         assert_eq!(storage.reset_count(), 0);
         node.reset().await.unwrap();
         assert_eq!(storage.reset_count(), 1);
+        assert_ne!(Some(Node::new_durable(storage, PermissiveAgent::new()).wait_id().await.unwrap()), old_id);
+    }
+
+    #[tokio::test]
+    async fn reset_during_key_lookup_cancels_the_lookup_before_installing_a_key() {
+        let storage = Arc::new(TestStorage::default());
+        let (entered, entered_rx) = oneshot::channel();
+        let (release, release_rx) = oneshot::channel();
+        *storage.hold_map_write.lock().unwrap() = Some((entered, release_rx));
+        let node = Node::new(storage.clone(), PermissiveAgent::new());
+        entered_rx.await.unwrap();
+        node.reset().await.unwrap();
+        assert_eq!(node.id(), None);
+        assert!(release.send(()).is_err(), "reset cancelled the old lookup");
+        assert_eq!(node.wait_id().await, Err(NodeHaltReason::Reset));
+        Node::new_durable(storage, PermissiveAgent::new()).wait_ready().await.unwrap();
     }
 }
