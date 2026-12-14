@@ -15,7 +15,7 @@ use ankurah_core::{
     proto::{ComponentId, SystemComponent},
     schema::{
         catalog::{SysModelPropertyRow, SysModelRow, SysPropertyRow},
-        StructPropertyExt, SystemEpoch, RESERVED_COLLECTION_PREFIX,
+        NodeEpoch, StructPropertyExt, RESERVED_COLLECTION_PREFIX,
     },
     value::ValueType,
 };
@@ -122,13 +122,13 @@ fn mint<R: Component>(row: &R, model: SystemComponent) -> Result<Genesis, Mutati
     // A pending entity that no transaction holds, so nothing ever closes it. A system model's
     // properties are pinned, so they resolve before any system exists.
     let entity = LocalTrxEntity::detached();
-    row.initialize_new_entity(&entity, model, SystemEpoch::BOOTSTRAP)?;
+    row.initialize_new_entity(&entity, model, NodeEpoch::BOOTSTRAP)?;
     // The system's models keep every property in `lww`, so the values of the row's fields, in
     // the fields' order, state the whole creation.
     let lww = entity.get_backend::<LWWBackend>()?;
     let mut values = Vec::with_capacity(R::descriptor().properties.len());
     for property in R::descriptor().properties {
-        let id = property.resolved_id(SystemEpoch::BOOTSTRAP)?;
+        let id = property.resolved_id(NodeEpoch::BOOTSTRAP)?;
         values.push((id, lww.get(&id)));
     }
     let events = entity.into_events()?;

@@ -58,7 +58,7 @@ async fn connected_pair(
     let server = durable_sled_setup().await?;
     let client = ephemeral_sled_setup().await?;
     let conn = LocalProcessConnection::new(&server, &client).await?;
-    client.system.wait_system_ready().await.unwrap();
+    client.wait_ready().await.unwrap();
     Ok((server, client, conn))
 }
 
@@ -766,10 +766,10 @@ async fn check_schema_registration_gates_creates() -> anyhow::Result<()> {
         })),
     };
     let server = Node::new_durable(std::sync::Arc::new(SledStorageEngine::new_test().unwrap()), deny_forbidden.clone());
-    server.system.create().await?;
+    server.wait_ready().await?;
     let client = Node::new(std::sync::Arc::new(SledStorageEngine::new_test().unwrap()), deny_forbidden);
     let _conn = LocalProcessConnection::new(&server, &client).await?;
-    client.system.wait_system_ready().await.unwrap();
+    client.wait_ready().await.unwrap();
 
     let forbidden = proto::NodeRequestBody::RegisterSchema {
         model: proto::RegisterModel {
@@ -812,7 +812,7 @@ async fn minted_definitions_are_imported_without_asking_check_schema_registratio
         })),
     };
     let node = Node::new_durable(std::sync::Arc::new(SledStorageEngine::new_test().unwrap()), refuse_every_plan);
-    node.system.create().await?;
+    node.wait_ready().await?;
     let context = node.context_async(DEFAULT_CONTEXT).await?;
 
     let refused = context.resolve_model_id::<Album>().await.unwrap_err();
@@ -842,10 +842,10 @@ async fn policy_verb_skipped_on_noop_reregistration() -> anyhow::Result<()> {
         }
     };
     let server = Node::new_durable(std::sync::Arc::new(SledStorageEngine::new_test().unwrap()), counting.clone());
-    server.system.create().await?;
+    server.wait_ready().await?;
     let client = Node::new(std::sync::Arc::new(SledStorageEngine::new_test().unwrap()), counting);
     let _conn = LocalProcessConnection::new(&server, &client).await?;
-    client.system.wait_system_ready().await.unwrap();
+    client.wait_ready().await.unwrap();
 
     let models1 = expect_registered(client.request(server.id, &DEFAULT_CONTEXT, album_request()).await?);
     assert_eq!(count.load(Ordering::SeqCst), 1, "a plan with creates consults the agent exactly once");

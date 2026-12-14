@@ -35,7 +35,7 @@ pub use stream_id::StreamId;
 pub use value::{CastError, Value, ValueParseError};
 pub use value_type::ValueType;
 
-pub use cell::{PerEpochOnceCell, SystemEpoch, UninitializedCell};
+pub use cell::{NodeEpoch, PerEpochOnceCell, UninitializedCell};
 pub use component::{BaseComponent, ComponentSet, ComponentStructDescriptor, PropertyReader, PropertyWriter, StructProperty};
 pub use property::{Property, PropertyError};
 pub use reference::{LocalRefScope, LocalReferenceError, Ref, RefResolver, RefTarget};

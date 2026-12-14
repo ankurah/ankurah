@@ -58,10 +58,9 @@ pub struct AlbumWithATextYear {
 
 type TestNode = Node<SledStorageEngine, PermissiveAgent>;
 
-/// A durable node with its system root, whose catalog holds no definition.
+/// A durable node whose catalog holds no definition.
 async fn durable() -> anyhow::Result<TestNode> {
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
-    node.system.create().await?;
     node.wait_ready().await?;
     Ok(node)
 }
@@ -76,7 +75,7 @@ fn minted_album() -> ComponentId {
 async fn explicit_ids_work_without_catalog_rows_or_epoch_bindings() -> anyhow::Result<()> {
     let node = durable().await?;
     let context = node.context_async(DEFAULT_CONTEXT).await?;
-    let epoch = node.system.system_epoch().unwrap();
+    let epoch = node.epoch();
     let descriptor = ExplicitAlbum::descriptor();
     let title = &descriptor.properties[0];
     assert_eq!(descriptor.bind_local(&node.catalog, epoch)?, minted_album());
@@ -139,7 +138,7 @@ async fn a_struct_whose_field_is_another_type_than_its_mint_states_is_refused_at
     );
     assert_eq!(node.catalog.counts(), (0, 0, 0), "a refused declaration must not install any catalog rows");
     let descriptor = AlbumWithATextYear::descriptor();
-    let epoch = node.system.system_epoch().unwrap();
+    let epoch = node.epoch();
     assert_eq!(descriptor.component_id(epoch)?, minted_album());
     assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_ok()));
     assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
@@ -205,7 +204,7 @@ async fn local_catalog_resolution_cannot_bypass_installing_a_minted_descriptor()
     let events: Vec<_> = events.into_iter().map(ankurah::proto::Attested::from).collect();
     node.import_events(&events).await?;
     assert_eq!(node.catalog.counts(), (1, 2, 2));
-    let epoch = node.system.system_epoch().unwrap();
+    let epoch = node.epoch();
 
     assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
     assert_eq!(descriptor.component_id(epoch)?, minted_album());
@@ -225,7 +224,6 @@ async fn an_ephemeral_node_installs_and_extends_its_mint_locally_without_replica
     let peer = durable().await?;
     let node = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
     let connection = LocalProcessConnection::new(&node, &peer).await?;
-    node.system.wait_system_ready().await?;
     let context = node.context_async(DEFAULT_CONTEXT).await?;
 
     assert_eq!(tokio::time::timeout(Duration::from_secs(5), context.resolve_model_id::<AlbumBeforeYear>()).await??, minted_album());

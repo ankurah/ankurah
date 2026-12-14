@@ -3,7 +3,7 @@
 use super::catalog::register::{Registrant, RegistrantProperty};
 use super::catalog::{CatalogManager, SysModelRow, SysPropertyRow};
 use super::registration::{RegistrationError, RegistrationError::Retrieval};
-use super::{ComponentStructDescriptor, StructProperty, SystemEpoch};
+use super::{ComponentStructDescriptor, NodeEpoch, StructProperty};
 use ankurah_proto::{ComponentId, EntityId, PropertyId};
 
 use crate::entity::{Entity, LocalTrxEntity};
@@ -19,26 +19,26 @@ pub trait StructPropertyExt {
     /// Prepare a field before any initial values are written.
     fn prepare<A: InitializeWith<T>, T>(
         &self,
-        epoch: SystemEpoch,
+        epoch: NodeEpoch,
         value: &T,
     ) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError>;
     /// Use the declared ID, or the catalog binding for this epoch.
-    fn resolved_id(&self, epoch: SystemEpoch) -> Result<PropertyId, PropertyAccessError>;
+    fn resolved_id(&self, epoch: NodeEpoch) -> Result<PropertyId, PropertyAccessError>;
 }
 
 impl StructPropertyExt for StructProperty {
     fn read<T: Property>(&self, entity: &Entity) -> Result<T, PropertyAccessError> {
-        let id = self.resolved_id(entity.system_epoch())?;
+        let id = self.resolved_id(entity.node_epoch())?;
         Ok(T::from_value(entity.read_property(self.backend, &id)?)?)
     }
 
     fn edit<A: FromLocalTrxEntity>(&self, entity: &LocalTrxEntity) -> Result<A, PropertyAccessError> {
-        A::from_local_entity(self.resolved_id(entity.system_epoch())?, entity)
+        A::from_local_entity(self.resolved_id(entity.node_epoch())?, entity)
     }
 
     fn prepare<A: InitializeWith<T>, T>(
         &self,
-        epoch: SystemEpoch,
+        epoch: NodeEpoch,
         value: &T,
     ) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError> {
         let id = self.resolved_id(epoch)?;
@@ -46,7 +46,7 @@ impl StructPropertyExt for StructProperty {
         Ok(move |entity: &LocalTrxEntity| A::initialize_with(entity, id, prepared))
     }
 
-    fn resolved_id(&self, epoch: SystemEpoch) -> Result<PropertyId, PropertyAccessError> {
+    fn resolved_id(&self, epoch: NodeEpoch) -> Result<PropertyId, PropertyAccessError> {
         if let Some(id) = self.explicit_id {
             return Ok(PropertyId::EntityId(id));
         }
@@ -72,12 +72,12 @@ impl RegistrantProperty for StructProperty {
 
 /// Resolve a component in a Core catalog or check its membership on an entity.
 pub trait ComponentDescriptorExt {
-    /// Require a live entity with this component in its own system epoch.
+    /// Require a live entity with this component in its own node epoch.
     fn check_membership(&self, entity: &Entity) -> Result<(), RetrievalError>;
     /// Use the declared ID, or the catalog binding for this epoch.
-    fn component_id(&self, epoch: SystemEpoch) -> Result<ComponentId, RetrievalError>;
+    fn component_id(&self, epoch: NodeEpoch) -> Result<ComponentId, RetrievalError>;
     /// Bind from the local catalog if needed, without registering a model.
-    fn bind_local(&'static self, catalog: &CatalogManager, epoch: SystemEpoch) -> Result<ComponentId, RetrievalError>;
+    fn bind_local(&'static self, catalog: &CatalogManager, epoch: NodeEpoch) -> Result<ComponentId, RetrievalError>;
 }
 
 impl ComponentDescriptorExt for ComponentStructDescriptor {
@@ -85,21 +85,21 @@ impl ComponentDescriptorExt for ComponentStructDescriptor {
         if !entity.is_alive() {
             return Err(PropertyAccessError::TransactionClosed.into());
         }
-        let model_id = self.component_id(entity.system_epoch())?;
+        let model_id = self.component_id(entity.node_epoch())?;
         if !entity.has_membership(&model_id) {
             return Err(RetrievalError::MissingComponent { entity_id: entity.id(), model_id });
         }
         Ok(())
     }
 
-    fn component_id(&self, epoch: SystemEpoch) -> Result<ComponentId, RetrievalError> {
+    fn component_id(&self, epoch: NodeEpoch) -> Result<ComponentId, RetrievalError> {
         if let Some(id) = self.explicit_id {
             return Ok(ComponentId::EntityId(id));
         }
         self.resolved.get(epoch).map_err(|_| RetrievalError::UnboundDeclaration { label: self.label.into() })
     }
 
-    fn bind_local(&'static self, catalog: &CatalogManager, epoch: SystemEpoch) -> Result<ComponentId, RetrievalError> {
+    fn bind_local(&'static self, catalog: &CatalogManager, epoch: NodeEpoch) -> Result<ComponentId, RetrievalError> {
         if self.minted.is_some() && !catalog.mint_installed(self) {
             return Err(RetrievalError::UnboundDeclaration { label: self.label.into() });
         }
@@ -116,7 +116,7 @@ impl ComponentDescriptorExt for ComponentStructDescriptor {
 
 /// Registration publishes an implicit component ID last. With a fixed component
 /// ID, only fields without an ID can still need a catalog binding.
-pub(crate) fn needs_resolution(schema: &ComponentStructDescriptor, epoch: SystemEpoch) -> bool {
+pub(crate) fn needs_resolution(schema: &ComponentStructDescriptor, epoch: NodeEpoch) -> bool {
     if schema.explicit_id.is_none() {
         return schema.resolved.get(epoch).is_err();
     }
@@ -125,13 +125,13 @@ pub(crate) fn needs_resolution(schema: &ComponentStructDescriptor, epoch: System
 
 pub(crate) struct DescriptorRegistrant {
     schema: &'static ComponentStructDescriptor,
-    epoch: SystemEpoch,
+    epoch: NodeEpoch,
     model: Option<EntityId>,
     properties: Vec<Option<EntityId>>,
 }
 
 impl DescriptorRegistrant {
-    pub(crate) fn new(schema: &'static ComponentStructDescriptor, epoch: SystemEpoch) -> Self {
+    pub(crate) fn new(schema: &'static ComponentStructDescriptor, epoch: NodeEpoch) -> Self {
         Self { schema, epoch, model: None, properties: vec![None; schema.properties.len()] }
     }
 
@@ -221,7 +221,7 @@ mod tests {
                 must_understand: false,
                 resolved: ankurah_core_types::PerEpochOnceCell::per_epoch(),
             }));
-            let epoch = SystemEpoch::allocate();
+            let epoch = NodeEpoch::allocate();
             let error = catalog.resolve_local(&mut DescriptorRegistrant::new(schema, epoch)).expect_err("an empty catalog cannot bind");
             if label == "local_resolution" {
                 assert!(

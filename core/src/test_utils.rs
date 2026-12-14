@@ -26,6 +26,8 @@ pub(crate) struct TestStorage {
     locks: LockTable,
     pub hold_fetch: Mutex<BTreeMap<ComponentId, Pause>>,
     pub hold_set_state: Mutex<Option<Pause>>,
+    pub hold_reset: Mutex<Option<Pause>>,
+    pub fail_reset: AtomicBool,
     pub hold_commit: Mutex<Option<Pause>>,
     pub hold_after_commit: Mutex<Option<Pause>>,
     /// Pauses the next map write part way, after the first of its writes.
@@ -298,6 +300,14 @@ impl StorageEngine for TestStorage {
     /// Counting the reset fails the later map calls and the commit of every
     /// transaction that made map calls before it.
     async fn delete_all(&self) -> Result<bool, MutationError> {
+        let hold = self.hold_reset.lock().unwrap().take();
+        if let Some((entered, release)) = hold {
+            entered.send(()).unwrap();
+            release.await.unwrap();
+        }
+        if self.fail_reset.swap(false, Ordering::SeqCst) {
+            return Err(MutationError::WriteConflict);
+        }
         let mut data = self.data.lock().unwrap();
         *data = TestData { resets: data.resets + 1, ..TestData::default() };
         Ok(true)

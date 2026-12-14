@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{id::EntityId, Attested, EntityState};
+use crate::id::EntityId;
 
 /// The wire protocol version this binary speaks.
 ///
@@ -31,28 +31,13 @@ pub fn protocol_compatible(remote: u32) -> bool { remote == PROTOCOL_VERSION }
 pub struct Presence {
     pub node_id: EntityId,
     pub durable: bool,
-    pub system_root: Option<Attested<EntityState>>,
     /// See [`PROTOCOL_VERSION`].
     pub protocol_version: u32,
 }
 
 impl std::fmt::Display for Presence {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match &self.system_root {
-            Some(r) => {
-                write!(
-                    f,
-                    "Presence[{}: durable {} proto v{} system_root: {}]",
-                    self.node_id.to_base64_short(),
-                    self.durable,
-                    self.protocol_version,
-                    r.payload
-                )
-            }
-            None => {
-                write!(f, "Presence[{}: durable {} proto v{}]", self.node_id.to_base64_short(), self.durable, self.protocol_version)
-            }
-        }
+        write!(f, "Presence[{}: durable {} proto v{}]", self.node_id.to_base64_short(), self.durable, self.protocol_version)
     }
 }
 
@@ -78,9 +63,7 @@ impl std::error::Error for PresenceRejection {}
 mod tests {
     use super::*;
 
-    fn presence() -> Presence {
-        Presence { node_id: EntityId::random(), durable: true, system_root: None, protocol_version: PROTOCOL_VERSION }
-    }
+    fn presence() -> Presence { Presence { node_id: EntityId::random(), durable: true, protocol_version: PROTOCOL_VERSION } }
 
     #[test]
     fn presence_round_trip() {

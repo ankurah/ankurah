@@ -7,7 +7,7 @@ use crate::EntityId;
 /// contract; append variants, never reorder them without a protocol bump.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, strum::IntoStaticStr)]
 pub enum SystemComponent {
-    /// The singleton system-configuration component.
+    /// Reserved legacy system-configuration component.
     System,
     /// Catalog entities that define registered components.
     Model,
