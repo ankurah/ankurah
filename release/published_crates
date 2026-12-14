@@ -13,7 +13,7 @@ ankurah-proto
 ankurah-derive
 ankurah-signals
 
-# Streaming component graphs (runtime dependency only on core-types)
+# Streaming component graphs (core-types and, by default, signals)
 ankurah-stream
 
 # Tier 3: Core functionality (depends on tier 1 & 2)

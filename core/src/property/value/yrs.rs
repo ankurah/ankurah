@@ -125,7 +125,6 @@ where Projected: Clone + Send + Sync + 'static
 #[cfg(any(feature = "wasm", feature = "uniffi"))]
 pub mod ffi {
     //! FFI wrapper types for YrsStringMut (WASM and UniFFI)
-    use super::*;
     #[cfg(feature = "wasm")]
     use ::wasm_bindgen::prelude::*;
     use ankurah_derive::impl_provided_wrapper_types;

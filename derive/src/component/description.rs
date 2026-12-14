@@ -35,6 +35,7 @@ pub struct ComponentDescription {
 
     core_path: Option<syn::Path>,
     core_types_path: syn::Path,
+    #[cfg(feature = "stream")]
     stream_path: Option<syn::Path>,
     no_ffi: bool,
     must_understand: bool,
@@ -55,7 +56,7 @@ enum NamedMint {
 
 impl ComponentDescription {
     /// Parse a DeriveInput and create a ComponentDescription
-    pub fn parse(input: &DeriveInput) -> syn::Result<Self> {
+    pub fn parse(input: &DeriveInput, facade: Option<crate::Features>) -> syn::Result<Self> {
         let name = input.ident.clone();
         let options = parse_component_options(&input.attrs)?;
         if options.label.is_some() && options.system.is_some() {
@@ -106,16 +107,23 @@ impl ComponentDescription {
 
         let backend_registry = crate::component::backend_registry::BackendRegistry::new()?;
 
-        // Core derives its catalog without the facade. An explicit path works even
-        // when no application in this build has enabled the corresponding feature.
-        let core_types_path = match options.core_path.as_ref().or(options.stream_path.as_ref()) {
+        let features = facade.unwrap_or(crate::Features {
+            core: cfg!(feature = "core"),
+            stream: cfg!(feature = "stream"),
+            ffi: cfg!(any(feature = "wasm", feature = "uniffi")),
+        });
+        let core_path = options.core_path.filter(|_| features.core);
+        let stream_path = options.stream_path.filter(|_| features.stream);
+        // A direct consumer that names its runtimes may not have the facade.
+        let use_facade = facade.is_some() || (core_path.is_none() && stream_path.is_none());
+        let core_types_path = match core_path.as_ref().or(stream_path.as_ref()) {
             Some(path) => syn::parse_quote!(#path::types),
             None => syn::parse_quote!(::ankurah::types),
         };
-        let core_path =
-            options.core_path.or_else(|| (cfg!(feature = "core") && !options.no_core).then(|| syn::parse_quote!(::ankurah::core)));
+        let core_path = core_path.or_else(|| (use_facade && features.core && !options.no_core).then(|| syn::parse_quote!(::ankurah::core)));
+        #[cfg(feature = "stream")]
         let stream_path =
-            options.stream_path.or_else(|| (cfg!(feature = "stream") && !options.no_stream).then(|| syn::parse_quote!(::ankurah::stream)));
+            stream_path.or_else(|| (use_facade && features.stream && !options.no_stream).then(|| syn::parse_quote!(::ankurah::stream)));
         let system = match &options.system {
             Some(variant) => Some(SystemComponent::from_variant_name(variant).ok_or_else(|| {
                 syn::Error::new_spanned(&name, format!("#[component(system = {variant:?})] is not a built-in system model"))
@@ -140,9 +148,10 @@ impl ComponentDescription {
             active_fields,
             ephemeral_fields,
             backend_registry,
-            no_ffi: options.no_ffi || core_path.is_none(),
+            no_ffi: !features.ffi || !use_facade || options.no_ffi || core_path.is_none(),
             core_path,
             core_types_path,
+            #[cfg(feature = "stream")]
             stream_path,
             must_understand: options.must_understand,
             label: minted_label.or(options.label),
@@ -167,6 +176,7 @@ impl ComponentDescription {
     /// The Core Types re-export on the facade or the explicitly configured crate.
     pub fn core_types_path(&self) -> &syn::Path { &self.core_types_path }
     /// The path to `ankurah_stream` when generating stream views.
+    #[cfg(feature = "stream")]
     pub fn stream_path(&self) -> Option<&syn::Path> { self.stream_path.as_ref() }
     /// Whether typed reads of a stream entity must include this component when present.
     pub fn must_understand(&self) -> bool { self.must_understand }
@@ -205,6 +215,15 @@ impl ComponentDescription {
 
     // Computed accessors for active fields
     pub fn active_fields(&self) -> &[syn::Field] { &self.active_fields }
+    /// Preserve the property getter when a field has the name of a view helper.
+    pub fn view_helper(&self, name: &str, fallback: &str) -> Ident {
+        let mut candidate = name.to_owned();
+        while self.active_fields.iter().any(|f| f.ident.as_ref().is_some_and(|id| id == candidate.as_str())) {
+            candidate = if candidate == name { fallback.to_owned() } else { format!("{candidate}_") };
+        }
+        format_ident!("{}", candidate)
+    }
+
     pub fn active_field_names(&self) -> Vec<&Option<Ident>> { self.active_fields.iter().map(|f| &f.ident).collect() }
     /// Get ActiveTypeDesc for each active field
     pub fn active_field_descs(&self) -> syn::Result<Vec<crate::component::backend::ActiveTypeDesc>> {
@@ -244,10 +263,9 @@ impl ComponentDescription {
         let Some(core) = self.core_path() else { return Ok(Vec::new()) };
         let descs = self.active_field_descs()?;
         let mut results = Vec::new();
-        let context = if core.is_ident("crate") { "local" } else { "external" };
 
         for (i, desc) in descs.iter().enumerate() {
-            let rust_type = desc.rust_type_with_context(context).map_err(|e| {
+            let rust_type = desc.rust_type(core).map_err(|e| {
                 let field = &self.active_fields[i];
                 syn::Error::new_spanned(&field.ty, format!("Failed to generate Rust type: {}", e))
             })?;
@@ -412,34 +430,21 @@ impl ComponentDescription {
             .collect()
     }
 
-    /// Generate model-scoped WASM wrappers for custom active types.
-    ///
-    /// "Custom" = NOT in `provided_wrapper_types` (e.g., `LWW<Ref<Session>>`).
-    /// Scoped as `Connection_LWWRefSession` to prevent symbol collisions.
-    pub fn custom_active_type_wrappers(&self) -> Vec<proc_macro2::TokenStream> {
-        let mut wrappers = Vec::new();
-        let mut seen_wrappers = std::collections::HashSet::new();
-        let model_name = self.name.to_string();
-
-        for field in self.active_fields().iter() {
-            if let Some(backend_desc) = self.backend_registry.resolve_active_type(field) {
-                // Only generate wrapper for custom types (not provided by backend)
-                if !backend_desc.is_provided_type() {
-                    // Use model-scoped name to avoid collisions across models
-                    let wrapper_name = backend_desc.wrapper_type_name_for_component(&model_name);
-                    // Avoid generating duplicate wrappers for same type within this model
-                    if !seen_wrappers.contains(&wrapper_name) {
-                        seen_wrappers.insert(wrapper_name);
-                        let wrapper = backend_desc.wasm_wrapper("external", Some(&model_name));
-                        wrappers.push(wrapper);
-                    }
-                }
-            }
-        }
-
-        wrappers
+    /// Emit each component-specific wrapper once, even when fields share a type.
+    #[cfg(any(feature = "wasm", feature = "uniffi"))]
+    pub fn custom_active_type_wrappers(&self) -> Vec<TokenStream> {
+        let core = self.core_path().expect("Core mutable");
+        let mut seen = std::collections::HashSet::new();
+        let model = self.name.to_string();
+        self.active_fields
+            .iter()
+            .filter_map(|field| self.backend_registry.resolve_active_type(field))
+            .filter(|desc| !desc.is_provided_type() && seen.insert(desc.wrapper_type_name()))
+            .map(|desc| desc.wrapper(core, Some(&model)))
+            .collect()
     }
 
+    #[cfg(feature = "wasm")]
     /// Generate WASM getters for Mutable - returns active type wrappers (e.g., `Connection_LWWRefSession`).
     ///
     /// Unlike View getters (which return projected values), these return the wrapper itself
@@ -452,29 +457,7 @@ impl ComponentDescription {
             let field_name = field.ident.as_ref().unwrap();
 
             if let Some(backend_desc) = self.backend_registry.resolve_active_type(field) {
-                // For provided types, use the standard path; for custom types, use model-scoped name
-                let wrapper_type_path = if backend_desc.is_provided_type() {
-                    backend_desc.wrapper_type_path("local")
-                } else {
-                    // Custom type: use model-scoped wrapper name
-                    backend_desc.wrapper_type_name_for_component(&model_name)
-                };
-
-                // Parse the wrapper type path as a syn::Type
-                let wrapper_type: syn::Type = match syn::parse_str(&wrapper_type_path) {
-                    Ok(ty) => ty,
-                    Err(_) => {
-                        // Fallback: just use the wrapper name as an identifier
-                        let wrapper_name = if backend_desc.is_provided_type() {
-                            backend_desc.wrapper_type_name()
-                        } else {
-                            backend_desc.wrapper_type_name_for_component(&model_name)
-                        };
-                        syn::parse_str(&wrapper_name).unwrap_or_else(|_| {
-                            syn::Type::Path(syn::TypePath { qself: None, path: syn::Path::from(quote::format_ident!("UnknownWrapper")) })
-                        })
-                    }
-                };
+                let wrapper_type = backend_desc.wrapper_type(self.core_path().expect("Core mutable"), &model_name);
 
                 // Generate the WASM getter method name (prefixed to avoid conflicts)
                 let wasm_method_name = quote::format_ident!("wasm_{}", field_name);
@@ -619,8 +602,9 @@ mod tests {
             (quote! { #[component(label = "_ankurah_custom")] }, "reserved"),
         ] {
             let input = syn::parse2(quote! { #attribute struct Example { title: String } }).unwrap();
-            let error =
-                ComponentDescription::parse(&input).and_then(|model| crate::component::schema::validate_schema_attrs(&model)).unwrap_err();
+            let error = ComponentDescription::parse(&input, None)
+                .and_then(|model| crate::component::schema::validate_schema_attrs(&model))
+                .unwrap_err();
             assert!(error.to_string().contains(expected), "{error}");
         }
     }
@@ -648,7 +632,7 @@ mod tests {
         };
 
         let derive_input: syn::DeriveInput = syn::parse2(mystruct).unwrap();
-        let desc = ComponentDescription::parse(&derive_input).unwrap();
+        let desc = ComponentDescription::parse(&derive_input, Some(crate::Features { core: true, stream: false, ffi: false })).unwrap();
 
         let active_descs = desc.active_field_descs().unwrap();
         let active_types = desc.active_field_types().unwrap();
@@ -658,33 +642,36 @@ mod tests {
         assert_eq!(active_types.len(), active_descs.len());
 
         // Test each field using the descriptors we already have
-        let active_type_names = active_descs.iter().map(|desc| desc.rust_type_name().replace(" ", "")).collect::<Vec<String>>();
-        let wrapper_type_paths = active_descs.iter().map(|desc| desc.get_wrapper_type_path()).collect::<Vec<String>>();
+        let active_type_names = active_types.iter().map(|ty| quote!(#ty).to_string().replace(" ", "")).collect::<Vec<_>>();
+        let wrapper_type_paths = active_descs
+            .iter()
+            .map(|field| field.wrapper_type(desc.core_path().unwrap(), "Entry").to_string().replace(' ', ""))
+            .collect::<Vec<_>>();
 
         assert_eq!(
             active_type_names,
             vec![
-                "::ankurah::property::value::LWWMut<i32>",
-                "::ankurah::property::value::LWWMut<i32>",
-                "::ankurah::property::value::LWWMut<i32>",
-                "::ankurah::property::value::LWWMut<String>",
-                "::ankurah::property::value::LWWMut<String>",
-                "::ankurah::property::value::YrsStringMut<String>",
-                "::ankurah::property::value::YrsStringMut<String>",
-                "::ankurah::property::value::LWWMut<Complex>" // Complex is assumed to be in scope
+                "::ankurah::core::property::value::LWWMut<i32>",
+                "::ankurah::core::property::value::LWWMut<i32>",
+                "::ankurah::core::property::value::LWWMut<i32>",
+                "::ankurah::core::property::value::LWWMut<String>",
+                "::ankurah::core::property::value::LWWMut<String>",
+                "::ankurah::core::property::value::YrsStringMut<String>",
+                "::ankurah::core::property::value::YrsStringMut<String>",
+                "::ankurah::core::property::value::LWWMut<Complex>" // Complex is assumed to be in scope
             ]
         );
         assert_eq!(
             wrapper_type_paths,
             vec![
-                "::ankurah::property::value::lww::LWWi32",
-                "::ankurah::property::value::lww::LWWi32",
-                "::ankurah::property::value::lww::LWWi32",
-                "::ankurah::property::value::lww::LWWString",
-                "::ankurah::property::value::lww::LWWString",
-                "::ankurah::property::value::yrs::YrsStringString",
-                "::ankurah::property::value::yrs::YrsStringString",
-                "LWWComplex", // Wrapper type for Complex is assumed to be in scope, generated by impl_wrapper_type!()
+                "::ankurah::core::property::value::lww::LWWi32",
+                "::ankurah::core::property::value::lww::LWWi32",
+                "::ankurah::core::property::value::lww::LWWi32",
+                "::ankurah::core::property::value::lww::LWWString",
+                "::ankurah::core::property::value::lww::LWWString",
+                "::ankurah::core::property::value::yrs::YrsStringString",
+                "::ankurah::core::property::value::yrs::YrsStringString",
+                "Entry_LWWComplex",
             ]
         );
     }

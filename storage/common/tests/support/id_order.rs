@@ -35,7 +35,41 @@ pub async fn check(engine: &impl StorageEngine) -> anyhow::Result<()> {
             }
         }
     }
+    use ankurah_core::types::{LocalRefScope, StreamId};
+    for slot in [Value::LocalRef { scope: LocalRefScope::new(), index: 7 }, Value::StreamRef { id: StreamId::random(), index: 7 }] {
+        for of_model in [true, false] {
+            let expected: Vec<_> = stored.iter().filter(|(_, member)| **member || !of_model).map(|(id, _)| *id).collect();
+            let path = Expr::Path(PropertyPath::id());
+            let bound = Expr::Literal(slot.clone());
+            for (left, operator, right) in
+                [(path.clone(), ComparisonOperator::LessThan, bound.clone()), (bound, ComparisonOperator::GreaterThan, path)]
+            {
+                let predicate = Predicate::Comparison { left: Box::new(left), operator, right: Box::new(right) };
+                assert_eq!(fetch(engine, &predicate, of_model, OrderDirection::Asc, None).await?, expected);
+            }
+        }
+    }
+    let path = PropertyPath::registered(subject(), "subject", vec![]);
+    let by_subject = |predicate, limit| {
+        Selection { predicate, order_by: Some(vec![OrderByItem { path: path.clone(), direction: OrderDirection::Asc }]), limit }
+            .and_member_of(model())
+    };
+    let ordered = engine.fetch_states(&by_subject(Predicate::True, Some(1))).await?;
+    assert_eq!(ordered[0].payload.entity_id, *stored.keys().next().unwrap());
+    let above = Predicate::Comparison {
+        left: Box::new(Expr::Path(path.clone())),
+        operator: ComparisonOperator::GreaterThan,
+        right: Box::new(Expr::Literal(slot_value(2))),
+    };
+    let after = engine.fetch_states(&by_subject(above, None)).await?;
+    assert_eq!(after.len(), FIRST_BYTES.len() - 1);
+    assert_eq!(after[0].payload.entity_id, *stored.keys().nth(2).unwrap());
     Ok(())
+}
+
+fn subject() -> EntityId { EntityId::from_bytes([99; 32]) }
+fn slot_value(index: u32) -> Value {
+    Value::StreamRef { id: ankurah_core::types::StreamId::from_bytes([12; ankurah_core::types::StreamId::BYTE_LEN]), index }
 }
 
 fn model() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([101; 32])) }
@@ -83,6 +117,8 @@ async fn write_entities(engine: &impl StorageEngine) -> anyhow::Result<BTreeMap<
         let entity_id = EntityId::from_bytes(bytes);
         let in_model = index % 2 == 0;
         let backend = LWWBackend::new();
+        // In text order slot 10 precedes 2. In reference order 2 comes first.
+        backend.set(ankurah_proto::PropertyId::EntityId(subject()), Some(slot_value(if index == 0 { 2 } else { 8 + index as u32 })));
         let event = ankurah_core::test_helpers::commit_backend(&backend, index as u8 + 1)?;
         let state = Attested::opt(
             EntityState {

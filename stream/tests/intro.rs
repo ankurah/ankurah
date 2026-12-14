@@ -73,7 +73,7 @@ async fn read_while_the_writer_is_still_open() -> Result<(), Box<dyn std::error:
     let trusted_key = signer.verifying_key();
     let (sink, source) = tokio::io::duplex(4096);
 
-    let writer = stream::Writer::new(sink.compat_write(), &signer, SigningSchedule::Every(1));
+    let writer = stream::Writer::new(sink.compat_write(), &signer, SigningSchedule::EACH);
     let reader = stream::Reader::new(source.compat()).with_required_signer(&trusted_key)?;
 
     // Observe each write without taking the entity from the reader.

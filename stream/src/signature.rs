@@ -42,12 +42,6 @@ impl Transcript {
         self.records += 1;
         self.bytes += frame.len() as u64;
     }
-    pub(crate) fn include_record(&mut self, header: &[u8], payload: &[u8]) {
-        self.hash.update(header);
-        self.hash.update(payload);
-        self.records += 1;
-        self.bytes += (header.len() + payload.len()) as u64;
-    }
     pub(crate) fn boundary(&self, finality: bool) -> Boundary {
         Boundary { records: self.records, bytes: self.bytes, digest: self.hash.clone().finalize().into(), finality }
     }

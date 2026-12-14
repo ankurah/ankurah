@@ -33,7 +33,7 @@ pub struct Transaction {
     /// to `entities`; AppendOnlyVec makes appends thread-safe, but does not enforce uniqueness.
     snapshot_creation_lock: Mutex<()>,
     /// Two borrows of the same entity must not both initialize the same component or property.
-    component_addition_lock: futures::lock::Mutex<()>,
+    component_addition_lock: Mutex<()>,
     pub(crate) alive: Arc<AtomicBool>,
 }
 
@@ -54,7 +54,7 @@ impl Transaction {
             id: proto::TransactionId::new(),
             entities: AppendOnlyVec::new(),
             snapshot_creation_lock: Mutex::new(()),
-            component_addition_lock: futures::lock::Mutex::new(()),
+            component_addition_lock: Mutex::new(()),
             alive: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -87,21 +87,35 @@ impl Transaction {
         self.get_trx_entity(&id).map(|entity| T::views(&entity.read(), &self.context())).transpose()
     }
 
-    /// Create one entity with the selected components. Refuse duplicate memberships or shared property IDs
-    /// before initialization; attach the entity only after initialization, policy checks and View construction succeed.
-    #[cfg(feature = "stream")]
-    pub(crate) async fn create_components<T: Components>(&self, components: &T) -> Result<T::Views, MutationError> {
-        let (models, _, epoch) = self.resolve_components::<T>().await?;
-        let system = self.dyncontext.system_id().ok_or(MutationError::SystemNotReady)?;
-        let entity = LocalTrxEntity::new(Some(system), proto::AuthorId::Unknown, epoch, self.alive.clone());
-        components.initialize_fields(&entity, epoch)?;
-        entity.stage_memberships(&models)?;
-        self.dyncontext.check_write(&entity.read())?;
-        let views = T::views(&entity.read(), &self.context())?;
-        self.add_entity(entity);
-        Ok(views)
+    /// Create one entity from a single component or a tuple of components.
+    /// Returns one mutable borrow per component, in the same order.
+    pub async fn create<C: Components>(&self, components: &C) -> Result<C::Mutables<'_>, MutationError> {
+        self.create_entity(components, |entity| C::mutables(self, entity)).await
     }
 
+    #[cfg(feature = "stream")]
+    pub(crate) async fn create_components<T: Components>(&self, components: &T) -> Result<T::Views, MutationError> {
+        self.create_entity(components, |entity| T::views(&entity.read(), &self.context())).await
+    }
+
+    /// Attach the new entity only after initialization, policy checks and construction of all handles succeed.
+    async fn create_entity<C: Components, R>(
+        &self,
+        components: &C,
+        build: impl FnOnce(&LocalTrxEntity) -> Result<R, RetrievalError>,
+    ) -> Result<R, MutationError> {
+        let (models, _, epoch) = self.resolve_components::<C>().await?;
+        let system = self.dyncontext.system_id().ok_or(MutationError::SystemNotReady)?;
+        let entity = LocalTrxEntity::new(Some(system), proto::AuthorId::Unknown, epoch, self.alive.clone());
+        components.initialize_new(&entity, &models, epoch)?;
+        self.dyncontext.check_write(&entity.read())?;
+        let result = build(&entity)?;
+        self.add_entity(entity);
+        Ok(result)
+    }
+
+    /// Register components as needed and resolve their component and property IDs for a single epoch.
+    /// Reject duplicate component or property IDs before initializing any fields.
     async fn resolve_components<T: Components>(&self) -> Result<(Vec<ComponentId>, BTreeSet<PropertyId>, SystemEpoch), MutationError> {
         use crate::schema::StructPropertyExt;
 
@@ -139,7 +153,7 @@ impl Transaction {
         let source = entity.read();
         self.dyncontext.check_write(&source)?;
         {
-            let _guard = self.component_addition_lock.lock().await;
+            let _guard = self.component_addition_lock.lock().unwrap();
             let existing = entity.memberships();
             for model in &models {
                 if existing.contains(model) {
@@ -158,18 +172,6 @@ impl Transaction {
         Ok(())
     }
 
-    /// Mint an entity after registering its model in the current system epoch.
-    pub async fn create<'rec, 'trx: 'rec, M: Component>(&'trx self, model: &M) -> Result<MutableBorrow<'rec, M::Mutable>, MutationError> {
-        let (model_id, epoch) = self.dyncontext.schema_resolver().ensure_registered(M::descriptor()).await?;
-
-        let system = self.dyncontext.system_id().ok_or(MutationError::SystemNotReady)?;
-        let entity = LocalTrxEntity::new(Some(system), proto::AuthorId::Unknown, epoch, self.alive.clone());
-        model.initialize_new_entity(&entity, model_id, epoch)?;
-        self.dyncontext.check_write(&entity.read())?;
-
-        let entity_ref = self.add_entity(entity);
-        Ok(MutableBorrow::new(self, entity_ref.clone())?)
-    }
     fn get_trx_entity(&self, id: &EntityId) -> Option<&LocalTrxEntity> { self.entities.iter().find(|e| e.assigned_id() == Some(*id)) }
 
     /// Retrieve an entity for editing, registering the model locally or remotely if needed.

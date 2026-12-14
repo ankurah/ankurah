@@ -73,6 +73,23 @@ describe("Ref<T> preprocessing in create()", () => {
         expect(msg.room.id.equals(room.id)).toBe(true);
     });
 
+    it("copies slot references through create and set without reading their ID", async () => {
+        const room = await TestRoom.create_one(ctx, { name: "General" });
+        const user = await TestUser.create_one(ctx, { name: "Robin" });
+        for (const target of ["local:" + "A".repeat(22) + ":2", "stream:" + "A".repeat(38) + ":10"]) {
+            const original = await TestMessage.create_one(ctx, { user: target, room, text: "Original" });
+            expect(original.user.refTarget).toBe(target);
+            expect(() => original.user.id).toThrow();
+            const trx = ctx.begin();
+            const copy = await TestMessage.create(trx, { user: original.user, room, text: "Copy" });
+            const edited = await TestMessage.create(trx, { user, room, text: "Edit" });
+            edited.user.set(original.user);
+            await trx.commit();
+            expect(copy.read().user.refTarget).toBe(target);
+            expect(edited.read().user.refTarget).toBe(target);
+        }
+    });
+
     it("accepts base64 strings for Ref<T> fields", async () => {
         const user = await TestUser.create_one(ctx, { name: "Charlie" });
         const room = await TestRoom.create_one(ctx, { name: "Dev" });

@@ -1,18 +1,19 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-/// Generate typed getters for a component in a retained stream graph.
-pub fn stream_impl(model: &crate::component::description::ComponentDescription) -> TokenStream {
-    let Some(stream) = model.stream_path() else { return quote! {} };
+/// Generate stream views whose reference getters use the reader's resolver.
+pub fn stream_impl(model: &crate::component::description::ComponentDescription, stream: &syn::Path) -> TokenStream {
     let core_types = model.core_types_path();
     let name = model.name();
+    let take = model.view_helper("take", "take_entity");
+    let materialize = model.view_helper("materialize", "materialize_component");
     let visibility = &model.generated_visibility;
     let view_name = format_ident!("{}StreamView", name);
     let validate_mint = model.mint().map(|_| quote! { __ankurah_validate_mint()?; });
     let getters = model.active_fields().iter().enumerate().map(|(index, field)| {
         let field_name = field.ident.as_ref().expect("named field");
         let ty = &field.ty;
-        let target_view = |target| quote! { #core_types::ViewRef<#target, #stream::Graph<'source>> };
+        let target_view = |target| quote! { #core_types::ViewRef<#target, #stream::ReaderResolver<'source>> };
         let (ty, read) = match super::description::referenced_component(ty) {
             Some((target, false)) => (target_view(target), quote! { reference }),
             Some((target, true)) => {
@@ -48,9 +49,9 @@ pub fn stream_impl(model: &crate::component::description::ComponentDescription) 
 
         impl<'source> #stream::StreamComponent<'source> for #name {
             type View = #view_name<'source>;
-            fn view_in(graph: &#stream::Graph<'source>, reference: #core_types::Ref<Self>) -> Result<Self::View, #stream::Error> {
+            fn view_in(resolver: &#stream::ReaderResolver<'source>, reference: #core_types::Ref<Self>) -> Result<Self::View, #stream::Error> {
                 #validate_mint
-                Ok(#view_name(#stream::StreamEntity::new::<Self>(graph.clone(), reference.target())?))
+                Ok(#view_name(#stream::StreamEntity::typed::<Self>(resolver.clone(), reference.target())?))
             }
         }
 
@@ -58,10 +59,10 @@ pub fn stream_impl(model: &crate::component::description::ComponentDescription) 
             #(#getters)*
 
             /// Release this entity from the graph after its last view or pending delivery drops.
-            pub fn take(self) -> Self { Self(self.0.take()) }
+            pub fn #take(self) -> Self { Self(self.0.take()) }
 
             /// Construct the component from its represented values. References remain plain values.
-            pub fn materialize(&self) -> Result<#name, #stream::Error> { self.0.get::<#name>() }
+            pub fn #materialize(&self) -> Result<#name, #stream::Error> { self.0.get::<#name>() }
         }
     }
 }

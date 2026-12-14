@@ -98,8 +98,8 @@ impl Fixture {
         Ok(fixture)
     }
 
-    /// Create one entity with each given component and its values, in one transaction: `Transaction::create`
-    /// stages the Task, and `Component::initialize_new_entity` each further component (no typed call takes several).
+    /// Task and Assignment intentionally share `project`. Stage them separately because
+    /// tuple creation rejects two initializers for the same property.
     pub async fn create(
         &mut self,
         name: &'static str,

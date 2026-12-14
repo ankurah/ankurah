@@ -1,38 +1,33 @@
+mod delivery;
 use crate::{
     component::{self, ComponentData, ComponentTuple, Membership, Memberships},
-    facts::SlotScope,
-    observe::{Changes, EntitySignal},
-    reader::Drive,
+    signal::{Changes, EntitySignal},
+    target::SlotScope,
     Bindings, Boundary, EntityIdentity, Error, Event, ReadAccess, StreamEntity, StreamId, VerifiedSignature,
 };
 use ankurah_core_types::{BaseComponent, ComponentSet, EntityId, Ref, RefTarget, Value};
+pub(crate) use delivery::Cursor;
+use delivery::Deliveries;
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
-    sync::{Arc, RwLock, Weak},
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard},
 };
 
-/// The entities currently held by a reader. Clones share the same graph.
-/// While the reader is alive, awaiting a reference can read more of the stream.
+/// The resident state of one stream. All clones share updates.
+/// Lookups only inspect the current state and never read from the source.
 #[derive(Clone)]
-pub struct Graph<'source> {
-    pub(crate) inner: Arc<RwLock<GraphInner>>,
-    pub(crate) driver: Option<Weak<dyn Drive + 'source>>,
+pub struct Graph {
+    inner: Arc<RwLock<GraphInner>>,
 }
 
 #[derive(Default)]
 pub(crate) struct GraphInner {
     pub(crate) bindings: Bindings,
     scope: SlotScope,
+    first_batch_applied: bool,
     entities: HashMap<RefTarget, Resident>,
     sequence: usize,
-    // One shared log for observers. Each unread delivery holds the entity
-    // alive. A lagging observer keeps identities, never old field values.
-    observers: usize,
-    observed_from: usize,
-    pending: VecDeque<(RefTarget, usize)>,
-    // All drainers compete for the same queue, including any initial backlog.
-    drainers: usize,
-    draining: VecDeque<RefTarget>,
+    deliveries: Deliveries,
     pub(crate) entry_point: Option<RefTarget>,
     signatures: Vec<VerifiedSignature>,
     completion: Option<Boundary>,
@@ -41,7 +36,7 @@ pub(crate) struct GraphInner {
 struct Resident {
     sequence: usize,
     taken: bool,
-    views: usize,
+    pins: usize,
     entity: Arc<EntityView>,
     signal: EntitySignal,
 }
@@ -57,9 +52,9 @@ impl std::fmt::Debug for EntityView {
         f.debug_struct("EntityView").field("identity", &self.identity).field("components", &self.components).finish_non_exhaustive()
     }
 }
-impl std::fmt::Debug for Graph<'_> {
+impl std::fmt::Debug for Graph {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let state = self.inner.read().unwrap();
+        let state = self.read();
         f.debug_struct("Graph")
             .field("entities", &state.entities.len())
             .field("entry_point", &state.entry_point.map(|target| EntityIdentity { target }))
@@ -113,41 +108,47 @@ impl EntityView {
 impl<T> From<&EntityView> for Ref<T> {
     fn from(entity: &EntityView) -> Self { entity.identity.reference() }
 }
-impl<'source> Graph<'source> {
+impl Graph {
+    pub(crate) fn new(scope: SlotScope) -> Self { Self { inner: Arc::new(RwLock::new(GraphInner { scope, ..GraphInner::default() })) } }
+
+    pub(crate) fn read(&self) -> RwLockReadGuard<'_, GraphInner> { self.inner.read().unwrap() }
+    pub(crate) fn write(&self) -> RwLockWriteGuard<'_, GraphInner> { self.inner.write().unwrap() }
+    pub(crate) fn shares_state(&self, other: &Graph) -> bool { Arc::ptr_eq(&self.inner, &other.inner) }
+
     /// The ID from the stream's first record, if present.
     pub fn stream_id(&self) -> Option<StreamId> {
-        match self.inner.read().unwrap().scope {
+        match self.read().scope {
             SlotScope::Stream(id) => Some(id),
             SlotScope::Local(_) => None,
         }
     }
 
     /// Return the entry point if it is resident. Use [`crate::Reader::entry_point`] to wait for it.
-    pub fn entry_point(&self) -> Result<StreamEntity<ReadAccess<'source>>, Error> {
-        let target = self.inner.read().unwrap().entry_point.ok_or(Error::MissingEntity)?;
+    pub fn entry_point(&self) -> Result<StreamEntity<ReadAccess<'static>>, Error> {
+        let target = self.read().entry_point.ok_or(Error::MissingEntity)?;
         self.retain(target)
     }
 
     /// Return a view of the target without reading more bytes.
-    pub fn resolve<T>(&self, reference: &Ref<T>) -> Result<StreamEntity<ReadAccess<'source>>, Error> { self.retain(reference.target()) }
+    pub fn resolve<T>(&self, reference: &Ref<T>) -> Result<StreamEntity<ReadAccess<'static>>, Error> { self.retain(reference.target()) }
 
-    fn retain(&self, target: RefTarget) -> Result<StreamEntity<ReadAccess<'source>>, Error> {
-        let mut inner = self.inner.write().unwrap();
+    fn retain(&self, target: RefTarget) -> Result<StreamEntity<ReadAccess<'static>>, Error> {
+        let mut inner = self.write();
         inner.entity(target)?;
-        inner.retain(target);
-        Ok(StreamEntity::untyped(self.clone(), target))
+        inner.pin(target);
+        Ok(StreamEntity::resident(self.clone(), target))
     }
 
     /// List the current residents in arrival order. These views stay live
     /// and hold their entities until the views or the iterator are dropped.
-    pub fn entities(&self) -> impl ExactSizeIterator<Item = StreamEntity<ReadAccess<'source>>> {
-        let mut inner = self.inner.write().unwrap();
+    pub fn entities(&self) -> impl ExactSizeIterator<Item = StreamEntity<ReadAccess<'static>>> {
+        let mut inner = self.write();
         let mut items: Vec<_> = inner
             .entities
             .values_mut()
             .map(|item| {
-                item.views += 1;
-                (item.sequence, StreamEntity::untyped(self.clone(), item.entity.identity.target))
+                item.pins += 1;
+                (item.sequence, StreamEntity::resident(self.clone(), item.entity.identity.target))
             })
             .collect();
         drop(inner);
@@ -156,35 +157,32 @@ impl<'source> Graph<'source> {
     }
 
     /// Each verified signature covers only the records through its own boundary.
-    pub fn signatures(&self) -> Vec<VerifiedSignature> { self.inner.read().unwrap().signatures.clone() }
+    pub fn signatures(&self) -> Vec<VerifiedSignature> { self.read().signatures.clone() }
 
-    pub fn completion(&self) -> Option<Boundary> { self.inner.read().unwrap().completion.clone() }
+    pub fn completion(&self) -> Option<Boundary> { self.read().completion.clone() }
 
     /// Require this particular key to have endorsed the complete stream.
     /// Trusting that key and applying request/replay policy remain the caller's job.
-    pub fn require_final_signature(&self, signer: &[u8; 32]) -> Result<VerifiedSignature, Error> {
-        let inner = self.inner.read().unwrap();
+    pub fn require_final_signature(&self, signer: &impl AsRef<[u8]>) -> Result<VerifiedSignature, Error> {
+        let inner = self.read();
         let final_boundary = inner.completion.as_ref().ok_or(Error::Incomplete)?;
-        inner.signatures.iter().find(|s| &s.signer == signer && &s.boundary == final_boundary).cloned().ok_or(Error::MissingFinalSignature)
+        inner
+            .signatures
+            .iter()
+            .find(|s| s.signer == signer.as_ref() && &s.boundary == final_boundary)
+            .cloned()
+            .ok_or(Error::MissingFinalSignature)
     }
 }
 
 impl GraphInner {
-    pub(crate) fn new(scope: SlotScope) -> Self { Self { scope, ..Self::default() } }
-
-    pub(crate) fn available(&self, target: RefTarget) -> Result<bool, Error> {
-        self.scope.check(target)?;
-        if self.entities.contains_key(&target) {
-            Ok(true)
-        } else if self.completion.is_some() {
-            Err(Error::MissingEntity)
-        } else {
-            Ok(false)
-        }
-    }
-
     pub(crate) fn entity(&self, target: RefTarget) -> Result<&EntityView, Error> { self.entity_handle(target).map(Arc::as_ref) }
     pub(crate) fn entity_handle(&self, target: RefTarget) -> Result<&Arc<EntityView>, Error> {
+        // Only the first record can set a stream ID. Until it arrives an
+        // identified slot is missing, even when its scope will match.
+        if !self.first_batch_applied && matches!(target, RefTarget::IdentifiedStream { .. }) {
+            return Err(Error::MissingEntity);
+        }
         self.scope.check(target)?;
         Ok(&self.entities.get(&target).ok_or(Error::MissingEntity)?.entity)
     }
@@ -192,81 +190,32 @@ impl GraphInner {
     #[cfg(feature = "signals")]
     pub(crate) fn broadcast(&self, target: RefTarget) -> ankurah_signals::broadcast::Broadcast { self.entities[&target].signal.broadcast() }
 
-    pub(crate) fn observe(&mut self) -> usize {
-        self.observers += 1;
-        self.observed_from + self.pending.len()
-    }
-
-    pub(crate) fn observed(&mut self, next: &mut usize) -> Option<RefTarget> {
-        let (target, unread) = self.pending.get_mut(*next - self.observed_from)?;
-        let target = *target;
-        *next += 1;
-        *unread -= 1;
-        // All observers read in order, so the last one always retires the front.
-        if *unread == 0 {
-            debug_assert_eq!(*next, self.observed_from + 1);
-            self.pending.pop_front();
-            self.observed_from += 1;
-        }
-        Some(target)
-    }
-
-    pub(crate) fn stop_observing(&mut self, mut next: usize) {
-        self.observers -= 1;
-        while let Some(target) = self.observed(&mut next) {
-            self.release(target);
-        }
-    }
-
-    pub(crate) fn start_draining(&mut self) {
-        if self.drainers == 0 {
-            let mut backlog: Vec<_> = self.entities.values_mut().filter(|item| !item.taken).collect();
-            backlog.sort_unstable_by_key(|item| item.sequence);
-            for item in backlog {
-                item.views += 1;
-                self.draining.push_back(item.entity.identity.target);
-            }
-        }
-        self.drainers += 1;
-    }
-
-    pub(crate) fn drain_one(&mut self) -> Option<RefTarget> {
-        let target = self.draining.pop_front()?;
-        self.take(target);
-        Some(target)
-    }
-
-    pub(crate) fn stop_draining(&mut self) {
-        self.drainers -= 1;
-        if self.drainers == 0 {
-            while let Some(target) = self.draining.pop_front() {
-                self.release(target);
-            }
-        }
-    }
-
     fn resident(&mut self, target: RefTarget) -> &mut Resident {
         self.entities.get_mut(&target).expect("a view or pending delivery retains its entity")
     }
 
     pub(crate) fn take(&mut self, target: RefTarget) { self.resident(target).taken = true; }
 
-    pub(crate) fn retain(&mut self, target: RefTarget) { self.resident(target).views += 1; }
+    pub(crate) fn pin(&mut self, target: RefTarget) { self.resident(target).pins += 1; }
 
-    pub(crate) fn release(&mut self, target: RefTarget) {
+    // A listener can own another view in this graph. Its destructor must
+    // run only after the caller releases the graph write lock.
+    pub(crate) fn release(&mut self, target: RefTarget) -> Option<EntitySignal> {
         let item = self.resident(target);
-        item.views -= 1;
-        if item.taken && item.views == 0 {
-            self.entities.remove(&target);
+        item.pins -= 1;
+        if item.taken && item.pins == 0 {
+            return self.entities.remove(&target).map(|item| item.signal);
         }
+        None
     }
 
     #[cfg(test)]
-    pub(crate) fn usage(&self) -> (usize, usize) { (self.entities.len(), self.pending.len() + self.draining.len()) }
+    pub(crate) fn usage(&self) -> (usize, usize) { (self.entities.len(), self.deliveries.len()) }
 
     pub(crate) fn is_complete(&self) -> bool { self.completion.is_some() }
 
     pub(crate) fn apply(&mut self, event: Event, changes: &mut Changes) {
+        self.first_batch_applied = true;
         match event {
             Event::StreamId(id) => self.scope = SlotScope::Stream(id),
             Event::Write { entity, entry_point, components } => {
@@ -280,7 +229,7 @@ impl GraphInner {
                     Resident {
                         sequence,
                         taken: false,
-                        views: 0,
+                        pins: 0,
                         entity: Arc::new(EntityView {
                             bindings: self.bindings.clone(),
                             identity: entity,
@@ -292,14 +241,7 @@ impl GraphInner {
                 });
                 Arc::make_mut(&mut item.entity).add(components);
                 item.signal.record(changes);
-                if self.observers > 0 {
-                    self.pending.push_back((target, self.observers));
-                    item.views += self.observers;
-                }
-                if self.drainers > 0 {
-                    self.draining.push_back(target);
-                    item.views += 1;
-                }
+                item.pins += self.deliveries.enqueue(target);
             }
             Event::EntryPoint(entity) => self.entry_point = Some(entity.target),
             Event::Signature(signature) => self.signatures.push(signature),

@@ -16,187 +16,54 @@ fn load_backend_config(config_filename: &str) -> syn::Result<crate::component::b
         .map_err(|e| syn::Error::new(proc_macro2::Span::call_site(), format!("Failed to parse config file {:?}: {}", config_path, e)))
 }
 
-/// Implementation for impl_provided_wrapper_types!() macro (WASM version)
-/// Note: Generates code wrapped in #[cfg(feature = "wasm")] so it's conditionally compiled
-/// in the target crate, not the derive crate.
-pub fn impl_provided_wrapper_types_impl(config_filename: &str) -> syn::Result<TokenStream> {
+/// The active bindings use the same backend descriptions and wrapper names.
+pub fn provided(config_filename: &str) -> syn::Result<TokenStream> {
     let config = load_backend_config(config_filename)?;
-
-    let mut all_wrappers = Vec::new();
-
-    // Generate wrappers for each provided type in each value config
-    for value_config in &config.values {
-        for provided_type in &config.provided_wrapper_types {
-            let mut concrete_types = std::collections::HashMap::new();
-            if value_config.generic_params.len() == 1 {
-                let param = &value_config.generic_params[0];
-                concrete_types.insert(param.clone(), provided_type.clone());
-            }
-
-            let backend = ActiveTypeDesc::new(config.clone(), value_config.clone(), concrete_types);
-            let wrapper = backend.wasm_wrapper("local", None);
-            all_wrappers.push(wrapper);
+    let core = syn::parse_quote!(crate);
+    let mut wrappers = Vec::new();
+    for value in &config.values {
+        for ty in config.provided_types() {
+            let params = value.generic_params.iter().cloned().zip([ty.clone()]).collect();
+            wrappers.push(ActiveTypeDesc::new(config.clone(), value.clone(), params).wrapper(&core, None));
         }
     }
 
-    let hygiene_module = quote::format_ident!("__ankurah_provided_wrappers_{}", config.backend_name.to_lowercase());
-
-    // Wrap in cfg(feature = "wasm") so it compiles conditionally in the target crate
-    Ok(quote! {
-        #[cfg(feature = "wasm")]
-        mod #hygiene_module {
-            use super::*;
-            use ::wasm_bindgen::prelude::*;
-            #(#all_wrappers)*
-        }
-        #[cfg(feature = "wasm")]
-        pub use #hygiene_module::*;
-    })
+    let module = quote::format_ident!("__ankurah_provided_wrappers_{}", config.backend_name);
+    Ok(wrapper_module(module, wrappers))
 }
 
-/// Implementation for impl_provided_wrapper_types_uniffi!() macro (UniFFI version)
-/// Note: Generates code wrapped in #[cfg(feature = "uniffi")] so it's conditionally compiled
-/// in the target crate, not the derive crate.
-pub fn impl_provided_wrapper_types_uniffi_impl(config_filename: &str) -> syn::Result<TokenStream> {
-    let config = load_backend_config(config_filename)?;
-
-    let mut all_wrappers = Vec::new();
-
-    // Use uniffi_provided_wrapper_types if specified, otherwise fall back to provided_wrapper_types
-    let uniffi_types = config.uniffi_provided_wrapper_types.as_ref().unwrap_or(&config.provided_wrapper_types);
-
-    // Generate wrappers for each provided type in each value config
-    for value_config in &config.values {
-        for provided_type in uniffi_types {
-            let mut concrete_types = std::collections::HashMap::new();
-            if value_config.generic_params.len() == 1 {
-                let param = &value_config.generic_params[0];
-                concrete_types.insert(param.clone(), provided_type.clone());
+pub fn custom(custom_type: &syn::Type) -> syn::Result<TokenStream> {
+    let registry = crate::component::backend_registry::BackendRegistry::new()?;
+    let ty = quote!(#custom_type).to_string().replace(' ', "");
+    let core = syn::parse_quote!(::ankurah::core);
+    let mut wrappers = Vec::new();
+    for config in registry.configs {
+        if config.provided_types().contains(&ty) {
+            continue;
+        }
+        for value in &config.values {
+            if regex::Regex::new(&value.accepts).expect("invalid backend pattern").is_match(&ty) {
+                let params = value.generic_params.iter().cloned().zip([ty.clone()]).collect();
+                wrappers.push(ActiveTypeDesc::new(config.clone(), value.clone(), params).wrapper(&core, None));
             }
-
-            let backend = ActiveTypeDesc::new(config.clone(), value_config.clone(), concrete_types);
-            let wrapper = backend.uniffi_wrapper("local", None);
-            all_wrappers.push(wrapper);
         }
     }
-
-    let hygiene_module = quote::format_ident!("__ankurah_provided_wrappers_uniffi_{}", config.backend_name.to_lowercase());
-
-    // Wrap in cfg(feature = "uniffi") so it compiles conditionally in the target crate
-    Ok(quote! {
-        #[cfg(feature = "uniffi")]
-        mod #hygiene_module {
-            use super::*;
-            #(#all_wrappers)*
-        }
-        #[cfg(feature = "uniffi")]
-        pub use #hygiene_module::*;
-    })
+    let name = ty.replace(['<', ','], "_").replace('>', "").replace("::", "_");
+    let module = quote::format_ident!("__ankurah_custom_wrappers_{}", name);
+    Ok(wrapper_module(module, wrappers))
 }
 
-/// Implementation for impl_wrapper_type!() macro (WASM version)
-/// Note: Generates code wrapped in #[cfg(feature = "wasm")] so it's conditionally compiled
-/// in the target crate, not the derive crate.
-pub fn impl_wrapper_type_impl(custom_type: &syn::Type) -> syn::Result<TokenStream> {
-    let backend_registry = crate::component::backend_registry::BackendRegistry::new()?;
-    let custom_type_str = quote!(#custom_type).to_string().replace(" ", "");
-
-    let mut all_wrappers = Vec::new();
-
-    // Generate wrappers for this custom type in all backends that don't provide it
-    for config in backend_registry.configs {
-        for value_config in &config.values {
-            // Check if this type is already provided by this backend
-            if config.provided_wrapper_types.contains(&custom_type_str) {
-                continue; // Skip - this backend provides this type
-            }
-
-            // Check if this custom type matches the backend's accepts pattern
-            let accepts_regex = regex::Regex::new(&value_config.accepts).unwrap();
-            if !accepts_regex.is_match(&custom_type_str) {
-                continue; // Skip - this backend doesn't accept this type
-            }
-
-            // Generate wrapper for this custom type
-            let mut concrete_types = std::collections::HashMap::new();
-            if value_config.generic_params.len() == 1 {
-                let param = &value_config.generic_params[0];
-                concrete_types.insert(param.clone(), custom_type_str.clone());
-            }
-
-            let backend_desc = ActiveTypeDesc::new(config.clone(), value_config.clone(), concrete_types);
-            let wrapper = backend_desc.wasm_wrapper("external", None);
-            all_wrappers.push(wrapper);
-        }
-    }
-
-    let hygiene_module = quote::format_ident!(
-        "__ankurah_custom_wrappers_{}",
-        custom_type_str.replace("<", "_").replace(">", "").replace(" ", "").replace(",", "_").replace("::", "")
-    );
-
-    // Wrap in cfg(feature = "wasm") so it compiles conditionally in the target crate
-    Ok(quote! {
-        #[cfg(feature = "wasm")]
-        mod #hygiene_module {
+fn wrapper_module(module: syn::Ident, wrappers: Vec<TokenStream>) -> TokenStream {
+    #[cfg(feature = "wasm")]
+    let imports = quote! { use ::wasm_bindgen::prelude::*; };
+    #[cfg(not(feature = "wasm"))]
+    let imports = quote! {};
+    quote! {
+        mod #module {
             use super::*;
-            use ::wasm_bindgen::prelude::*;
-            #(#all_wrappers)*
+            #imports
+            #(#wrappers)*
         }
-        #[cfg(feature = "wasm")]
-        pub use #hygiene_module::*;
-    })
-}
-
-/// Implementation for impl_wrapper_type!() macro (UniFFI version)
-/// Note: Generates code wrapped in #[cfg(feature = "uniffi")] so it's conditionally compiled
-/// in the target crate, not the derive crate.
-pub fn impl_wrapper_type_uniffi_impl(custom_type: &syn::Type) -> syn::Result<TokenStream> {
-    let backend_registry = crate::component::backend_registry::BackendRegistry::new()?;
-    let custom_type_str = quote!(#custom_type).to_string().replace(" ", "");
-
-    let mut all_wrappers = Vec::new();
-
-    // Generate wrappers for this custom type in all backends that don't provide it
-    for config in backend_registry.configs {
-        for value_config in &config.values {
-            // Check if this type is already provided by this backend
-            if config.provided_wrapper_types.contains(&custom_type_str) {
-                continue; // Skip - this backend provides this type
-            }
-
-            // Check if this custom type matches the backend's accepts pattern
-            let accepts_regex = regex::Regex::new(&value_config.accepts).unwrap();
-            if !accepts_regex.is_match(&custom_type_str) {
-                continue; // Skip - this backend doesn't accept this type
-            }
-
-            // Generate wrapper for this custom type
-            let mut concrete_types = std::collections::HashMap::new();
-            if value_config.generic_params.len() == 1 {
-                let param = &value_config.generic_params[0];
-                concrete_types.insert(param.clone(), custom_type_str.clone());
-            }
-
-            let backend_desc = ActiveTypeDesc::new(config.clone(), value_config.clone(), concrete_types);
-            let wrapper = backend_desc.uniffi_wrapper("external", None);
-            all_wrappers.push(wrapper);
-        }
+        pub use #module::*;
     }
-
-    let hygiene_module = quote::format_ident!(
-        "__ankurah_custom_wrappers_uniffi_{}",
-        custom_type_str.replace("<", "_").replace(">", "").replace(" ", "").replace(",", "_").replace("::", "")
-    );
-
-    // Wrap in cfg(feature = "uniffi") so it compiles conditionally in the target crate
-    Ok(quote! {
-        #[cfg(feature = "uniffi")]
-        mod #hygiene_module {
-            use super::*;
-            #(#all_wrappers)*
-        }
-        #[cfg(feature = "uniffi")]
-        pub use #hygiene_module::*;
-    })
 }

@@ -5,39 +5,53 @@ mod selection;
 mod tsify;
 #[cfg(feature = "wasm")]
 mod wasm_signal;
+#[cfg(any(feature = "wasm", feature = "uniffi"))]
 mod wrapper_macros;
 
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{parse_macro_input, DeriveInput};
 
-/// Derive a component from a Rust struct.
-///
-/// By default, `#[derive(Component)]` on `Artist` generates all three types.
-/// - The `core` feature adds `ArtistView` and `ArtistMut` for queries and transactions.
-///   Use `#[component(no_core)]` to omit them for this component.
-/// - The `stream` feature adds `ArtistStreamView` for reading a stream.
-///   Use `#[component(no_stream)]` to omit it for this component.
-///
-/// Every component implements `BaseComponent`, even with both features disabled.
-/// Writing a component to a stream requires a mint or explicit component and
-/// property IDs. Use `#[component(must_understand)]` to require typed readers
-/// to include this component whenever the entity has it.
-///
-/// Applications import the derive from `ankurah`. For internal crates that use
-/// the macro directly, `core_path` and `stream_path` each enable the corresponding
-/// views using the supplied path.
-///
-/// Reference getters recognize `Ref<T>` and `Option<Ref<T>>`, including qualified paths, and return
-/// awaitable `ViewRef`s. A stream view requires a stream view for each reference target.
-/// Type aliases remain ordinary property values. Use `Ref::get` to follow an aliased reference.
-/// Materialization and foreign bindings retain plain reference values.
+#[doc = include_str!("component/derive.md")]
 #[proc_macro_derive(Component, attributes(active_type, ephemeral, component, property))]
-pub fn derive_component(input: TokenStream) -> TokenStream {
+pub fn derive_component(input: TokenStream) -> TokenStream { expand_component(input, None) }
+
+// Cargo unifies proc-macro features across consumers. The facade re-exports
+// the derive that matches its own runtimes, even when other crates use more.
+#[derive(Clone, Copy)]
+struct Features {
+    core: bool,
+    stream: bool,
+    ffi: bool,
+}
+
+// Each entry point calls the same generator with the facade's features.
+macro_rules! facade_derive {
+    ($name:ident, $function:ident, $features:expr) => {
+        #[doc(hidden)]
+        #[doc = include_str!("component/derive.md")]
+        #[proc_macro_derive($name, attributes(active_type, ephemeral, component, property))]
+        pub fn $function(input: TokenStream) -> TokenStream { expand_component(input, Some($features)) }
+    };
+}
+
+facade_derive!(__BaseComponent, derive_base, Features { core: false, stream: false, ffi: false });
+#[cfg(feature = "core")]
+facade_derive!(__CoreComponent, derive_core, Features { core: true, stream: false, ffi: false });
+#[cfg(feature = "stream")]
+facade_derive!(__StreamComponent, derive_stream, Features { core: false, stream: true, ffi: false });
+#[cfg(all(feature = "core", feature = "stream"))]
+facade_derive!(__CoreStreamComponent, derive_both, Features { core: true, stream: true, ffi: false });
+#[cfg(all(feature = "core", any(feature = "wasm", feature = "uniffi")))]
+facade_derive!(__CoreComponentWithBindings, derive_core_ffi, Features { core: true, stream: false, ffi: true });
+#[cfg(all(feature = "core", feature = "stream", any(feature = "wasm", feature = "uniffi")))]
+facade_derive!(__CoreStreamComponentWithBindings, derive_both_ffi, Features { core: true, stream: true, ffi: true });
+
+fn expand_component(input: TokenStream, facade: Option<Features>) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
 
     // Parse the model description
-    let desc = match component::description::ComponentDescription::parse(&input) {
+    let desc = match component::description::ComponentDescription::parse(&input, facade) {
         Ok(model) => model,
         Err(e) => return e.to_compile_error().into(),
     };
@@ -51,53 +65,34 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     }
 
     let hygiene_module = quote::format_ident!("__ankurah_derive_impl_{}", to_snake_case(&desc.name().to_string()));
-    // A `no_ffi` model generates no binding layer, so it must not pull the
-    // bindgen prelude in either: it is declared where the `ankurah` facade
-    // that re-exports those dependencies may not even be reachable.
-    let no_ffi = desc.no_ffi();
-    let wasm_imports = if cfg!(feature = "wasm") && !no_ffi {
-        quote! {
-            use ::ankurah::derive_deps::wasm_bindgen::prelude::*;
-            use ::ankurah::derive_deps::wasm_bindgen_futures;
-        }
-    } else {
-        quote! {}
-    };
+    let mut implementations = component::component::component_impl(&desc);
+    if let Some(core) = desc.core_path() {
+        implementations.extend(component::view::view_impl(&desc, core));
+        implementations.extend(component::mutable::mutable_impl(&desc, core));
+    }
+    #[cfg(feature = "stream")]
+    if let Some(stream) = desc.stream_path() {
+        implementations.extend(component::stream::stream_impl(&desc, stream));
+    }
 
-    // Generate implementations using the modular approach
-    let component_impl = component::component::component_impl(&desc);
-    let view_impl = component::view::view_impl(&desc);
-    let mutable_impl = component::mutable::mutable_impl(&desc);
-    let stream_impl = component::stream::stream_impl(&desc);
-    #[cfg(feature = "wasm")]
-    let wasm_impl = if no_ffi {
-        quote! {}
-    } else {
-        component::wasm::wasm_impl(&input, &desc)
-    };
-    #[cfg(not(feature = "wasm"))]
-    let wasm_impl = quote! {};
-    #[cfg(all(feature = "uniffi", not(feature = "wasm")))]
-    let uniffi_impl = if no_ffi {
-        quote! {}
-    } else {
-        component::uniffi::uniffi_impl(&desc)
-    };
-    #[cfg(any(not(feature = "uniffi"), feature = "wasm"))]
-    let uniffi_impl = quote! {};
+    if !desc.no_ffi() {
+        #[cfg(feature = "wasm")]
+        {
+            implementations.extend(quote! {
+                use ::ankurah::derive_deps::wasm_bindgen::prelude::*;
+                use ::ankurah::derive_deps::wasm_bindgen_futures;
+            });
+            implementations.extend(component::wasm::wasm_impl(&input, &desc));
+        }
+        #[cfg(all(feature = "uniffi", not(feature = "wasm")))]
+        implementations.extend(component::uniffi::uniffi_impl(&desc));
+    }
 
     let visibility = &input.vis;
     let expanded = quote! {
         mod #hygiene_module {
             use super::*;
-            #wasm_imports
-
-            #component_impl
-            #view_impl
-            #mutable_impl
-            #stream_impl
-            #wasm_impl
-            #uniffi_impl
+            #implementations
         }
         #visibility use #hygiene_module::*;
     };
@@ -128,7 +123,14 @@ pub fn derive_wasm_signal(input: TokenStream) -> TokenStream { wasm_signal::deri
 ///
 /// Use `#[property(no_ffi)]` to omit foreign binding wrappers.
 #[proc_macro_derive(Property, attributes(property))]
-pub fn derive_property(input: TokenStream) -> TokenStream { property::derive_property_impl(input) }
+pub fn derive_property(input: TokenStream) -> TokenStream {
+    property::derive_property_impl(input, cfg!(all(feature = "core", feature = "wasm")))
+}
+
+/// Derive a JSON string property from a Serde type.
+#[doc(hidden)]
+#[proc_macro_derive(__PlainProperty, attributes(property))]
+pub fn derive_plain_property(input: TokenStream) -> TokenStream { property::derive_property_impl(input, false) }
 
 /// Generate a predicate at compile time
 ///
@@ -217,52 +219,18 @@ pub fn fetch(input: TokenStream) -> TokenStream { selection::fetch_macro(input) 
 #[proc_macro]
 pub fn livequery(input: TokenStream) -> TokenStream { selection::subscribe_macro(input) }
 
-/// Generate WASM wrappers for all types marked as "provided" in the backend config
-///
-/// This macro should be called once per property backend to generate standard wrappers.
-/// Example usage in core/src/property/value/lww.rs:
-/// ```rust,ignore
-/// impl_provided_wrapper_types!("src/property/value/lww.ron");
-/// ```
+/// Generate the active binding's wrappers for the backend's built-in types.
+#[cfg(any(feature = "wasm", feature = "uniffi"))]
 #[proc_macro]
 pub fn impl_provided_wrapper_types(input: TokenStream) -> TokenStream {
     let config_filename = parse_macro_input!(input as syn::LitStr);
-    let wasm_result = wrapper_macros::impl_provided_wrapper_types_impl(&config_filename.value());
-    let uniffi_result = wrapper_macros::impl_provided_wrapper_types_uniffi_impl(&config_filename.value());
-
-    match (wasm_result, uniffi_result) {
-        (Ok(wasm_tokens), Ok(uniffi_tokens)) => {
-            let combined = quote::quote! {
-                #wasm_tokens
-                #uniffi_tokens
-            };
-            combined.into()
-        }
-        (Err(err), _) | (_, Err(err)) => err.to_compile_error().into(),
-    }
+    wrapper_macros::provided(&config_filename.value()).unwrap_or_else(syn::Error::into_compile_error).into()
 }
 
-/// Generate a WASM wrapper for a specific custom type
-///
-/// This macro generates a wrapper for types not covered by the "provided" set.
-/// Example usage:
-/// ```rust,ignore
-/// impl_wrapper_type!(Complex);  // Generates LWWComplex, YrsStringComplex, etc.
-/// ```
+/// Generate the active binding's wrappers for a custom property type.
+#[cfg(any(feature = "wasm", feature = "uniffi"))]
 #[proc_macro]
 pub fn impl_wrapper_type(input: TokenStream) -> TokenStream {
     let custom_type = parse_macro_input!(input as syn::Type);
-    let wasm_result = wrapper_macros::impl_wrapper_type_impl(&custom_type);
-    let uniffi_result = wrapper_macros::impl_wrapper_type_uniffi_impl(&custom_type);
-
-    match (wasm_result, uniffi_result) {
-        (Ok(wasm_tokens), Ok(uniffi_tokens)) => {
-            let combined = quote::quote! {
-                #wasm_tokens
-                #uniffi_tokens
-            };
-            combined.into()
-        }
-        (Err(err), _) | (_, Err(err)) => err.to_compile_error().into(),
-    }
+    wrapper_macros::custom(&custom_type).unwrap_or_else(syn::Error::into_compile_error).into()
 }

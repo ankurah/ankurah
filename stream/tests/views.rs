@@ -44,17 +44,17 @@ pub(crate) struct Embargo {
 fn signer() -> SigningKey { SigningKey::from_bytes(&[42; 32]) }
 fn durable(byte: u8) -> ankurah_stream::EntityId { ankurah_stream::EntityId::from_bytes([byte; 32]) }
 
-async fn read(bytes: Vec<u8>) -> Graph<'static> { Reader::new(Cursor::new(bytes)).read_all().await.unwrap().0 }
+async fn read(bytes: Vec<u8>) -> Graph { Reader::new(Cursor::new(bytes)).read_all().await.unwrap().0 }
 
 /// An anonymous artist, an identified album referring to it, and an entry album referring to both.
-async fn albums() -> Graph<'static> {
+async fn albums() -> Reader<'static, Cursor<Vec<u8>>> {
     let stream = Writer::in_memory(&signer());
     let artist = stream.insert(Artist { name: "Muse".into() }).await.unwrap();
     let first = Album { title: "Showbiz".into(), artist: (&artist).into(), previous: None };
     let first = stream.insert((durable(50), first)).await.unwrap();
     let second = Album { title: "Origin of Symmetry".into(), artist: (&artist).into(), previous: Some((&first).into()) };
     stream.insert_entry_point(second).await.unwrap();
-    read(stream.finish().await.unwrap()).await
+    Reader::new(Cursor::new(stream.finish().await.unwrap()))
 }
 
 #[test]
@@ -115,12 +115,12 @@ fn signed_entry_point_includes_required_components_added_before_its_checkpoint()
 #[test]
 fn typed_getters_read_values_and_await_references_within_the_graph() {
     block_on(async {
-        let graph = albums().await;
+        let (graph, _) = albums().await.read_all().await.unwrap();
         let album = graph.entry_point().unwrap().cast::<Album>().unwrap();
         assert_eq!(album.title().unwrap(), "Origin of Symmetry");
 
         // Inspecting a reference performs no lookup; an anonymous target has no durable identity.
-        let artist: ankurah_stream::ViewRef<Artist, Graph<'_>> = album.artist().unwrap();
+        let artist: ankurah_stream::ViewRef<Artist, ankurah_stream::ReaderResolver<'_>> = album.artist().unwrap();
         assert!(matches!(artist.target(), RefTarget::Local { .. }));
         assert!(artist.id().is_err());
         assert_eq!(artist.await.unwrap().name().unwrap(), "Muse");
@@ -137,15 +137,15 @@ fn typed_getters_read_values_and_await_references_within_the_graph() {
 #[test]
 fn materialization_keeps_plain_references_without_following_them() {
     block_on(async {
-        let graph = albums().await;
-        let album = graph.entry_point().unwrap().cast::<Album>().unwrap().materialize().unwrap();
+        let reader = albums().await;
+        let album = reader.entry_point::<Album>().await.unwrap().materialize().unwrap();
         assert_eq!(album.title, "Origin of Symmetry");
         assert!(album.artist.id().is_err(), "an anonymous target stays a graph-local reference");
         assert_eq!(album.previous.unwrap().id().unwrap(), durable(50));
 
-        let artist: ArtistStreamView = album.artist.get(&graph).await.unwrap();
+        let artist: ArtistStreamView = album.artist.get(&reader).await.unwrap();
         assert_eq!(artist.name().unwrap(), "Muse");
-        let previous = album.previous.unwrap().get(&graph).await.unwrap();
+        let previous = album.previous.unwrap().get(&reader).await.unwrap();
         assert_eq!(previous.artist().unwrap().await.unwrap().name().unwrap(), "Muse");
     });
 }
@@ -153,14 +153,14 @@ fn materialization_keeps_plain_references_without_following_them() {
 #[test]
 fn views_report_missing_membership_targets_and_type_mismatches() {
     block_on(async {
-        let graph = albums().await;
-        let entry = graph.entry_point().unwrap();
+        let reader = albums().await;
+        let entry = reader.entry_point::<Album>().await.unwrap();
         let artist_id = Artist::descriptor().explicit_id.unwrap();
         assert!(matches!(entry.cast::<Artist>(), Err(Error::MissingComponent(id)) if id == artist_id));
 
         // Membership is checked when viewing; each property when it is read.
-        let artist = entry.cast::<Album>().unwrap().artist().unwrap().reference();
-        let disagreeing = graph.resolve_ref_sync(Ref::<DisagreeingArtist>::from_target(artist.target())).unwrap();
+        let artist = entry.artist().unwrap().reference();
+        let disagreeing = reader.resolve_ref_sync(Ref::<DisagreeingArtist>::from_target(artist.target())).unwrap();
         assert!(matches!(disagreeing.name(), Err(Error::Property(PropertyError::InvalidValue { .. }))));
         assert!(matches!(disagreeing.title(), Err(Error::Property(PropertyError::Missing))));
         assert!(disagreeing.materialize().is_err());
@@ -173,10 +173,9 @@ fn views_report_missing_membership_targets_and_type_mismatches() {
         let bytes = stream.finish().await.unwrap();
         let reader = Reader::new(bytes.as_slice());
         assert!(matches!(reader.entry_point::<Artist>().await, Err(Error::MissingComponent(id)) if id == artist_id));
-        let graph = read(bytes).await;
-        let artist = graph.entry_point().unwrap().cast::<Album>().unwrap().artist().unwrap();
+        let artist = reader.entry_point::<Album>().await.unwrap().artist().unwrap();
         assert_eq!(artist.id().unwrap(), durable(99));
-        assert!(matches!(artist.reference().get(&graph).await, Err(Error::MissingEntity)));
+        assert!(matches!(artist.reference().get(&reader).await, Err(Error::MissingEntity)));
         assert!(matches!(artist.await, Err(Error::MissingEntity)));
     });
 }
@@ -188,14 +187,14 @@ fn a_view_is_refused_for_an_entity_with_another_required_component() {
         let artist = stream.insert((Artist { name: "Muse".into() }, Embargo { until: 2027 })).await.unwrap();
         let album = Album { title: "Drones".into(), artist: (&artist).into(), previous: None };
         stream.insert_entry_point(album).await.unwrap();
-        let graph = read(stream.finish().await.unwrap()).await;
+        let reader = Reader::new(Cursor::new(stream.finish().await.unwrap()));
         let embargo = Embargo::descriptor().explicit_id.unwrap();
-        let reference = graph.entry_point().unwrap().cast::<Album>().unwrap().artist().unwrap();
+        let reference = reader.entry_point::<Album>().await.unwrap().artist().unwrap();
         let target = reference.reference();
         assert!(matches!(reference.await, Err(Error::NotUnderstood(missing)) if missing == [embargo]));
-        assert!(matches!(graph.resolve_ref_sync(target), Err(Error::NotUnderstood(_))));
-        assert!(matches!(target.get(&graph).await, Err(Error::NotUnderstood(_))));
-        assert_eq!(graph.resolve_ref_sync(Ref::<Embargo>::from_target(target.target())).unwrap().until().unwrap(), 2027);
+        assert!(matches!(reader.resolve_ref_sync(target), Err(Error::NotUnderstood(_))));
+        assert!(matches!(target.get(&reader).await, Err(Error::NotUnderstood(_))));
+        assert_eq!(reader.resolve_ref_sync(Ref::<Embargo>::from_target(target.target())).unwrap().until().unwrap(), 2027);
     });
 }
 
@@ -204,10 +203,11 @@ fn a_local_reference_from_another_decoding_is_foreign() {
     block_on(async {
         let first = albums().await;
         let second = albums().await;
-        let artist = first.entry_point().unwrap().cast::<Album>().unwrap().artist().unwrap().reference();
+        let artist = first.entry_point::<Album>().await.unwrap().artist().unwrap().reference();
+        let _ = second.entry_point::<Album>().await.unwrap();
         assert!(matches!(artist.get(&second).await, Err(Error::ForeignReference)));
         assert!(matches!(second.resolve_ref_sync(artist), Err(Error::ForeignReference)));
-        assert!(matches!(second.resolve(&artist), Err(Error::ForeignReference)));
+        assert!(matches!(second.graph().resolve(&artist), Err(Error::ForeignReference)));
         assert!(first.resolve_ref_sync(artist).is_ok());
         assert!(first.resolve_ref(artist).await.is_ok());
     });
@@ -523,107 +523,11 @@ async fn a_rewrite_cannot_change_property_type_or_remove_a_requirement() -> Resu
 }
 
 #[cfg(feature = "signals")]
-mod signals {
-    use super::*;
-    use ankurah_signals::{CallbackObserver, Signal, Subscribe};
-    use std::sync::mpsc::channel;
+#[path = "views/signals.rs"]
+mod signals;
 
-    #[tokio::test]
-    async fn subscriptions_see_one_complete_change_per_verified_batch() -> Result<(), Box<dyn std::error::Error>> {
-        let writer = Writer::in_memory(&signer());
-        let entry = writer.insert_entry_point(Artist { name: "First".into() }).await?;
-        let other = writer.insert(Artist { name: "Other".into() }).await?;
-        writer.sign_now().await?;
-        other.add_components(Artist { name: "Unrelated".into() }).await?;
-        writer.sign_now().await?;
-        entry.add_components(Artist { name: "Second".into() }).await?;
-        writer.sign_with(&support::key(4)).await?;
-        entry.add_components(Credit { credited_as: "Third".into() }).await?;
-        writer.sign_now().await?;
-        entry.add_components(Artist { name: "Fourth".into() }).await?;
-        let reader = Reader::new(Cursor::new(writer.finish().await?)).with_required_signer(&signer().verifying_key())?;
-        let artist = reader.entry_point::<Artist>().await?;
-        let (tx, rx) = channel();
-        let cursor = reader.clone();
-        let guard = artist.subscribe(move |view: ArtistStreamView| {
-            // Both the graph and the stream cursor must be usable inside a listener.
-            assert!(cursor.boundary().now_or_never().is_some());
-            let credit = view.cast::<Credit>().unwrap();
-            assert_eq!(view.broadcast_id(), credit.broadcast_id());
-            tx.send((view.name().unwrap(), credit.credited_as().unwrap())).unwrap();
-        });
-        assert!(rx.try_recv().is_err());
-        assert!(matches!(reader.events().next().await?, Some(Event::Write { .. })));
-        assert!(rx.try_recv().is_err());
-        let credit = reader.wait_for::<Credit>(&artist).await?;
-        assert_eq!(rx.try_recv()?, ("Third".into(), "Third".into()));
-        assert!(rx.try_recv().is_err());
-        drop(guard);
-        while reader.events().next().await?.is_some() {}
-        assert_eq!(credit.credited_as()?, "Fourth");
-        assert!(rx.try_recv().is_err());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn observer_follows_the_current_reference_and_releases_the_old_dependency() -> Result<(), Box<dyn std::error::Error>> {
-        let writer = Writer::in_memory(&signer());
-        let first = writer.insert(Artist { name: "First".into() }).await?;
-        let second = writer.insert(Artist { name: "Second".into() }).await?;
-        let album = |artist| Album { title: "Live".into(), artist, previous: None };
-        let entry = writer.insert_entry_point(album(first.r())).await?;
-        entry.add_components(album(second.r())).await?;
-        first.add_components(Artist { name: "Old target".into() }).await?;
-        second.add_components(Credit { credited_as: "New credit".into() }).await?;
-        let bytes = writer.finish().await?;
-        let reader = Reader::new(Cursor::new(bytes));
-        let album = reader.entry_point::<Album>().await?;
-        let (tx, rx) = channel();
-        let observer = CallbackObserver::new(Arc::new(move || {
-            let artist = album.artist().unwrap().get().unwrap();
-            tx.send((artist.name().unwrap(), artist.has::<Credit>().unwrap())).unwrap();
-        }));
-        observer.trigger();
-        while reader.events().next().await?.is_some() {}
-        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [("First".into(), false), ("Second".into(), false), ("New credit".into(), true)]);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_subscription_keeps_a_taken_view_alive_until_unsubscribe() -> Result<(), Box<dyn std::error::Error>> {
-        let writer = Writer::in_memory(&signer());
-        let entry = writer.insert_entry_point(Artist { name: "First".into() }).await?;
-        entry.add_components(Artist { name: "Second".into() }).await?;
-        let bytes = writer.finish().await?;
-        let reader = Reader::new(Cursor::new(bytes));
-        let artist = reader.entry_point::<Artist>().await?.take();
-        let (tx, rx) = channel();
-        let guard = artist.subscribe(tx);
-        drop(artist);
-        reader.events().next().await?;
-        assert_eq!(rx.try_recv()?.materialize()?.name, "Second");
-        drop(guard);
-        assert!(matches!(reader.entry_point::<Artist>().await, Err(Error::MissingEntity)));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_bad_signature_cannot_notify_an_observer() -> Result<(), Box<dyn std::error::Error>> {
-        let writer = Writer::in_memory(&signer());
-        let entry = writer.insert_entry_point(Artist { name: "Signed".into() }).await?;
-        writer.sign_now().await?;
-        entry.add_components(Artist { name: "Rejected".into() }).await?;
-        let mut bytes = writer.finish().await?;
-        let signature = support::frames(&bytes).into_iter().rfind(|r| bytes[r.start] == 128).unwrap();
-        bytes[signature.end - 1] ^= 1;
-        let reader = Reader::new(bytes.as_slice()).with_required_signer(&signer().verifying_key())?;
-        let artist = reader.entry_point::<Artist>().await?;
-        let _guard = artist.listen(Arc::new(|_| panic!("unverified update")));
-        assert!(matches!(reader.events().next().await, Err(Error::InvalidSignature)));
-        assert_eq!(artist.name()?, "Signed");
-        Ok(())
-    }
-}
+#[path = "views/delivery.rs"]
+mod delivery;
 
 #[derive(Component)]
 struct RegisteredArtist {
@@ -657,214 +561,5 @@ async fn fixed_and_registered_declarations_interoperate_by_entity_id() -> Result
     let reader = Reader::new(bytes.as_slice()).with_bindings(ids)?;
     let view = reader.entry_point::<Artist>().await?;
     assert_eq!(view.cast::<RegisteredArtist>()?.name()?, "Muse");
-    Ok(())
-}
-
-#[tokio::test]
-async fn observers_see_each_write_from_their_own_start_and_can_cast_without_taking() -> Result<(), Box<dyn std::error::Error>> {
-    let writer = Writer::in_memory(&signer());
-    let artist = writer.insert(Artist { name: "Draft".into() }).await?;
-    writer.insert(Album { title: "Absolution".into(), artist: artist.r(), previous: None }).await?;
-    artist.add_components(Artist { name: "Muse".into() }).await?;
-    let bytes = writer.finish().await?;
-    let reader = Reader::new(bytes.as_slice());
-    let mut first = reader.observe();
-    let mut second = reader.observe();
-    let artist = first.next().await?.unwrap().cast::<Artist>()?;
-    assert_eq!(artist.name()?, "Draft");
-    let mut late = reader.observe();
-    assert_eq!(second.next().await?.unwrap().identity(), artist.identity());
-    let album = second.next().await?.unwrap().cast::<Album>()?;
-    assert_eq!(first.next().await?.unwrap().identity(), album.identity());
-    assert_eq!(late.next().await?.unwrap().identity(), album.identity());
-    for observer in [&mut second, &mut first, &mut late] {
-        assert_eq!(observer.next().await?.unwrap().identity(), artist.identity());
-        assert!(observer.next().await?.is_none());
-    }
-    assert_eq!(artist.name()?, "Muse");
-    assert_eq!(album.artist()?.await?.name()?, "Muse");
-    let id = artist.identity();
-    drop((artist, album));
-    let mut drain = reader.drain();
-    assert_eq!(drain.next().await?.unwrap().identity(), id);
-    assert!(matches!(id.reference::<Artist>().get(&reader).await, Err(Error::MissingEntity)));
-    assert!(drain.next().await?.unwrap().has::<Album>()?);
-    assert!(drain.next().await?.is_none());
-    assert!(matches!(reader.entry_point::<Artist>().await, Err(Error::MissingEntity)));
-    Ok(())
-}
-
-#[tokio::test]
-async fn drainers_share_work_and_observers_hold_unread_entities_until_drop() -> Result<(), Box<dyn std::error::Error>> {
-    let writer = Writer::in_memory(&signer());
-    for name in ["A", "B", "C"] {
-        writer.insert(Artist { name: name.into() }).await?;
-    }
-    let bytes = writer.finish().await?;
-    let reader = Reader::new(bytes.as_slice()).with_required_signer(&signer().verifying_key())?;
-    let mut observer = reader.observe();
-    let mut first = reader.drain();
-    let mut second = reader.drain();
-    let a = first.next().await?.unwrap();
-    let b = second.next().await?.unwrap();
-    assert_eq!(a.get::<Artist>()?.name, "A");
-    assert_eq!(b.get::<Artist>()?.name, "B");
-    let id = b.identity().reference::<Artist>();
-    drop(b);
-    assert_eq!(id.get(&reader).await?.name()?, "B");
-    assert_eq!(observer.next().await?.unwrap().identity(), a.identity());
-    drop(observer);
-    assert!(matches!(id.get(&reader).await, Err(Error::MissingEntity)));
-    assert_eq!(first.next().await?.unwrap().get::<Artist>()?.name, "C");
-    assert!(second.next().await?.is_none());
-    assert!(first.next().await?.is_none());
-    assert_eq!(a.get::<Artist>()?.name, "A");
-    Ok(())
-}
-
-#[tokio::test]
-async fn empty_list_has_a_verified_end_and_no_entry_point() -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = Writer::in_memory(&signer()).finish().await?;
-    let reader = Reader::new(bytes.as_slice()).with_required_signer(&signer().verifying_key())?;
-    let mut entities = reader.drain();
-    assert!(entities.next().await?.is_none());
-    assert!(reader.is_complete());
-    let (graph, _) = Reader::new(bytes.as_slice()).read_all().await?;
-    assert!(matches!(graph.entry_point(), Err(Error::MissingEntity)));
-    graph.require_final_signature(&signer().verifying_key().to_bytes())?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn traversal_reads_forward_to_an_out_of_order_slot() -> Result<(), Box<dyn std::error::Error>> {
-    use std::future::IntoFuture;
-    let (writer, reader) = common::test_stream();
-    let artist = writer.reserve().await?;
-    let other = writer.reserve().await?;
-    writer.insert_entry_point(Album { title: "Absolution".into(), artist: artist.r(), previous: None }).await?;
-
-    let album = reader.entry_point::<Album>().await?;
-    let mut lookup = Box::pin(album.artist()?.into_future());
-    assert!(futures::poll!(&mut lookup).is_pending());
-    writer.fill(other, Artist { name: "Radiohead".into() }).await?;
-    assert!(futures::poll!(&mut lookup).is_pending());
-    writer.fill(artist, Artist { name: "Muse".into() }).await?;
-    let muse = lookup.now_or_never().expect("the lookup drives reading without a background task")?;
-    assert_eq!(muse.name()?, "Muse");
-    drop(muse.take());
-    assert!(matches!(album.artist()?.get(), Err(Error::MissingEntity)));
-    assert!(!reader.is_complete());
-    let mut again = Box::pin(album.artist()?.into_future());
-    assert!(futures::poll!(&mut again).is_pending());
-    writer.finish().await?;
-    assert!(matches!(again.await, Err(Error::MissingEntity)));
-    assert!(reader.is_complete());
-    Ok(())
-}
-
-#[tokio::test]
-async fn durable_reference_waits_for_a_signed_write_even_after_release() -> Result<(), Box<dyn std::error::Error>> {
-    use std::future::IntoFuture;
-    let (writer, reader) = common::test_stream();
-    let reader = reader.with_required_signer(&signer().verifying_key())?;
-    let id = durable(81);
-    writer.insert_entry_point(Album { title: "Origin of Symmetry".into(), artist: Ref::new(id), previous: None }).await?;
-    writer.sign_now().await?;
-    let album = reader.entry_point::<Album>().await?;
-    assert!(matches!(album.artist()?.get(), Err(Error::MissingEntity)));
-    writer.insert((id, Artist { name: "Muse".into() })).await?;
-    let mut lookup = Box::pin(album.artist()?.into_future());
-    assert!(futures::poll!(&mut lookup).is_pending());
-    assert!(matches!(album.artist()?.get(), Err(Error::MissingEntity)));
-    writer.sign_now().await?;
-    let artist = lookup.now_or_never().expect("signed artist should be available")?;
-    assert_eq!(album.artist()?.get()?.identity(), artist.identity());
-    assert_eq!(artist.name()?, "Muse");
-    drop(artist.take());
-    assert!(matches!(album.artist()?.get(), Err(Error::MissingEntity)));
-    let mut again = Box::pin(album.artist()?.into_future());
-    assert!(futures::poll!(&mut again).is_pending());
-    writer.insert((id, Artist { name: "Again".into() })).await?;
-    assert!(futures::poll!(&mut again).is_pending());
-    writer.sign_now().await?;
-    assert_eq!(again.now_or_never().expect("a later write restores the target")?.name()?, "Again");
-    writer.finish().await?;
-    while reader.events().next().await?.is_some() {}
-    Ok(())
-}
-
-#[tokio::test]
-async fn external_reference_waits_for_the_terminator_and_can_be_cancelled() -> Result<(), Box<dyn std::error::Error>> {
-    use std::future::IntoFuture;
-    let (writer, reader) = common::test_stream();
-    let outside = durable(99);
-    writer.insert_entry_point(Album { title: "Showbiz".into(), artist: Ref::new(outside), previous: None }).await?;
-    let album = reader.entry_point::<Album>().await?;
-    assert!(album.artist()?.into_future().now_or_never().is_none());
-    writer.finish().await?;
-    assert!(matches!(album.artist()?.await, Err(Error::MissingEntity)));
-    assert!(reader.is_complete());
-    assert!(matches!(album.artist()?.get(), Err(Error::MissingEntity)));
-    Ok(())
-}
-
-#[tokio::test]
-async fn queued_writes_keep_one_live_entity_until_the_last_delivery() -> Result<(), Box<dyn std::error::Error>> {
-    let (writer, reader) = common::test_stream();
-    let id = durable(57);
-    let mut first = reader.observe();
-    let mut second = reader.observe();
-    let mut drainer = reader.drain();
-    writer.insert((id, Artist { name: "Draft".into() })).await?;
-    let view = first.next().await?.unwrap().cast::<Artist>()?;
-    writer.insert((id, Artist { name: "Muse".into() })).await?;
-    let latest = first.next().await?.unwrap();
-    assert_eq!(latest.identity(), view.identity());
-    assert_eq!(view.name()?, "Muse");
-    drop((first, latest, view));
-    for _ in 0..2 {
-        assert_eq!(drainer.next().await?.unwrap().get::<Artist>()?.name, "Muse");
-    }
-    // The slower observer still owns both deliveries of the current state.
-    let artist = second.next().await?.unwrap();
-    assert_eq!(artist.get::<Artist>()?.name, "Muse");
-    drop((artist, second));
-    let lookup = Ref::<Artist>::new(id);
-    assert!(lookup.get(&reader).now_or_never().is_none());
-    writer.insert((id, Credit { credited_as: "New".into() })).await?;
-    let next = drainer.next().await?.unwrap();
-    assert!(!next.has::<Artist>()?);
-    assert_eq!(next.get::<Credit>()?.credited_as, "New");
-    drop(next);
-    writer.finish().await?;
-    assert!(drainer.next().await?.is_none());
-    Ok(())
-}
-
-#[tokio::test]
-async fn anonymous_target_returns_after_draining_and_old_references_follow_it() -> Result<(), Box<dyn std::error::Error>> {
-    use std::future::IntoFuture;
-    let (writer, reader) = common::test_stream();
-    let slot = writer.reserve().await?;
-    writer.insert_entry_point(Album { title: "Live".into(), artist: slot.r(), previous: None }).await?;
-    let album = reader.entry_point::<Album>().await?;
-    let reference = album.artist()?;
-    assert!(matches!(reference.get(), Err(Error::MissingEntity)));
-    let mut drain = reader.drain();
-    drop(drain.next().await?.unwrap());
-    writer.fill(slot, Artist { name: "First".into() }).await?;
-    drop(drain.next().await?.unwrap());
-    assert!(matches!(reference.get(), Err(Error::MissingEntity)));
-    let mut pending = Box::pin(reference.into_future());
-    assert!(futures::poll!(&mut pending).is_pending());
-    writer.fill(slot, Artist { name: "Second".into() }).await?;
-    let artist = pending.now_or_never().expect("a new write should resume the lookup")?;
-    assert_eq!(artist.name()?, "Second");
-    assert_eq!(album.artist()?.get()?.name()?, "Second");
-    drop(drain.next().await?.unwrap());
-    drop(artist);
-    assert!(matches!(album.artist()?.get(), Err(Error::MissingEntity)));
-    writer.finish().await?;
-    assert!(drain.next().await?.is_none());
     Ok(())
 }

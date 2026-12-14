@@ -1,19 +1,42 @@
 # Ankurah Stream
 
-A stream carries entities and the relationships between them.
-A sender can designate one entity as the **entry point** for following
-references, or send a list of entities without choosing an entry point.
+A stream carries entities and the relationships between them. Send a whole
+graph or just the part a recipient needs. The reader can accumulate that
+subgraph in memory or process entities as they arrive and release them.
 
-For example, a stream can contain an album and its artist. If the artist
-already has an entity ID, the sender can include just the album and a reference
-to the artist. The recipient can then look up the artist on a node that knows
-that ID.
+The sender can designate one entity as the **entry point** for following
+references. A list of independent entities needs no entry point.
+
+## Explore stream shapes
+
+Arrows show references. The bottom row shows stream order.
+
+```text
+   Tree           Diamond           List
+
+     A               A            A  B  C  D
+   ↙   ↘           ↙   ↘
+  B     C         B     C
+  ↓                ↘   ↙
+  D                  D
+
+ A B C D          A B C D         A B C D
+```
+
+- **Tree.** Start at A. Save each parent's child references, then `take()`
+  and drop the parent. With visits in stream order, the reader needs only
+  one entity in memory at a time.
+- **Diamond.** B and C both point to D. Keep D for the second path. If you
+  release it after the first visit, `get()` misses and awaiting the reference
+  waits for another write to D or the end of the stream.
+- **List.** Use `reader.drain()` and drop each item as you go. The writes
+  supply the order. The items need no references to one another.
 
 ## Send an album and read its artist
 
 Here the album is the entry point. Both entities are anonymous. We insert
 the artist first and use its handle to refer to it from the album.
-The two [mints](../evpack-cli/README.md) define the components and their
+The two [mints](https://github.com/ankurah/ankurah/blob/main/evpack-cli/README.md) define the components and their
 properties. They give Core and the stream the same IDs for those definitions.
 
 ```rust
@@ -90,7 +113,7 @@ pub struct FeaturedAlbum {
 # let (output, input) = tokio::io::duplex(4096);
 # let (sink, source) = (output.compat_write(), input.compat());
 // Connect the writer and reader to opposite ends of a pipe.
-let writer = stream::Writer::new(sink, &signer, SigningSchedule::Every(1));
+let writer = stream::Writer::new(sink, &signer, SigningSchedule::EACH);
 let reader = stream::Reader::new(source).with_required_signer(&trusted_key)?;
 
 let artist = writer.insert_entry_point(Artist { name: "Muse".into() }).await?;
@@ -147,7 +170,7 @@ references with handles from the destination writer before inserting it.
 
 To send the album first, reserve the artist’s slot with
 `let artist = writer.reserve().await?;`. Use `artist.r()` in the album,
-then call `writer.fill(artist, model).await?` when the artist is ready.
+then call `writer.fill(artist, component).await?` when the artist is ready.
 Reservations allocate local names without sending a record. You can write
 them in any order. For an artist with an entity ID, use `Ref::new(id)`
 directly. Both kinds of reference can point to an entity yet to arrive.
@@ -197,7 +220,8 @@ it or start reading.
   this position. Advancing the stream through other methods skips those events.
   `Event::Write` carries the fields supplied by one write.
   `Event::Complete` marks the end of the stream.
-- `reader.graph()` gives you a handle to the graph as it grows.
+- `reader.graph()` shares the graph as it grows. Its lookups only inspect
+  resident entities and never advance the stream.
 - `reader.read_all().await?` reads the rest of the stream and returns that
   same graph and the source positioned just after the stream. Drop other
   reader handles first. Views you already hold see the remaining writes.
@@ -264,9 +288,12 @@ awaiting a child. Waiting for a distant target can bring unrelated entities
 into memory. A reference alone keeps no target alive.
 
 Use `album.materialize()?` to get an `Album` with a plain `Ref<Artist>`.
-Use `artist_ref.get(&reader).await?` for a typed view. On a live or completed
-graph, `graph.resolve(&artist_ref)?` returns an untyped view immediately if
-the target is resident.
+Use `artist_ref.get(&reader).await?` to wait for the artist and get a typed
+view. On a live or completed graph, `graph.resolve(&artist_ref)?` returns
+an untyped view immediately if the target is resident. Views obtained from
+the graph see subsequent updates. Their reference getters can only follow
+resident targets, even when awaited. After you release the reader, existing
+views and captured references still see resident entities.
 
 On an untyped entity, `entity.get::<Album>()?` returns the album.
 Use `entity.get_opt::<Album>()?` when the component may be absent.
@@ -284,6 +311,10 @@ of the same entity. The writer rejects tuples that mix entities or transaction c
 Use `let views = artist.cast::<(ArtistView, LabelView)>()?;` followed by
 `writer.insert(&views).await?` or `writer.insert_entry_point(&views).await?`.
 
+Copying a view creates a new signed write. The outgoing component declaration
+sets `must_understand`. To preserve the sender’s requirements and signatures
+exactly, forward the original bytes.
+
 To save a stream entity in Core, import `ankurah::core::stream::StreamEntityExt`.
 
 - `album.save(&trx).await?` saves a typed stream view and returns a Core view.
@@ -291,7 +322,8 @@ To save a stream entity in Core, import `ankurah::core::stream::StreamEntityExt`
   on one entity and returns both Core views.
 
 Saving an anonymous entity creates a new Core entity. For an entity with an ID, Core
-returns the existing views and leaves their values unchanged. Use
+returns the existing views and leaves their values unchanged. Saving fails if
+Core cannot find the entity or any selected component. Use
 `entity.save_with::<Artist>(&trx, |artist| ...).await?` to edit an existing
 artist. The callback runs only for existing entities. Commit the transaction
 yourself. Neither saving nor inserting a view follows references.
@@ -328,13 +360,20 @@ You can still inspect the raw IDs and values without a catalog.
 `Writer::in_memory(&signer)` collects the bytes in a `Vec<u8>` and signs
 at the end. For a file or connection, pass a `futures::io::AsyncWrite` sink,
 the signing key, and a schedule to `Writer::new`. Each insertion waits for
-the sink to accept its bytes.
+the sink to accept its bytes. The writer flushes at checkpoints and finish.
 
-`SigningSchedule::OnFinish` is the default. Use `SigningSchedule::Every(n)`
-to sign every `n` updates, such as `Every(1)` to sign each update. The interval
-must be positive. Each insert, call to `add_components`, or separate entry point
+`SigningSchedule::OnFinish` is the default. Use `SigningSchedule::EACH`
+to sign each update, or `SigningSchedule::Every(n)` with a `NonZeroUsize`
+for a longer interval. Each insert, `add_components` or separate entry point
 designation counts once. A checkpoint flushes the output so a waiting reader
-can proceed.
+can proceed. The default limit of 1,024 signatures includes the final
+signature. For longer streams, increase the interval or raise the limit on
+both ends.
+
+`with_required_signer` gates publication of the preceding records. A key
+can sign a checkpoint without signing the end. To require that key to endorse
+the complete message, call `graph.require_final_signature(&key)?` after
+`read_all` and before acting on the contents.
 
 Calling `finish` immediately prevents further writes, even through cloned
 handles. Await it to sign the complete stream, flush the output, and get

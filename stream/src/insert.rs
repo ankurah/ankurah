@@ -55,6 +55,20 @@ pub trait IntoEntity<Kind> {
 pub struct Anonymous<C>(C);
 pub struct Identified<C>(C);
 
+// Core can implement IntoEntity for Borrowed<&V> with its own marker.
+// Rust's orphan rules prevent it from implementing the trait for &V directly.
+#[doc(hidden)]
+pub struct Borrowed<T>(pub T);
+
+impl<'a, V, K> IntoEntity<Borrowed<K>> for &'a V
+where Borrowed<&'a V>: IntoEntity<K>
+{
+    type Components = <Borrowed<&'a V> as IntoEntity<K>>::Components;
+    type Error = <Borrowed<&'a V> as IntoEntity<K>>::Error;
+
+    fn into_entity(self) -> Result<Insert<Self::Components>, Self::Error> { Borrowed(self).into_entity() }
+}
+
 impl<C: ComponentTuple, T: IntoComponentTuple<C>> IntoEntity<Anonymous<C>> for T {
     type Components = C;
     type Error = Error;

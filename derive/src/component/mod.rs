@@ -5,6 +5,7 @@ pub(crate) mod description;
 pub(crate) mod mint;
 pub(crate) mod mutable;
 pub(crate) mod schema;
+#[cfg(feature = "stream")]
 pub(crate) mod stream;
 #[cfg(all(feature = "uniffi", not(feature = "wasm")))]
 pub(crate) mod uniffi;

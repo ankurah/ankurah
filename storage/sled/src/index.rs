@@ -13,6 +13,8 @@ use crate::{error::IndexError, planner_integration::encode_tuple_values_with_key
 pub enum BuildStatus {
     NotBuilt,
     Building,
+    // Bincode discriminant 2 belongs to the old untagged reference encoding.
+    LegacyReady,
     Ready,
 }
 
@@ -179,12 +181,19 @@ impl Index {
         Ok(Some(key))
     }
     pub fn from_record(rec: IndexRecord, db: &Db, index_config_tree: Tree) -> Result<Self, IndexError> {
+        let status = match rec.build_status {
+            BuildStatus::LegacyReady if rec.spec.keyparts.iter().any(|part| part.value_type == ankurah_core::value::ValueType::Ref) => {
+                BuildStatus::NotBuilt
+            }
+            BuildStatus::LegacyReady => BuildStatus::Ready,
+            status => status,
+        };
         Ok(Self(Arc::new(IndexInner {
             id: rec.id,
             name: rec.name,
             spec: rec.spec,
             created_at_unix_ms: rec.created_at_unix_ms,
-            build_status: Mutex::new(rec.build_status),
+            build_status: Mutex::new(status),
             build_lock: Mutex::new(()),
             tree: db.open_tree(format!("index_{}", rec.id))?,
             index_config_tree,
@@ -250,9 +259,39 @@ impl Index {
 
         self.set_status(BuildStatus::Building);
         self.persist_snapshot()?;
+        // A rebuild can follow an encoding change or an interrupted backfill.
+        self.0.tree.clear().map_err(IndexError::from)?;
         self.backfill(db)?;
         self.set_status(BuildStatus::Ready);
         self.persist_snapshot()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ankurah_core::types::{
+        key_spec::{IndexKeyPart, KeySpec},
+        ValueType,
+    };
+
+    #[test]
+    fn reopened_reference_index_discards_untagged_keys() -> anyhow::Result<()> {
+        let db = sled::Config::new().temporary(true).open()?;
+        let config = db.open_tree("index_config")?;
+        let spec = KeySpec { keyparts: vec![IndexKeyPart::asc("id".to_owned(), ValueType::Ref)] };
+        let index = Index::new_from_spec(spec.clone(), &db, 0, config.clone())?;
+        index.tree().insert([9u8; 64], &[])?;
+        index.set_status(BuildStatus::LegacyReady);
+        index.persist_snapshot()?;
+        drop(index);
+
+        let manager = IndexManager::open(config.clone(), &db)?;
+        let (index, _) = manager.assure_index_exists(&spec, &db)?;
+        assert_eq!(index.id(), 0);
+        assert!(index.tree().is_empty());
+        assert_eq!(IndexManager::open(config, &db)?.indexes.read().unwrap()[&0].status(), BuildStatus::Ready);
         Ok(())
     }
 }

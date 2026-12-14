@@ -1,10 +1,12 @@
-use super::{Component, ComponentViews, Mutable, MutableBorrow};
+use super::{Component, ComponentViews, MutableBorrow};
 use crate::{
     context::Context,
     entity::{Entity, LocalTrxEntity},
     error::RetrievalError,
     property::PropertyAccessError,
     schema::{ComponentStructDescriptor, SystemEpoch},
+    transaction::Transaction,
+    ComponentId,
 };
 
 /// One component or a tuple of up to twelve components on a single entity.
@@ -18,7 +20,7 @@ pub trait Components: sealed::Sealed + Sized {
     fn views(entity: &Entity, context: &Context) -> Result<Self::Views, RetrievalError> { entity.cast(context) }
 
     #[doc(hidden)]
-    fn mutables<'trx, T: Mutable>(source: &MutableBorrow<'trx, T>) -> Result<Self::Mutables<'trx>, RetrievalError>;
+    fn mutables<'trx>(transaction: &'trx Transaction, entity: &LocalTrxEntity) -> Result<Self::Mutables<'trx>, RetrievalError>;
 }
 
 mod sealed {
@@ -27,6 +29,11 @@ mod sealed {
     pub trait Sealed {
         fn descriptors() -> Vec<&'static ComponentStructDescriptor>;
         fn initialize_fields(&self, entity: &LocalTrxEntity, epoch: SystemEpoch) -> Result<(), PropertyAccessError>;
+        fn initialize_new(&self, entity: &LocalTrxEntity, models: &[ComponentId], epoch: SystemEpoch) -> Result<(), PropertyAccessError> {
+            self.initialize_fields(entity, epoch)?;
+            entity.stage_memberships(models)?;
+            Ok(())
+        }
     }
 }
 
@@ -35,14 +42,20 @@ impl<C: Component> sealed::Sealed for C {
     fn initialize_fields(&self, entity: &LocalTrxEntity, epoch: SystemEpoch) -> Result<(), PropertyAccessError> {
         self.prepare_fields(epoch)?(entity)
     }
+    fn initialize_new(&self, entity: &LocalTrxEntity, models: &[ComponentId], epoch: SystemEpoch) -> Result<(), PropertyAccessError> {
+        self.initialize_new_entity(entity, models[0], epoch)
+    }
 }
 
 impl<C: Component> Components for C {
     type Views = C::View;
     type Mutables<'trx> = MutableBorrow<'trx, C::Mutable>;
 
-    fn mutables<'trx, T: Mutable>(source: &MutableBorrow<'trx, T>) -> Result<Self::Mutables<'trx>, RetrievalError> {
-        MutableBorrow::new(source.transaction, source.entity().clone())
+    fn mutables<'trx>(transaction: &'trx Transaction, entity: &LocalTrxEntity) -> Result<Self::Mutables<'trx>, RetrievalError> {
+        if !entity.belongs_to(transaction) {
+            return Err(PropertyAccessError::Uncommitted.into());
+        }
+        MutableBorrow::new(transaction, entity.clone())
     }
 }
 
@@ -61,8 +74,8 @@ macro_rules! components {
             type Views = ($($name::View,)+);
             type Mutables<'trx> = ($(MutableBorrow<'trx, $name::Mutable>,)+);
 
-            fn mutables<'trx, T: Mutable>(source: &MutableBorrow<'trx, T>) -> Result<Self::Mutables<'trx>, RetrievalError> {
-                Ok(($($name::mutables(source)?,)+))
+            fn mutables<'trx>(transaction: &'trx Transaction, entity: &LocalTrxEntity) -> Result<Self::Mutables<'trx>, RetrievalError> {
+                Ok(($($name::mutables(transaction, entity)?,)+))
             }
         }
     };

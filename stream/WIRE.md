@@ -55,10 +55,12 @@ big endian); 3 = f64 (exact IEEE-754 bits, big endian); 4 = bool (one flag byte)
 9 = canonical JSON UTF-8; 10 = anonymous slot u32. Variable-width values occupy
 all their remaining value bytes. Floats compare their exact bits, including signed
 zero and NaN payloads. JSON is compact, object keys are recursively sorted by
-Rust UTF-8 string order, and scalar spellings use serde_json's serializer. A reader
-re-encodes JSON and refuses noncanonical bytes. JSON is limited to 64 nested containers, including empty containers.
-JSON parsing uses serde_json's float-roundtrip conversion so encoded f64 values
-are recovered exactly.
+Rust UTF-8 string order, and strings use serde_json escaping. Write integers
+in the i64 or u64 range as decimal digits. For every other number, use the
+shortest round-tripping finite binary64 spelling produced by Ryū, including
+the decimal point for `1.0` and the sign for `-0.0`. Readers parse with
+float-roundtrip precision and reject any spelling that changes on re-encoding.
+JSON is limited to 64 nested containers, including empty containers.
 
 Tag 6 identifies a target by entity ID, whether or not that entity appears
 in the stream. Tag 10 identifies a slot in this stream. The reader uses

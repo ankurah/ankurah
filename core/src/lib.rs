@@ -3,14 +3,6 @@ pub use ankurah_core_types::collation;
 pub mod connector;
 pub mod context;
 pub mod entity;
-#[cfg(feature = "stream")]
-pub mod stream;
-#[cfg(not(feature = "stream"))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __impl_core_view_insert {
-    ($view:ident, $component:ident) => {};
-}
 pub mod error;
 #[cfg(not(feature = "bench-internals"))]
 pub(crate) mod event_dag;
@@ -39,6 +31,8 @@ pub mod retrieval;
 pub mod selection;
 pub mod session;
 pub mod storage;
+#[cfg(feature = "stream")]
+pub mod stream;
 pub mod sync;
 pub mod system;
 pub mod task;

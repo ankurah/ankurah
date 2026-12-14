@@ -2,8 +2,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 /// Generate the Mutable struct and all its implementations
-pub fn mutable_impl(model: &crate::component::description::ComponentDescription) -> TokenStream {
-    let Some(core) = model.core_path() else { return quote! {} };
+pub fn mutable_impl(model: &crate::component::description::ComponentDescription, core: &syn::Path) -> TokenStream {
     let core_types = model.core_types_path();
     let mutable_name = model.mutable_name();
     let name = model.name();
@@ -28,31 +27,27 @@ pub fn mutable_impl(model: &crate::component::description::ComponentDescription)
     #[cfg(not(any(feature = "wasm", feature = "uniffi")))]
     let (struct_attributes, field_attributes) = (quote! {}, quote! {});
 
-    // Generate WASM getter methods and wrapper definitions for custom types
-    let (wasm_getter_impl, wasm_custom_wrappers) = if cfg!(feature = "wasm") && !model.no_ffi() {
+    #[cfg(feature = "wasm")]
+    let wasm_impl = (!model.no_ffi()).then(|| {
         let getter_methods = model.mutable_wasm_getters();
         let custom_wrappers = model.custom_active_type_wrappers();
-        (
-            quote! {
-                #[wasm_bindgen]
-                impl #mutable_name {
-                    #[wasm_bindgen(getter, js_name = "id")]
-                    pub fn wasm_id(&self) -> #core_types::EntityId { self.entity.id() }
+        quote! {
+            #(#custom_wrappers)*
+            #[wasm_bindgen]
+            impl #mutable_name {
+                #[wasm_bindgen(getter, js_name = "id")]
+                pub fn wasm_id(&self) -> #core_types::EntityId { self.entity.id() }
 
-                    /// A View of this entity, which stays readable after commit.
-                    #[wasm_bindgen(js_name = "read")]
-                    pub fn wasm_read(&self) -> Result<#view_name, JsValue> { Ok(#core::component::Mutable::read(self)?) }
+                /// A view that stays readable after commit.
+                #[wasm_bindgen(js_name = "read")]
+                pub fn wasm_read(&self) -> Result<#view_name, JsValue> { Ok(#core::component::Mutable::read(self)?) }
 
-                    #(#getter_methods)*
-                }
-            },
-            quote! {
-                #(#custom_wrappers)*
-            },
-        )
-    } else {
-        (quote! {}, quote! {})
-    };
+                #(#getter_methods)*
+            }
+        }
+    });
+    #[cfg(not(feature = "wasm"))]
+    let wasm_impl = quote! {};
 
     let expanded = quote! {
         // Core Mutable struct (no lifetime, owned transaction entity)
@@ -102,12 +97,7 @@ pub fn mutable_impl(model: &crate::component::description::ComponentDescription)
             }
         }
 
-        // WASM wrapper types for custom types (auto-generated for types not in provided_wrapper_types)
-        #wasm_custom_wrappers
-
-        // WASM getter methods implementation (only generated when wasm feature is enabled)
-        #wasm_getter_impl
-
+        #wasm_impl
     };
 
     expanded

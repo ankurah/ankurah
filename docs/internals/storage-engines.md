@@ -110,14 +110,14 @@ Queries do not create associations merely by scanning a materialization:
 anything returned by that materialization is already associated. In the
 current protocol, only an attested `Membership::Add` operation creates an
 association, either in the genesis event or in a later event that adds a
-model to an existing entity. A typed API for that addition is still open
-(#412).
+component to an existing entity. Use `MutableBorrow::add_components` to add
+one component or a tuple of components in a transaction.
 
 ## Catalog resolver and physical names
 
 The node injects a weak `CatalogResolver` into the storage engine during node
-construction. The engine decides when and where to use it. SQL and IndexedDB
-engines consult it only when a durable physical-name lookup misses:
+construction. The engine decides when and where to use it. SQL and Sled can consult its cached property types when planning a sort.
+SQL and IndexedDB also consult it when a durable physical-name lookup misses.
 
 - `ComponentId -> materialization name`, seeded from the registered model name;
 - `(ComponentId, PropertyId) -> physical field`, seeded from the registered
@@ -197,8 +197,11 @@ registers the function with `ankurah_storage_sqlite::register_id_bytes`.
 
 Sled keys entities by the bytes. IndexedDB filters and sorts ids in memory.
 
-Only an entity's own `id` is covered. An engine can still compare or sort an
-id-valued property by its text where the in-memory evaluator uses its bytes.
+Reference properties sort by target kind, binary identity and numeric slot.
+A text column would order slot 10 before slot 2. When an index cannot
+supply reference order, the engine compares typed values before applying
+`LIMIT`. Sled rebuilds older reference indexes on first use to include
+the target kind in each key.
 
 `EntityId::base64_prefix_range` gives the first and last id whose text starts
 with a prefix, so a prefix search is a fetch of `id >= first AND id <= last`.

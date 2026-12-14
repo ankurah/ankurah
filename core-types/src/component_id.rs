@@ -3,17 +3,17 @@ use std::fmt;
 
 use crate::EntityId;
 
-/// A built-in model's logical identity. Variant order is part of the bincode
+/// A built-in component's logical identity. Variant order is part of the bincode
 /// contract; append variants, never reorder them without a protocol bump.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, strum::IntoStaticStr)]
 pub enum SystemComponent {
-    /// The singleton system-configuration model.
+    /// The singleton system-configuration component.
     System,
-    /// Catalog entities that define registered models.
+    /// Catalog entities that define registered components.
     Model,
     /// Catalog entities that define registered properties.
     Property,
-    /// Catalog entities that associate properties with models.
+    /// Catalog entities that associate properties with components.
     ModelProperty,
 }
 
@@ -41,15 +41,15 @@ impl fmt::Display for SystemComponent {
     }
 }
 
-/// The durable address of a model. Registered models use their real catalog
+/// The durable address of a component. Registered components use their real catalog
 /// entity id; built-ins use a closed logical identity, never a magic id.
 /// Human-readable serialization uses Display/FromStr; binary serialization retains the enum tags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, strum::Display)]
 pub enum ComponentId {
-    /// A user-registered model, identified by its catalog entity.
+    /// A user-registered component, identified by its catalog entity.
     #[strum(transparent)]
     EntityId(EntityId),
-    /// A built-in model with a closed logical identity.
+    /// A built-in component with a closed logical identity.
     #[strum(to_string = "system:{0}")]
     System(SystemComponent),
 }
@@ -107,12 +107,12 @@ impl<'de> serde::de::Visitor<'de> for ComponentIdVisitor {
 }
 
 impl ComponentId {
-    /// Construct the model identity for a registered catalog entity.
+    /// Construct the component identity for a registered catalog entity.
     pub const fn entity_id(id: EntityId) -> Self { Self::EntityId(id) }
-    /// Construct the identity for a built-in system model.
+    /// Construct the identity for a built-in system component.
     pub const fn system(model: SystemComponent) -> Self { Self::System(model) }
 
-    /// Return the catalog entity identity for a registered model.
+    /// Return the catalog entity identity for a registered component.
     pub const fn as_entity_id(&self) -> Option<&EntityId> {
         match self {
             Self::EntityId(id) => Some(id),
@@ -120,7 +120,7 @@ impl ComponentId {
         }
     }
 
-    /// Return the built-in identity when this is a system model.
+    /// Return the built-in identity when this is a system component.
     pub const fn system_model(&self) -> Option<SystemComponent> {
         match self {
             Self::EntityId(_) => None,

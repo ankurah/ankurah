@@ -2,7 +2,7 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{parse_macro_input, DeriveInput};
 
-pub fn derive_property_impl(input: TokenStream) -> TokenStream {
+pub fn derive_property_impl(input: TokenStream, _wasm: bool) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = input.ident.clone();
     let mut no_ffi = false;
@@ -57,24 +57,11 @@ pub fn derive_property_impl(input: TokenStream) -> TokenStream {
         }
     };
 
-    // Generate WASM wrapper types for this custom type
-    let wrapper_impl = if no_ffi || !cfg!(feature = "core") {
-        quote! {}
-    } else {
-        match crate::wrapper_macros::impl_wrapper_type_impl(&syn::Type::Path(syn::TypePath {
-            qself: None,
-            path: syn::Path::from(name.clone()),
-        })) {
-            Ok(tokens) => tokens,
-            Err(_) => quote! {}, // If wrapper generation fails, just skip it
-        }
-    };
-
-    let expanded: proc_macro::TokenStream = quote! {
-        #property_impl
-        #wrapper_impl
+    #[cfg(feature = "wasm")]
+    if _wasm && !no_ffi {
+        let ty = syn::parse_quote!(#name);
+        let wrappers = crate::wrapper_macros::custom(&ty).unwrap_or_else(syn::Error::into_compile_error);
+        return quote!(#property_impl #wrappers).into();
     }
-    .into();
-
-    expanded
+    property_impl.into()
 }

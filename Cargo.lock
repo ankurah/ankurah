@@ -240,6 +240,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ankurah-derive-tests"
+version = "0.10.0"
+dependencies = [
+ "ankurah",
+ "ankurah-core",
+ "ankurah-derive",
+ "ankurah-stream",
+]
+
+[[package]]
 name = "ankurah-digest-tree"
 version = "0.10.0"
 dependencies = [
@@ -561,6 +571,7 @@ dependencies = [
  "ed25519-dalek",
  "event-listener",
  "futures",
+ "ryu",
  "serde_json",
  "sha2",
  "thiserror 2.0.17",

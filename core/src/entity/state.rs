@@ -143,6 +143,26 @@ impl EntityState {
         self.inner.read().unwrap().backends.values().flat_map(|backend| backend.property_values()).collect()
     }
 
+    /// Capture selected fields and their memberships across one committed version.
+    /// Callers perform property conversions only after the lock is released.
+    #[cfg(feature = "stream")]
+    pub(super) fn read_components(
+        &self,
+        components: &[ComponentId],
+        fields: &mut BTreeMap<(&str, PropertyId), Option<Value>>,
+    ) -> Result<(), ComponentId> {
+        let state = self.inner.read().unwrap();
+        for id in components {
+            if !state.memberships.contains(id) {
+                return Err(*id);
+            }
+        }
+        for ((backend, id), value) in fields {
+            *value = state.backends.get(*backend).and_then(|b| b.property_value(id));
+        }
+        Ok(())
+    }
+
     pub(super) fn read_property(&self, backend: &str, property: &PropertyId) -> Option<Value> {
         self.inner.read().unwrap().backends.get(backend).and_then(|backend| backend.property_value(property))
     }

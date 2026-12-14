@@ -20,6 +20,7 @@ members = [
     "extensions/*",
     "storage/*",
     "tests",
+    "tests/derive-features",
     "tests-uniffi",
     "tests-wasm/bindings",
     "ankurah",

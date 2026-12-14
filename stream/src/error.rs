@@ -4,7 +4,7 @@ use ankurah_core_types::{EntityId, PropertyError};
 pub enum Error {
     #[error("stream writer is sealed")]
     Closed,
-    #[error("stream writer failed or an accepted operation was canceled")]
+    #[error("stream processing failed or an accepted write was canceled")]
     Failed,
     #[error("stream I/O: {0}")]
     Io(#[from] std::io::Error),
@@ -36,7 +36,7 @@ pub enum Error {
     InvalidSignature,
     #[error("the stream ended with data not covered by the required signer")]
     MissingSignature,
-    #[error("the required signer has not signed this complete stream")]
+    #[error("missing final signature for the complete stream")]
     MissingFinalSignature,
 }
 

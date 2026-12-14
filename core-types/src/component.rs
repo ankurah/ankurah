@@ -19,7 +19,7 @@ pub trait BaseComponent: Sized {
 pub trait ComponentSet: Sized {
     /// The tuple of components to read together.
     type Tuple;
-    /// Return the requested model or tuple of models.
+    /// Return the requested component or tuple of components.
     fn from_tuple(components: Self::Tuple) -> Self;
 }
 
@@ -43,7 +43,7 @@ macro_rules! component_sets {
 }
 component_sets!(A, B, C, D, E, F, G, H, I, J, K, L);
 
-/// A component's field definitions and the model ID resolved for each node.
+/// A component's field definitions and the component ID resolved for each node.
 #[derive(Debug)]
 pub struct ComponentStructDescriptor {
     /// Source-level catalog registration label.
@@ -62,7 +62,7 @@ pub struct ComponentStructDescriptor {
     pub build_id: [u8; 16],
     /// Whether a reader must understand this component before acting on its representation.
     pub must_understand: bool,
-    /// Catalog model ID for each epoch, or a fixed system model.
+    /// Catalog component ID for each epoch, or a fixed system component.
     pub resolved: PerEpochOnceCell<ComponentId>,
 }
 

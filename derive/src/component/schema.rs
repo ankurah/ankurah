@@ -22,6 +22,7 @@ pub fn validate_schema_attrs(model: &ComponentDescription) -> syn::Result<()> {
         ));
     }
 
+    let mut property_ids = std::collections::BTreeSet::new();
     let mut property_names = std::collections::BTreeSet::new();
     for field in model.active_fields() {
         let ident = field.ident.as_ref().expect("named field");
@@ -29,11 +30,16 @@ pub fn validate_schema_attrs(model: &ComponentDescription) -> syn::Result<()> {
         if !property_names.insert(name.clone()) {
             return Err(syn::Error::new(ident.span(), format!("duplicate property name '{name}' after lowercasing")));
         }
-        if let Some(mint) = model.mint() {
-            minted_property(mint, field)?;
-        }
-        if let Some(id) = property_str_attr(&field.attrs, "id")? {
+        let id = if let Some(mint) = model.mint() {
+            minted_property(mint, field)?.id.to_base64()
+        } else if let Some(id) = property_str_attr(&field.attrs, "id")? {
             validate_explicit_id(&id).map_err(|msg| syn::Error::new(field.ty.span(), msg))?;
+            id
+        } else {
+            continue;
+        };
+        if !property_ids.insert(id) {
+            return Err(syn::Error::new(ident.span(), "two fields of one component cannot share a property ID"));
         }
     }
 
@@ -308,6 +314,20 @@ fn validate_explicit_id(s: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_fields_cannot_initialize_the_same_property() {
+        let input = syn::parse_quote! {
+            struct Artist {
+                #[property(id = "U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w")]
+                name: String,
+                #[property(id = "U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w")]
+                alias: String,
+            }
+        };
+        let model = ComponentDescription::parse(&input, None).unwrap();
+        assert!(validate_schema_attrs(&model).unwrap_err().to_string().contains("share a property ID"));
+    }
 
     #[test]
     fn duplicate_property_ids_are_rejected() {

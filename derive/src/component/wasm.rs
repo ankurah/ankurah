@@ -339,6 +339,10 @@ pub fn wasm_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident)
                 self.0.get(ctx).await.map_err(|e| JsValue::from(e.to_string()))
             }
 
+            /// The serialized reference, including its scope for a stream slot.
+            #[wasm_bindgen(getter, js_name = refTarget)]
+            pub fn ref_target(&self) -> String { self.0.target().to_string() }
+
             /// Get the raw EntityId
             #[wasm_bindgen(getter)]
             pub fn id(&self) -> Result<::ankurah::proto::EntityId, JsValue> {

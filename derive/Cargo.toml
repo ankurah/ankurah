@@ -9,7 +9,7 @@ homepage      = "https://github.com/ankurah/ankurah"
 repository    = "https://github.com/ankurah/ankurah"
 
 [features]
-# The facade selects the views. Internal users of this crate supply paths directly.
+# The facade selects the views. Explicit paths only change where their types live.
 default = []
 core    = []             # Core views and mutables
 stream  = []             # Read-only stream views

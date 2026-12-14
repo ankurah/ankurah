@@ -67,15 +67,11 @@ fn canceled_or_invalid_checkpoint_cannot_release_buffered_data() {
 }
 
 #[test]
-#[should_panic(expected = "signing interval must be positive")]
-fn zero_signing_interval_is_invalid() { Writer::new(Vec::new(), &key(1), SigningSchedule::Every(0)); }
-
-#[test]
 fn scheduled_checkpoints_count_successful_updates_since_the_last_signature() {
     block_on(async {
         let sink = Sink::new();
         let probe = sink.0.clone();
-        let writer = Writer::new(sink, &key(1), SigningSchedule::Every(2));
+        let writer = Writer::new(sink, &key(1), SigningSchedule::Every(std::num::NonZeroUsize::new(2).unwrap()));
         writer.set_id(StreamId::random()).await.unwrap();
         let entity = writer.insert(Text("first".into())).await.unwrap();
         assert_eq!(probe.lock().unwrap().flushes, 0);
@@ -99,7 +95,7 @@ fn scheduled_signature_limits_are_checked_before_writing_the_update() {
         let sink = Sink::new();
         let probe = sink.0.clone();
         let limits = Limits { frame_bytes: 145, ..Limits::default() };
-        let writer = Writer::new(sink, &key(1), SigningSchedule::Every(1)).with_limits(limits).unwrap();
+        let writer = Writer::new(sink, &key(1), SigningSchedule::EACH).with_limits(limits).unwrap();
         assert!(matches!(writer.insert_entry_point(()).await, Err(Error::Limit("frame bytes"))));
         assert!(probe.lock().unwrap().bytes.is_empty());
     });
@@ -175,7 +171,7 @@ fn final_signers_are_independent_and_policy_counts_actual_endorsements() {
         stream.insert_entry_point(Text("entry".into())).await.unwrap();
         let bytes = stream.finish_with_signers(&[&b]).await.unwrap();
         let (graph, _) = Reader::new(Cursor::new(bytes.clone())).read_all().await.unwrap();
-        graph.require_final_signature(&a.verifying_key().to_bytes()).unwrap();
+        graph.require_final_signature(&a.verifying_key()).unwrap();
         graph.require_final_signature(&b.verifying_key().to_bytes()).unwrap();
         assert_eq!(graph.signatures()[0].boundary(), graph.signatures()[1].boundary());
         let signature = frames(&bytes).into_iter().find(|r| bytes[r.start] == 128).unwrap();
@@ -355,7 +351,7 @@ fn version_one_bytes_match_independently_constructed_sha256_and_openssl_signatur
 #[tokio::test]
 async fn signature_budget_always_leaves_room_to_finish() -> Result<(), Box<dyn std::error::Error>> {
     let limits = Limits { signatures: 2, ..Limits::default() };
-    let writer = Writer::new(Vec::new(), &key(1), SigningSchedule::Every(1)).with_limits(limits)?;
+    let writer = Writer::new(Vec::new(), &key(1), SigningSchedule::EACH).with_limits(limits)?;
     let entry = writer.insert_entry_point(Text("accepted".into())).await?;
     assert!(matches!(entry.add_components(Text("over budget".into())).await, Err(Error::Limit("signatures"))));
     assert!(matches!(writer.sign_with(&key(2)).await, Err(Error::Limit("signatures"))));

@@ -136,10 +136,22 @@ fn canceled_finish_during_trailer_or_flush_never_recovers_locally() {
 }
 #[test]
 fn dropping_writer_closes_retained_handles() {
-    let stream = Writer::in_memory(&key(1));
-    let handle = block_on(stream.insert_entry_point(())).unwrap();
-    drop(stream);
-    assert!(matches!(block_on(handle.add_components(())), Err(Error::Closed)));
+    for pending in [false, true] {
+        let sink = Sink::new();
+        let probe = sink.0.clone();
+        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+        let handle = block_on(stream.insert_entry_point(())).unwrap();
+        let mut update = Box::pin(handle.add_components(()));
+        if pending {
+            probe.lock().unwrap().pending_after = Some(0);
+            assert!(poll(update.as_mut()).is_pending());
+        }
+        drop(stream);
+        assert_eq!(probe.lock().unwrap().drops, usize::from(!pending));
+        drop(update);
+        assert_eq!(probe.lock().unwrap().drops, 1);
+        assert!(matches!(block_on(handle.add_components(())), Err(Error::Closed)));
+    }
 }
 #[test]
 fn canceled_reads_resume_at_every_header_and_payload_boundary() {
@@ -232,4 +244,17 @@ fn canceled_finish_releases_its_sink_after_an_inflight_add_unlocks() {
             assert!(matches!(block_on(entity.add_components(())), Err(Error::Failed)));
         }
     }
+}
+
+#[test]
+fn exhausted_write_budget_rejects_the_next_header_before_reading_its_body() {
+    block_on(async {
+        let writer = Writer::in_memory(&key(1));
+        writer.insert(()).await.unwrap();
+        writer.insert(()).await.unwrap();
+        let bytes = writer.finish().await.unwrap();
+        let second = frames(&bytes).into_iter().filter(|r| bytes[r.start] == 2).nth(1).unwrap();
+        let reader = Reader::new(&bytes[..second.start + 5]).with_limits(Limits { entities: 1, ..Limits::default() }).unwrap();
+        assert!(matches!(reader.read_all().await, Err(Error::Limit("entities"))));
+    });
 }

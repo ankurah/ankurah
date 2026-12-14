@@ -97,6 +97,16 @@ impl Entity {
         self.with_state(|state| state.read_property(backend, property))
     }
 
+    #[cfg(feature = "stream")]
+    pub(crate) fn read_components(
+        &self,
+        components: &[ComponentId],
+        fields: &mut std::collections::BTreeMap<(&str, PropertyId), Option<Value>>,
+    ) -> Result<(), RetrievalError> {
+        self.with_state(|state| state.read_components(components, fields))?
+            .map_err(|model_id| RetrievalError::MissingComponent { entity_id: self.id(), model_id })
+    }
+
     pub fn broadcast(&self) -> &Broadcast {
         match &self.0 {
             Handle::Resident(entity) => &entity.state.broadcast,
