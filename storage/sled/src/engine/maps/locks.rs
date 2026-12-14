@@ -85,6 +85,9 @@ impl MapLocks {
     /// lock.
     pub(in crate::engine) async fn share_reset(&self) -> OwnedRwLockReadGuard<()> { Arc::clone(&self.reset).read_owned().await }
 
+    /// The stable gate for individual query calls made by a retained state snapshot.
+    pub(in crate::engine) fn reset_lock(&self) -> Arc<RwLock<()>> { self.reset.clone() }
+
     /// Wait until every transaction, snapshot and native write sharing the
     /// reset lock has ended, then hold it exclusively.
     pub(crate) async fn hold_reset(&self) -> RwLockWriteGuard<'_, ()> { self.reset.write().await }
