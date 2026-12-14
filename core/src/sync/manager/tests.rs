@@ -1,4 +1,4 @@
-//! The manager's public open/view API, residency, and caller-owned maintenance.
+//! Query-driven residency and reconciliation from canonical storage.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,11 +11,10 @@ use futures::TryStreamExt;
 
 use super::*;
 use crate::property::backend::{lww::LWWBackend, PropertyBackend};
-use crate::selection::filter::{Error as FilterError, Filterable};
 use crate::storage::StorageTransaction;
-use crate::sync::EntityVersion;
 use crate::test_utils::TestStorage;
 
+mod continuation;
 mod lifetime;
 mod maintenance;
 mod opening;
@@ -30,24 +29,6 @@ struct Version {
     score: i64,
     active: Option<bool>,
     head: Clock,
-}
-
-impl EntityVersion for Version {
-    fn id(&self) -> EntityId { self.id }
-    fn head(&self) -> Clock { self.head.clone() }
-}
-
-impl Filterable for Version {
-    fn is_member_of(&self, selected: &ComponentId) -> Result<bool, FilterError> { Ok(*selected == model()) }
-
-    fn value(&self, property: &PropertyId) -> Option<Value> {
-        match *property {
-            PropertyId::Id => Some(Value::Ref(self.id)),
-            property if property == score() => Some(Value::I64(self.score)),
-            property if property == active() => self.active.map(Value::Bool),
-            _ => None,
-        }
-    }
 }
 
 impl Version {
@@ -148,15 +129,14 @@ impl<G: DigestGroup> Fixture<G> {
         Ok(())
     }
 
-    /// Canonical states, tree writes, storage commit and cache publication
-    /// share one publication turn.
+    /// Commit canonical state, then reconcile before releasing publication.
     async fn commit(&self, changes: &[(Option<Version>, Option<Version>)]) -> anyhow::Result<()> {
         let _publication = self.publication.lock().await;
         let mut trx = self.storage.transaction();
         write_versions(&mut trx, changes).await?;
-        let applied = self.manager.apply(&mut trx, changes).await?;
-        assert!(applied.refused().is_empty() && applied.retired().is_empty());
-        applied.landed(&trx.commit().await?.committed()?);
+        self.manager.invalidate();
+        trx.commit().await?.committed()?;
+        self.manager.maintain_locked(false).await?;
         Ok(())
     }
 }

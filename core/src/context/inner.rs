@@ -88,6 +88,7 @@ where
         let entities = if !node.durable {
             node.fetch_from_peer(args.selection, &cdata).await
         } else {
+            let _digest_tree = node.digest_tree(args.selection.clone()).await?;
             let states = node.storage.fetch_states(&args.selection).await?;
 
             let mut entities = Vec::new();
@@ -152,6 +153,10 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
     async fn fetch_entities(&self, args: MatchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
         let node = self.node.upgrade()?;
         self.fetch_entities_with_node(node, args).await
+    }
+
+    async fn digest_tree(&self, selection: ankql::ast::Selection<Resolved>) -> Result<Box<dyn Send + Sync>, RetrievalError> {
+        self.node.upgrade()?.digest_tree(selection).await
     }
 
     /// Validate and commit the transaction, then publish its entity changes.

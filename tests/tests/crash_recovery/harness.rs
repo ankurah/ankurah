@@ -187,6 +187,13 @@ impl<E: StorageEngine + CrashFlushable + 'static> StorageEngine for CrashStorage
 
     async fn map_snapshot(&self, locks: &[LockName]) -> Result<E::Snapshot, RetrievalError> { self.inner.map_snapshot(locks).await }
 
+    async fn state_snapshot(
+        &self,
+        scan: ankurah::core::storage::StateScan<'_>,
+    ) -> Result<Box<dyn ankurah::core::storage::StateSnapshot>, RetrievalError> {
+        self.inner.state_snapshot(scan).await
+    }
+
     async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError> { self.inner.get_state(id).await }
 
     async fn fetch_states(

@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(crate) mod maps;
 pub(crate) mod query;
+pub(crate) mod state;
 mod transaction;
 pub use maps::{IndexedDbMapSnapshot, MapError};
 pub use transaction::IndexedDbTransaction;
@@ -296,20 +297,28 @@ impl StorageEngine for IndexedDBStorageEngine {
         Ok(IndexedDbMapSnapshot::new(self.db.clone(), locks))
     }
 
+    async fn state_snapshot(
+        &self,
+        scan: ankurah_core::storage::StateScan<'_>,
+    ) -> Result<Box<dyn ankurah_core::storage::StateSnapshot>, RetrievalError> {
+        Ok(Box::new(state::IndexedDbStateSnapshot::begin(self, scan).await?))
+    }
+
     async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError> { load_state(&self.db, id).await }
 
     async fn fetch_states(
         &self,
         selection: &ankql::ast::Selection<ankql::ast::Resolved>,
     ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-        let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
+        let selection = ankurah_storage_common::selection::deterministic_limit_order(selection);
+        let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(&selection);
         if let Some((model, selection)) = plan.indexed_materialization() {
             if registered_materialization_name(&self.db, &model).await?.is_none() {
                 return Ok(Vec::new());
             }
             return self.materialization(&model).await?.fetch_states(&selection).await;
         }
-        query::fetch(&self.db, selection).await
+        query::fetch(&self.db, &selection).await
     }
 
     async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
@@ -378,6 +387,8 @@ impl StorageEngine for IndexedDBStorageEngine {
             for name in ["entities", "materializations", "events", "entity_models", "property_columns", MODEL_REGISTRATIONS_STORE] {
                 store_names.push(&name.into());
             }
+            store_names.push(&state::CHANGES.into());
+            store_names.push(&state::META.into());
             if empties_maps {
                 for name in maps::STORES {
                     store_names.push(&name.into());
@@ -390,6 +401,8 @@ impl StorageEngine for IndexedDBStorageEngine {
             for name in ["entities", "materializations", "events", "entity_models", "property_columns", MODEL_REGISTRATIONS_STORE] {
                 transaction.object_store(name).require("get store for reset")?.clear().require("clear store")?;
             }
+            transaction.object_store(state::CHANGES).require("get state change store")?.clear().require("clear state changes")?;
+            state::reset(&transaction)?;
             if empties_maps {
                 maps::reset(&transaction)?;
             }

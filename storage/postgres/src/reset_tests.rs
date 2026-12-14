@@ -70,8 +70,8 @@ async fn cancelled_native_commit_finishes_before_reset() -> anyhow::Result<()> {
         // finish. Reset must cover either outcome after its caller disappears.
         gate.batch_execute("COMMIT").await?;
         timeout(HANG, resetting).await??;
-        let entities: Option<String> = inspector.query_one("SELECT to_regclass('_ankurah_entity')::text", &[]).await?.get(0);
-        assert!(entities.is_none(), "reset should drop the entity table");
+        let entities: i64 = inspector.query_one(r#"SELECT count(*) FROM "_ankurah_entity""#, &[]).await?.get(0);
+        assert_eq!(entities, 0, "reset should empty the entity table");
         let events: Option<String> = inspector.query_one("SELECT to_regclass('_ankurah_event')::text", &[]).await?.get(0);
         assert!(events.is_none(), "reset should drop the event table");
         let maps: i64 = inspector.query_one(r#"SELECT count(*) FROM "_ankurah_map""#, &[]).await?.get(0);

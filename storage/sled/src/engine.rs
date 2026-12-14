@@ -24,6 +24,7 @@ mod maps;
 mod query;
 #[cfg(test)]
 mod reset_tests;
+pub(crate) mod state;
 mod transaction;
 use maps::MapLocks;
 pub use maps::SledMapSnapshot;
@@ -121,6 +122,13 @@ impl StorageEngine for SledStorageEngine {
         Ok(SledMapSnapshot::begin(self, locks).await)
     }
 
+    async fn state_snapshot(
+        &self,
+        scan: ankurah_core::storage::StateScan<'_>,
+    ) -> Result<Box<dyn ankurah_core::storage::StateSnapshot>, RetrievalError> {
+        Ok(Box::new(state::SledStateSnapshot::begin(self, scan).await?))
+    }
+
     async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> { SledStorageEngine::list_models(self) }
 
     async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError> {
@@ -143,7 +151,8 @@ impl StorageEngine for SledStorageEngine {
         &self,
         selection: &ankql::ast::Selection<ankql::ast::Resolved>,
     ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-        let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
+        let selection = ankurah_storage_common::selection::deterministic_limit_order(selection);
+        let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(&selection);
         // Queries can open materialization trees or create/backfill indexes.
         // Their native workers keep this stable gate across database resets.
         let reset = self.map_locks.share_reset().await;
@@ -158,7 +167,7 @@ impl StorageEngine for SledStorageEngine {
             };
         }
         let database = self.database.lock().unwrap().clone();
-        query::fetch(database, selection.clone(), reset).await
+        query::fetch(database, selection.into_owned(), reset).await
     }
 
     async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
@@ -195,9 +204,12 @@ impl StorageEngine for SledStorageEngine {
         let _reset = self.map_locks.hold_reset().await;
         let mut any_deleted = false;
 
-        // Get all tree names and drop them
         {
-            let database = self.database.lock().unwrap();
+            let mut database = self.database.lock().unwrap();
+            let previous = database.clone();
+            // State snapshots and commits use the same guard, so neither
+            // observes a reset part way through its canonical stores.
+            let _state = previous.index_manager.mutation_lock.lock().unwrap();
             let tree_names = database.db.tree_names();
 
             // Drop each tree
@@ -214,15 +226,9 @@ impl StorageEngine for SledStorageEngine {
                     }
                 }
             }
-        }
-
-        // Recreate the Database to ensure all tree references are fresh
-        {
-            let mut database_guard = self.database.lock().unwrap();
-            let old_database = database_guard.clone();
-            let new_database = Database::open(old_database.db.clone())
-                .map_err(|e| MutationError::General(Box::new(std::io::Error::other(e.to_string()))))?;
-            *database_guard = Arc::new(new_database);
+            let new_database =
+                Database::open(previous.db.clone()).map_err(|e| MutationError::General(Box::new(std::io::Error::other(e.to_string()))))?;
+            *database = Arc::new(new_database);
         }
 
         Ok(any_deleted)

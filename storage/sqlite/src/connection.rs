@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rusqlite::Connection;
-use tokio::sync::{Mutex, OwnedRwLockReadGuard, RwLock};
+use tokio::sync::{Mutex, OnceCell, OwnedRwLockReadGuard, RwLock};
 
 use crate::error::SqliteError;
 
@@ -17,18 +17,17 @@ pub enum SqliteConfig {
     Memory,
 }
 
-/// A wrapper around a SQLite connection that can be used with bb8
-///
-/// Since rusqlite::Connection is not Send, we wrap it in a Mutex
-/// and use spawn_blocking for all operations.
-#[derive(Clone)]
+/// Opens file connections for bb8 and owns one private-memory database.
 pub struct SqliteConnectionManager {
     config: SqliteConfig,
     reset: Arc<RwLock<()>>,
+    /// Pool expiry replaces handles without discarding the private database.
+    /// Every handle shares the connection's mutex, including retained snapshots.
+    memory: OnceCell<PooledConnection>,
 }
 
 impl SqliteConnectionManager {
-    pub fn new(config: SqliteConfig) -> Self { Self { config, reset: Arc::default() } }
+    pub fn new(config: SqliteConfig) -> Self { Self { config, reset: Arc::default(), memory: OnceCell::new() } }
 
     pub fn file(path: impl Into<PathBuf>) -> Self { Self::new(SqliteConfig::File(path.into())) }
 
@@ -152,15 +151,21 @@ impl bb8::ManageConnection for SqliteConnectionManager {
     type Error = SqliteError;
 
     fn connect(&self) -> impl std::future::Future<Output = Result<Self::Connection, Self::Error>> + Send {
-        let manager = self.clone();
         async move {
-            let reset = manager.reset.clone().read_owned().await;
-            tokio::task::spawn_blocking(move || {
-                let _reset = reset;
-                manager.create_connection().map(|c| PooledConnection::with_reset(c, manager.reset.clone()))
-            })
-            .await
-            .map_err(|e| SqliteError::TaskJoin(e.to_string()))?
+            let open = || async {
+                let manager = Self { config: self.config.clone(), reset: self.reset.clone(), memory: OnceCell::new() };
+                let reset = manager.reset.clone().read_owned().await;
+                tokio::task::spawn_blocking(move || {
+                    let _reset = reset;
+                    manager.create_connection().map(|c| PooledConnection::with_reset(c, manager.reset.clone()))
+                })
+                .await
+                .map_err(|e| SqliteError::TaskJoin(e.to_string()))?
+            };
+            match &self.config {
+                SqliteConfig::Memory => self.memory.get_or_try_init(open).await.cloned(),
+                SqliteConfig::File(_) => open().await,
+            }
         }
     }
 

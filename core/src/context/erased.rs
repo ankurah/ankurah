@@ -35,6 +35,10 @@ pub(crate) trait DynContextInner: LocalEntitySource {
     /// Shared by `Context::fetch` and livequery gap filling.
     async fn fetch_entities(&self, args: MatchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError>;
 
+    /// Retain the digest-tree view for a live query's already policy-scoped selection.
+    /// Its concrete storage engine is erased at the same boundary as this context.
+    async fn digest_tree(&self, selection: Selection<Resolved>) -> Result<Box<dyn Send + Sync>, RetrievalError>;
+
     /// Validate and commit the transaction, then publish its entity changes.
     /// Privileged contexts bypass policy, not epoch or event-validity checks.
     async fn commit_local_trx(&self, trx: &Transaction) -> Result<Vec<Event>, MutationError>;
