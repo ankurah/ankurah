@@ -1,6 +1,6 @@
 use crate::collation::Collatable;
 use crate::value::Value;
-use crate::EntityId;
+use crate::{EntityId, StreamId};
 
 // Collation for Value (single value). Tuple framing (type tags/lengths) is handled by higher-level encoders.
 impl Collatable for Value {
@@ -13,7 +13,10 @@ impl Collatable for Value {
             Value::I64(x) => x.to_bytes(),
             Value::F64(f) => f.to_bytes(),
             Value::Bool(b) => vec![*b as u8],
-            Value::EntityId(entity_id) => entity_id.to_bytes().to_vec(),
+            // Disjoint prefixes keep an ID distinct from a stream ID and slot with the same 32 bytes.
+            Value::Ref(id) => [&[0][..], &id.to_bytes()].concat(),
+            Value::LocalRef { scope, index } => [&[1][..], &scope.0, &index.to_be_bytes()].concat(),
+            Value::StreamRef { id, index } => [&[2][..], &id.to_bytes(), &index.to_be_bytes()].concat(),
             // For binary/object, return raw bytes; tuple framing will add type-tag/len for cross-type ordering
             Value::Object(bytes) | Value::Binary(bytes) => bytes.clone(),
             // For JSON, serialize to bytes
@@ -51,19 +54,7 @@ impl Collatable for Value {
                     Some(vec![1])
                 }
             }
-            Value::EntityId(entity_id) => {
-                let mut bytes = entity_id.to_bytes();
-                // Increment the byte array (big-endian arithmetic)
-                for i in (0..bytes.len()).rev() {
-                    if bytes[i] == 0xFF {
-                        bytes[i] = 0;
-                    } else {
-                        bytes[i] += 1;
-                        return Some(bytes.to_vec());
-                    }
-                }
-                None // Overflow - already at maximum
-            }
+            Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => adjacent_ref(self.to_bytes(), true),
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => None,
         }
     }
@@ -101,23 +92,7 @@ impl Collatable for Value {
                     None
                 }
             }
-            Value::EntityId(entity_id) => {
-                let mut bytes = entity_id.to_bytes();
-                if bytes == [0u8; EntityId::BYTE_LEN] {
-                    None // Already at minimum
-                } else {
-                    // Decrement the byte array (big-endian arithmetic)
-                    for i in (0..bytes.len()).rev() {
-                        if bytes[i] == 0 {
-                            bytes[i] = 0xFF;
-                        } else {
-                            bytes[i] -= 1;
-                            return Some(bytes.to_vec());
-                        }
-                    }
-                    None // Should never reach here since we checked for zero above
-                }
-            }
+            Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => adjacent_ref(self.to_bytes(), false),
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => None,
         }
     }
@@ -130,7 +105,8 @@ impl Collatable for Value {
             Value::I64(x) => *x == i64::MIN,
             Value::F64(f) => *f == f64::NEG_INFINITY,
             Value::Bool(b) => !b,
-            Value::EntityId(entity_id) => entity_id.to_bytes() == [0u8; EntityId::BYTE_LEN],
+            Value::Ref(id) => id.is_minimum(),
+            Value::LocalRef { .. } | Value::StreamRef { .. } => false,
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => false,
         }
     }
@@ -143,10 +119,32 @@ impl Collatable for Value {
             Value::I64(x) => *x == i64::MAX,
             Value::F64(f) => *f == f64::INFINITY,
             Value::Bool(b) => *b,
-            Value::EntityId(entity_id) => entity_id.to_bytes() == [0xFFu8; EntityId::BYTE_LEN],
+            Value::StreamRef { id, index } => id.to_bytes() == [0xFF; crate::StreamId::BYTE_LEN] && *index == u32::MAX,
+            Value::Ref(_) | Value::LocalRef { .. } => false,
             Value::Object(_) | Value::Binary(_) | Value::Json(_) => false,
         }
     }
+}
+
+// Move one step in the same order as RefTarget, including across variant boundaries.
+fn adjacent_ref(mut bytes: Vec<u8>, forward: bool) -> Option<Vec<u8>> {
+    for byte in bytes[1..].iter_mut().rev() {
+        let (next, carry) = if forward { byte.overflowing_add(1) } else { byte.overflowing_sub(1) };
+        *byte = next;
+        if !carry {
+            return Some(bytes);
+        }
+    }
+    let tag = if forward { bytes[0] + 1 } else { bytes[0].checked_sub(1)? };
+    let len = match tag {
+        0 => EntityId::BYTE_LEN,
+        1 => std::mem::size_of::<crate::LocalRefScope>() + 4,
+        2 => StreamId::BYTE_LEN + 4,
+        _ => return None,
+    };
+    bytes[0] = tag;
+    bytes.resize(len + 1, if forward { 0 } else { 255 });
+    Some(bytes)
 }
 
 #[cfg(test)]
@@ -172,15 +170,24 @@ mod tests {
     }
 
     #[test]
-    fn entity_ids_bound_at_the_all_zero_and_all_ones_ids() {
-        assert!(!Value::EntityId(EntityId::random()).is_minimum());
-        assert!(!Value::EntityId(EntityId::random()).is_maximum());
+    fn reference_bounds_span_all_three_kinds_of_target() {
+        assert!(!Value::Ref(EntityId::random()).is_minimum());
+        assert!(!Value::Ref(EntityId::random()).is_maximum());
 
-        let min = Value::EntityId(EntityId::from_bytes([0; EntityId::BYTE_LEN]));
+        let min = Value::Ref(EntityId::from_bytes([0; EntityId::BYTE_LEN]));
         assert!(min.is_minimum());
         assert!(min.predecessor_bytes().is_none());
 
-        let max = Value::EntityId(EntityId::from_bytes([255; EntityId::BYTE_LEN]));
+        let last_id = Value::Ref(EntityId::from_bytes([255; EntityId::BYTE_LEN]));
+        let local = Value::LocalRef { scope: crate::LocalRefScope([0; 16]), index: 0 };
+        let last_local = Value::LocalRef { scope: crate::LocalRefScope([255; 16]), index: u32::MAX };
+        let stream = Value::StreamRef { id: StreamId::from_bytes([0; 28]), index: 0 };
+        for (a, b) in [(last_id, local), (last_local, stream)] {
+            assert!(a < b);
+            assert_eq!(a.successor_bytes().unwrap(), b.to_bytes());
+            assert_eq!(b.predecessor_bytes().unwrap(), a.to_bytes());
+        }
+        let max = Value::StreamRef { id: StreamId::from_bytes([255; 28]), index: u32::MAX };
         assert!(max.is_maximum());
         assert!(max.successor_bytes().is_none());
     }

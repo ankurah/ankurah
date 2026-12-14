@@ -31,7 +31,11 @@ fn resolve(query: &str) -> ankql::ast::Predicate<ankql::ast::Resolved> {
     use ankurah::core::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
     struct Fixture;
     impl ModelResolver for Fixture {
-        fn resolve_property(&self, _model: &ankurah::proto::ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+        fn resolve_property(
+            &self,
+            _model: &ankurah::proto::ComponentId,
+            name: &str,
+        ) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
             let mut bytes = [0u8; 32];
             for (i, byte) in name.bytes().take(32).enumerate() {
                 bytes[i] = byte;
@@ -48,7 +52,7 @@ fn resolve(query: &str) -> ankql::ast::Predicate<ankql::ast::Resolved> {
     }
 
     let selection = ankql::parser::parse_selection(query).expect("Failed to parse query");
-    let model = ankurah::proto::ModelId::EntityId(ankurah::proto::EntityId::from_bytes([0x77; 32]));
+    let model = ankurah::proto::ComponentId::EntityId(ankurah::proto::EntityId::from_bytes([0x77; 32]));
     resolve_selection(&model, &Fixture, selection).expect("Failed to resolve query").predicate
 }
 

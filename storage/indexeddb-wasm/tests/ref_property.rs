@@ -66,7 +66,7 @@ async fn test_ref_basic_creation_wasm() -> Result<(), anyhow::Error> {
     // Fetch the album and verify the ref is stored correctly
     let album: WasmRefAlbumView = ctx.get(album_id).await?;
     assert_eq!(album.name().unwrap(), "OK Computer");
-    assert_eq!(album.artist().unwrap().id(), artist_id);
+    assert_eq!(album.artist().unwrap().id()?, artist_id);
 
     IndexedDBStorageEngine::cleanup(&db_name).await?;
     Ok(())
@@ -98,8 +98,8 @@ async fn test_ref_traversal_wasm() -> Result<(), anyhow::Error> {
     let album: WasmRefAlbumView = ctx.get(album_id).await?;
     let artist_ref = album.artist().unwrap();
 
-    // Key test: calling .get() on the Ref to fetch the referenced entity
-    let artist: WasmRefArtistView = artist_ref.get(&ctx).await?;
+    // Key test: awaiting the reference fetches the referenced entity through the album's context
+    let artist: WasmRefArtistView = artist_ref.await?;
     assert_eq!(artist.name().unwrap(), "Muse");
 
     IndexedDBStorageEngine::cleanup(&db_name).await?;

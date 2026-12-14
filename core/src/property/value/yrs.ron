@@ -1,5 +1,5 @@
 BackendConfig(
-    backend_name: "YrsBackend",
+    backend_name: "yrs",
     namespace: "::ankurah::property::value::yrs", 
     provided_wrapper_types: ["String","Option<String>"],
     substitutions: {

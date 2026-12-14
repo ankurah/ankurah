@@ -189,9 +189,9 @@ Then open http://localhost:5173/ in two browser tabs (one regular, one incognito
 
 | Concept | Description |
 |---------|-------------|
-| **Component** | A struct describing fields and types for entities in a collection |
-| **Collection** | A group of entities of the same type (like a database table) |
-| **Entity** | A discrete identity in a collection with dynamic schema |
+| **Component** | A struct expressing one facet of an entity through its properties |
+| **Collection** | The entities carrying a particular component membership |
+| **Entity** | An identity with properties and any number of component memberships |
 | **View** | A read-only, typed representation of an entity |
 | **Mutable** | A mutable, typed state representation of an entity |
 | **Event** | An atomic change used for synchronization and audit trail |

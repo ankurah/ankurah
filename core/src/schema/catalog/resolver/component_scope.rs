@@ -1,7 +1,7 @@
 //! Which of a query's components a property name belongs to.
 
 use ankql::ast::{Parsed, PathExpr, Selection};
-use ankurah_proto::{ModelId, PropertyId};
+use ankurah_proto::{ComponentId, PropertyId};
 use thiserror::Error;
 
 use super::{resolve_system_property, system_property_value_type, unknown_property, ModelResolutionError, ModelResolver, ResolvedProperty};
@@ -13,7 +13,7 @@ use crate::value::ValueType;
 /// a one-model selection, such as a policy predicate, only reads its names.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct QueryComponent<'a> {
-    pub model: ModelId,
+    pub model: ComponentId,
     /// The names a `Component::` qualifier may use for it. A component known only by its model id has none,
     /// and a qualifier finds it by label through the resolver.
     pub names: Option<ComponentNames<'a>>,
@@ -94,7 +94,7 @@ fn describe_components(components: &[String]) -> String {
 
 /// A path's property, the model it was found in, and the JSON subpath after its name.
 pub(super) struct LocatedProperty<'p> {
-    pub model: ModelId,
+    pub model: ComponentId,
     pub name: &'p str,
     pub property: ResolvedProperty,
     pub subpath: &'p [String],
@@ -173,17 +173,17 @@ pub(super) fn locate_sort_key<'p, R: ModelResolver + ?Sized>(
 
 /// The property `name` in `model`: the entity id, a system property, or a registered one.
 fn lookup_property<R: ModelResolver + ?Sized>(
-    model: &ModelId,
+    model: &ComponentId,
     resolver: &R,
     name: &str,
 ) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
     if name == "id" {
-        return Ok(Some(ResolvedProperty { id: PropertyId::Id, value_type: ValueType::EntityId }));
+        return Ok(Some(ResolvedProperty { id: PropertyId::Id, value_type: ValueType::Ref }));
     }
     Ok(match model {
-        ModelId::System(model) => resolve_system_property(*model, name)
+        ComponentId::System(model) => resolve_system_property(*model, name)
             .map(|system| ResolvedProperty { id: PropertyId::System(system), value_type: system_property_value_type(system) }),
-        ModelId::EntityId(_) => resolver.resolve_property(model, name)?,
+        ComponentId::EntityId(_) => resolver.resolve_property(model, name)?,
     })
 }
 
@@ -266,14 +266,14 @@ mod tests {
 
     use super::*;
 
-    fn model(id: u8) -> ModelId { ModelId::EntityId(EntityId::from_bytes([id; 32])) }
+    fn model(id: u8) -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([id; 32])) }
     fn property(id: u8) -> PropertyId { PropertyId::EntityId(EntityId::from_bytes([id; 32])) }
 
     /// Task and Assignment share `project` and each declare their own `note`; Closure stays outside the tuples below.
     struct Catalog;
 
     impl ModelResolver for Catalog {
-        fn resolve_model(&self, label: &str) -> Result<Option<ModelId>, ModelResolutionError> {
+        fn resolve_model(&self, label: &str) -> Result<Option<ComponentId>, ModelResolutionError> {
             Ok(match label {
                 "task" => Some(model(1)),
                 "assignment" => Some(model(2)),
@@ -282,8 +282,8 @@ mod tests {
             })
         }
 
-        fn resolve_property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
-            let ModelId::EntityId(model) = model else { return Ok(None) };
+        fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+            let ComponentId::EntityId(model) = model else { return Ok(None) };
             let id = match (model.to_bytes()[0], name) {
                 (1, "status") => 10,
                 (1, "note") => 11,
@@ -309,7 +309,7 @@ mod tests {
     }
 
     /// The model and property a path resolves to across `components`.
-    fn locate(components: &[QueryComponent<'_>], path: &PathExpr) -> Result<(ModelId, PropertyId), ModelResolutionError> {
+    fn locate(components: &[QueryComponent<'_>], path: &PathExpr) -> Result<(ComponentId, PropertyId), ModelResolutionError> {
         locate_property(components, &Catalog, path).map(|found| (found.model, found.property.id))
     }
 
@@ -369,8 +369,8 @@ mod tests {
     fn a_bare_name_ambiguous_between_components_with_one_display_name_names_their_labels() {
         struct Shadowed;
         impl ModelResolver for Shadowed {
-            fn resolve_property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
-                let ModelId::EntityId(model) = model else { return Ok(None) };
+            fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+                let ComponentId::EntityId(model) = model else { return Ok(None) };
                 Ok((name == "note").then(|| ResolvedProperty { id: property(model.to_bytes()[0]), value_type: ValueType::String }))
             }
         }

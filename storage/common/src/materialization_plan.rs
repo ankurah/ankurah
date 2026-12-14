@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ankql::ast::{Predicate, Resolved, Selection};
-use ankurah_proto::{EntityId, ModelId};
+use ankurah_proto::{ComponentId, EntityId};
 
 /// The materializations participating in a selection. Membership checks retain
 /// their Boolean meaning; property comparisons remain for the engine to evaluate.
 pub struct MaterializationPlan<'a> {
-    pub models: Vec<ModelId>,
+    pub models: Vec<ComponentId>,
     selection: &'a Selection<Resolved>,
 }
 
@@ -21,14 +21,14 @@ impl<'a> MaterializationPlan<'a> {
 
     /// Whether membership permits a match; property predicates still need evaluation.
     /// Unknown property values must not reject a candidate before its state is loaded.
-    pub fn may_match_memberships(&self, member: impl Fn(&ModelId) -> bool) -> bool {
+    pub fn may_match_memberships(&self, member: impl Fn(&ComponentId) -> bool) -> bool {
         membership_match(&self.selection.predicate, &member) != Some(false)
     }
 
     /// Combine materialization keys before hydrating or sorting their matching entities.
     pub fn candidate_ids(
         &self,
-        materializations: &BTreeMap<ModelId, BTreeSet<EntityId>>,
+        materializations: &BTreeMap<ComponentId, BTreeSet<EntityId>>,
         all_entities: impl IntoIterator<Item = EntityId>,
     ) -> Vec<EntityId> {
         let candidates: BTreeSet<_> =
@@ -39,7 +39,7 @@ impl<'a> MaterializationPlan<'a> {
     /// Choose an indexed input from a mandatory membership conjunct. Other
     /// memberships remain in the predicate and must be checked before LIMIT.
     /// An OR such as MemberOf(A) OR MemberOf(B) cannot use A alone: it would miss B-only entities.
-    pub fn indexed_materialization(&self) -> Option<(ModelId, Selection<Resolved>)> {
+    pub fn indexed_materialization(&self) -> Option<(ComponentId, Selection<Resolved>)> {
         let conjuncts = crate::predicate::ConjunctFinder::find(&self.selection.predicate);
         let model = conjuncts
             .iter()
@@ -58,7 +58,7 @@ impl<'a> MaterializationPlan<'a> {
 }
 
 // None means property values are needed. Negation preserves that uncertainty.
-fn membership_match(predicate: &Predicate<Resolved>, member: &impl Fn(&ModelId) -> bool) -> Option<bool> {
+fn membership_match(predicate: &Predicate<Resolved>, member: &impl Fn(&ComponentId) -> bool) -> Option<bool> {
     match predicate {
         Predicate::MemberOf(model) => Some(member(model)),
         Predicate::True => Some(true),
@@ -78,7 +78,7 @@ fn membership_match(predicate: &Predicate<Resolved>, member: &impl Fn(&ModelId) 
     }
 }
 
-fn in_materialization(predicate: &Predicate<Resolved>, model: &ModelId) -> Predicate<Resolved> {
+fn in_materialization(predicate: &Predicate<Resolved>, model: &ComponentId) -> Predicate<Resolved> {
     match predicate {
         Predicate::MemberOf(member) if member == model => Predicate::True,
         Predicate::And(left, right) => match (in_materialization(left, model), in_materialization(right, model)) {

@@ -67,7 +67,7 @@ impl IdbValue {
             ValueType::F64 => value.as_f64().map(Value::F64),
             ValueType::Bool => value.as_f64().filter(|n| *n == 0.0 || *n == 1.0).map(|n| Value::Bool(n == 1.0)),
             ValueType::String => value.as_string().map(Value::String),
-            ValueType::EntityId => value.as_string().and_then(|text| text.parse().ok()).map(Value::EntityId),
+            ValueType::Ref => value.as_string().and_then(|text| Value::String(text).cast_to(ValueType::Ref).ok()),
             ValueType::Binary | ValueType::Object => {
                 if value.is_instance_of::<js_sys::Uint8Array>() || value.is_instance_of::<js_sys::ArrayBuffer>() {
                     let bytes = js_sys::Uint8Array::new(&value).to_vec();
@@ -127,7 +127,7 @@ impl From<IdbValue> for JsValue {
             Value::F64(x) => JsValue::from_f64(x),
             Value::Bool(b) => JsValue::from_f64(if b { 1.0 } else { 0.0 }), // IndexedDB keys don't support boolean
             Value::String(s) => JsValue::from_str(&s),
-            Value::EntityId(entity_id) => JsValue::from_str(&entity_id.to_base64()),
+            Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => JsValue::from_str(&value.0.to_string()),
             Value::Binary(bytes) | Value::Object(bytes) => js_sys::Uint8Array::from(bytes.as_slice()).into(),
             // Json is stored as a parsed JS object to enable IndexedDB's native nested property indexing.
             // IMPORTANT: We must use serialize_maps_as_objects(true) to create plain JS objects,
@@ -161,7 +161,9 @@ mod tests {
             Value::Bool(true),
             Value::Bool(false),
             Value::String("00009007199254740992".into()),
-            Value::EntityId(ankurah_proto::EntityId::from_bytes([1; 32])),
+            Value::Ref(ankurah_proto::EntityId::from_bytes([1; 32])),
+            Value::LocalRef { scope: ankurah_core_types::LocalRefScope::new(), index: 3 },
+            Value::StreamRef { id: ankurah_core_types::StreamId::random(), index: 3 },
             Value::Binary(vec![0, 1, 255]),
             Value::Object(vec![0, 1, 255]),
             Value::Json(serde_json::json!({"name": "123", "count": 7})),

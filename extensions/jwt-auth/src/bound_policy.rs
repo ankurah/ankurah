@@ -10,7 +10,7 @@ use ankurah_core::{
     selection::filter::{evaluate_predicate, Filterable},
     util::Iterable,
 };
-use ankurah_proto::ModelId;
+use ankurah_proto::ComponentId;
 
 #[cfg(feature = "test-helpers")]
 use crate::PolicyCatalog;
@@ -24,8 +24,8 @@ use crate::{
 /// Stored policy bindings. Unresolved scopes remain errors, never unrestricted grants.
 pub(crate) struct BoundPolicy {
     config: Arc<PolicyConfig>,
-    models: BTreeMap<ModelId, ModelRules>,
-    policy_models: BTreeSet<ModelId>,
+    models: BTreeMap<ComponentId, ModelRules>,
+    policy_models: BTreeSet<ComponentId>,
 }
 
 struct ModelRules {
@@ -49,10 +49,10 @@ pub(crate) enum ReadOperation {
 
 impl BoundPolicy {
     /// Build the synchronous evaluator from stored bindings; missing restrictions remain denials.
-    pub(crate) fn from_graph(graph: &PolicyGraph, policy_models: BTreeSet<ModelId>) -> anyhow::Result<Self> {
+    pub(crate) fn from_graph(graph: &PolicyGraph, policy_models: BTreeSet<ComponentId>) -> anyhow::Result<Self> {
         let mut config = PolicyConfig::default();
         for grant in graph.grants.values().filter(|grant| grant.status == RuleStatus::Active) {
-            let (Some(role), Some(privilege)) = (graph.roles.get(&grant.role.id()), graph.privileges.get(&grant.privilege.id())) else {
+            let (Some(role), Some(privilege)) = (graph.roles.get(&grant.role.id()?), graph.privileges.get(&grant.privilege.id()?)) else {
                 continue;
             };
             config.roles.entry(role.name.clone()).or_default().push(privilege.name.clone());
@@ -61,18 +61,23 @@ impl BoundPolicy {
             reference
                 .as_ref()
                 .map(|reference| {
+                    let id = reference.id()?;
                     graph
                         .privileges
-                        .get(&reference.id())
+                        .get(&id)
                         .map(|row| row.name.clone())
-                        .ok_or_else(|| anyhow::anyhow!("policy privilege {} has not arrived", reference.id()))
+                        .ok_or_else(|| anyhow::anyhow!("policy privilege {id} has not arrived"))
                 })
                 .transpose()
         };
         let mut models = BTreeMap::new();
         for (id, policy) in graph.models.iter().filter(|(_, policy)| policy.status == RuleStatus::Active) {
-            let scopes: Vec<_> =
-                graph.scopes.values().filter(|scope| scope.policy.id() == *id && scope.status == RuleStatus::Active).collect();
+            let mut scopes = Vec::new();
+            for scope in graph.scopes.values() {
+                if scope.policy.id()? == *id && scope.status == RuleStatus::Active {
+                    scopes.push(scope);
+                }
+            }
             let read = privilege(&policy.read)?;
             let retrieve = privilege(&policy.retrieve)?;
             let write = privilege(&policy.write)?;
@@ -118,7 +123,7 @@ impl BoundPolicy {
 
     pub(crate) fn config(&self) -> Arc<PolicyConfig> { self.config.clone() }
 
-    pub(crate) fn is_bound(&self, model: &ModelId) -> bool {
+    pub(crate) fn is_bound(&self, model: &ComponentId) -> bool {
         self.models.get(model).is_some_and(|rules| rules.scopes.iter().all(|scope| scope.predicate.is_ok()))
     }
 
@@ -152,7 +157,7 @@ impl BoundPolicy {
         Self { config, models, policy_models }
     }
 
-    pub(crate) fn can_access_model<C: Iterable<JwtContext>>(&self, data: &C, model: &ModelId) -> Result<(), AccessDenied> {
+    pub(crate) fn can_access_model<C: Iterable<JwtContext>>(&self, data: &C, model: &ComponentId) -> Result<(), AccessDenied> {
         if data.iterable().any(JwtContext::is_privileged) || self.policy_models.contains(model) {
             return Ok(());
         }
@@ -221,7 +226,7 @@ impl BoundPolicy {
         Err(denial)
     }
 
-    fn model(&self, model: &ModelId) -> &ModelRules {
+    fn model(&self, model: &ComponentId) -> &ModelRules {
         static UNCONFIGURED: ModelRules = ModelRules { read: None, retrieve: None, write: None, scopes: Vec::new() };
         self.models.get(model).unwrap_or(&UNCONFIGURED)
     }
@@ -229,9 +234,14 @@ impl BoundPolicy {
 
 fn stored_predicate(graph: &PolicyGraph, scope: &crate::PolicyScope) -> Result<BoundPredicate, AccessDenied> {
     let missing = || AccessDenied::ByPolicy("policy scope binding has not arrived");
-    let resolved = scope.resolved.as_ref().ok_or_else(missing)?.id();
+    let resolved = scope.resolved.as_ref().ok_or_else(missing)?.id().map_err(|_| missing())?;
     let predicate = graph.resolved_scopes.get(&resolved).ok_or_else(missing)?.predicate.0.clone();
-    let mut parameters: Vec<_> = graph.parameters.values().filter(|parameter| parameter.scope.id() == resolved).collect();
+    let mut parameters = Vec::new();
+    for parameter in graph.parameters.values() {
+        if parameter.scope.id().map_err(|_| missing())? == resolved {
+            parameters.push(parameter);
+        }
+    }
     parameters.sort_by_key(|parameter| parameter.position);
     let parameters = parameters
         .into_iter()

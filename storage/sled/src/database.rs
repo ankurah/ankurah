@@ -1,5 +1,5 @@
 use ankurah_core::error::RetrievalError;
-use ankurah_proto::{EntityId, ModelId, SystemModel, PROTOCOL_VERSION};
+use ankurah_proto::{ComponentId, EntityId, SystemComponent, PROTOCOL_VERSION};
 use sled::Db;
 use std::collections::BTreeSet;
 
@@ -20,26 +20,26 @@ const SYSTEM_MODEL_TREE_PREFIX: &str = "system-";
 /// Sled tree names are arbitrary bytes, so a model's physical materialization
 /// address can be its durable identity directly. Unlike SQL identifiers, this
 /// requires neither a human label nor a durable assigned-name registry.
-pub(crate) fn model_tree_name(model: &ModelId) -> String {
+pub(crate) fn model_tree_name(model: &ComponentId) -> String {
     match model {
-        ModelId::EntityId(id) => format!("{ENTITY_MODEL_TREE_PREFIX}{}", id.to_base64()),
-        ModelId::System(system) => format!("{SYSTEM_MODEL_TREE_PREFIX}{system}"),
+        ComponentId::EntityId(id) => format!("{ENTITY_MODEL_TREE_PREFIX}{}", id.to_base64()),
+        ComponentId::System(system) => format!("{SYSTEM_MODEL_TREE_PREFIX}{system}"),
     }
 }
 
-pub(crate) fn model_from_tree_name(name: &[u8]) -> Option<ModelId> {
+pub(crate) fn model_from_tree_name(name: &[u8]) -> Option<ComponentId> {
     let name = std::str::from_utf8(name).ok()?;
     if let Some(encoded) = name.strip_prefix(ENTITY_MODEL_TREE_PREFIX) {
-        return EntityId::from_base64(encoded).ok().map(ModelId::EntityId);
+        return EntityId::from_base64(encoded).ok().map(ComponentId::EntityId);
     }
     let system = match name.strip_prefix(SYSTEM_MODEL_TREE_PREFIX)? {
-        "system" => SystemModel::System,
-        "model" => SystemModel::Model,
-        "property" => SystemModel::Property,
-        "model-property" => SystemModel::ModelProperty,
+        "system" => SystemComponent::System,
+        "model" => SystemComponent::Model,
+        "property" => SystemComponent::Property,
+        "model-property" => SystemComponent::ModelProperty,
         _ => return None,
     };
-    Some(ModelId::System(system))
+    Some(ComponentId::System(system))
 }
 
 pub struct Database {
@@ -80,7 +80,7 @@ impl Database {
     }
 
     /// Read an entity's memberships without loading its state buffers.
-    pub(crate) fn memberships(&self, id: EntityId) -> Result<BTreeSet<ModelId>, RetrievalError> {
+    pub(crate) fn memberships(&self, id: EntityId) -> Result<BTreeSet<ComponentId>, RetrievalError> {
         let bytes = self
             .entity_models_tree
             .get(id.to_bytes())
@@ -90,7 +90,7 @@ impl Database {
     }
 
     /// Open an existing materialization without creating a tree for an unknown model.
-    pub(crate) fn materialization(&self, model: &ModelId) -> Result<Option<sled::Tree>, RetrievalError> {
+    pub(crate) fn materialization(&self, model: &ComponentId) -> Result<Option<sled::Tree>, RetrievalError> {
         let name = model_tree_name(model);
         if !self.db.tree_names().iter().any(|existing| existing.as_ref() == name.as_bytes()) {
             return Ok(None);

@@ -6,13 +6,13 @@ use ankurah_core::{
     storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
     value::Value,
 };
-use ankurah_proto::{Attested, Clock, EntityId, EntityState, ModelId, PropertyId, State, StateBuffers};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityId, EntityState, PropertyId, State, StateBuffers};
 use ankurah_storage_sled::SledStorageEngine;
 
 #[tokio::test]
 async fn signed_zeros_share_equality_and_range_matches() -> anyhow::Result<()> {
     let engine = SledStorageEngine::new_test()?;
-    let model = ModelId::EntityId(EntityId::from_bytes([101; 32]));
+    let model = ComponentId::EntityId(EntityId::from_bytes([101; 32]));
     let property = PropertyId::EntityId(EntityId::from_bytes([201; 32]));
     let compare = |operator, value| Predicate::Comparison {
         left: Box::new(Expr::Path(property.into())),
@@ -51,7 +51,7 @@ async fn signed_zeros_share_equality_and_range_matches() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn insert(engine: &SledStorageEngine, model: ModelId, property: PropertyId, byte: u8, value: f64) -> anyhow::Result<()> {
+async fn insert(engine: &SledStorageEngine, model: ComponentId, property: PropertyId, byte: u8, value: f64) -> anyhow::Result<()> {
     let backend = LWWBackend::new();
     backend.set(property, Some(Value::F64(value)));
     let event = ankurah_core::test_helpers::commit_backend(&backend, byte)?;

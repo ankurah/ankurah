@@ -10,8 +10,13 @@ homepage      = "https://github.com/ankurah/ankurah"
 repository    = "https://github.com/ankurah/ankurah"
 
 [features]
+default = ["core", "stream", "derive"]
+core = ["dep:ankurah-core", "dep:ankurah-proto", "signals", "dep:ankql", "ankurah-derive?/core"]
+stream = ["dep:ankurah-stream", "ankurah-core?/stream", "ankurah-derive?/stream"]
+signals = ["dep:ankurah-signals", "ankurah-stream?/signals"]
 wasm = [
     "derive",
+    "core",
     "ankurah-derive?/wasm",
     "dep:wasm-bindgen",
     "dep:wasm-bindgen-futures",
@@ -24,6 +29,7 @@ wasm = [
 ]
 uniffi = [
     "derive",
+    "core",
     "ankurah-derive?/uniffi",
     "ankurah-core/uniffi",
     "ankurah-proto/uniffi",
@@ -33,19 +39,21 @@ uniffi = [
 react = ["wasm", "ankurah-signals/react"]
 react-native = ["uniffi", "ankurah-signals/react-native"]
 derive = ["dep:ankurah-derive"]
-instrument = ["ankurah-core/instrument"]
+instrument = ["core", "ankurah-core/instrument"]
 # Enables test helper methods for adversarial testing (e.g., creating phantom entities)
-test-helpers = ["ankurah-core/test-helpers"]
+test-helpers = ["core", "ankurah-core/test-helpers"]
 
 [dependencies]
-ankurah-core    = { path = "../core", version = "=0.10.0" }
-ankurah-proto   = { path = "../proto", version = "=0.10.0" }
-ankurah-derive  = { path = "../derive", version = "=0.10.0", optional = true }
-ankurah-signals = { path = "../signals", version = "=0.10.0" }
-ankql           = { path = "../ankql", version = "=0.10.0" }
-serde_json      = { version = "1.0" }
-serde           = { version = "1.0" }
-tracing         = { version = "0.1.40" }
+ankurah-core-types = { path = "../core-types", version = "=0.10.0" }
+ankurah-stream     = { path = "../stream", version = "=0.10.0", default-features = false, optional = true }
+ankurah-core       = { path = "../core", version = "=0.10.0", optional = true }
+ankurah-proto      = { path = "../proto", version = "=0.10.0", optional = true }
+ankurah-derive     = { path = "../derive", version = "=0.10.0", optional = true }
+ankurah-signals    = { path = "../signals", version = "=0.10.0", optional = true }
+ankql              = { path = "../ankql", version = "=0.10.0", optional = true }
+serde_json         = { version = "1.0" }
+serde              = { version = "1.0" }
+tracing            = { version = "0.1.40" }
 # Dependencies needed for derive macros
 wasm-bindgen         = { version = "0.2", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }

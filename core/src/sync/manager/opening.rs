@@ -4,7 +4,7 @@ use ankql::ast::{OrderDirection, Resolved, Selection};
 use ankurah_core_types::key_spec::{IndexDirection, IndexKeyPart, KeySpec};
 use ankurah_core_types::{PropertyId, Value, ValueType};
 use ankurah_digest_tree::{DigestGroup, DigestTreeView};
-use ankurah_proto::{ModelId, SystemModel, SystemProperty};
+use ankurah_proto::{ComponentId, SystemComponent, SystemProperty};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -133,11 +133,11 @@ impl<SE: StorageEngine + 'static, G: DigestGroup> TreeManager<SE, G> {
 
     async fn value_type(&self, property: PropertyId) -> Result<ValueType, RetrievalError> {
         match property {
-            PropertyId::Id => Ok(ValueType::EntityId),
+            PropertyId::Id => Ok(ValueType::Ref),
             PropertyId::System(property) => Ok(system_property_value_type(property)),
             PropertyId::EntityId(id) => {
                 let state = self.storage.get_state(id).await?;
-                let model_id = ModelId::System(SystemModel::Property);
+                let model_id = ComponentId::System(SystemComponent::Property);
                 if !state.payload.state.memberships.contains(&model_id) {
                     return Err(RetrievalError::MissingComponent { entity_id: id, model_id });
                 }

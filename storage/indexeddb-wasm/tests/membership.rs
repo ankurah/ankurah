@@ -34,14 +34,14 @@ async fn indexed_memberships() -> anyhow::Result<()> {
 async fn membership_rejection_does_not_read_entity_state() -> anyhow::Result<()> {
     use ankql::ast::{OrderByItem, OrderDirection, Predicate, Selection};
     use ankurah_core::storage::StorageEngine;
-    use ankurah_proto::{EntityId, ModelId, PropertyId};
+    use ankurah_proto::{ComponentId, EntityId, PropertyId};
     use wasm_bindgen::JsValue;
 
     let name = format!("membership_before_state_{}", ulid::Ulid::new());
     let engine = IndexedDBStorageEngine::open(&name).await?;
     cases::check_indexed(&engine).await?;
     let id = |byte| EntityId::from_bytes([byte; 32]);
-    let [a, b] = [101, 102].map(|byte| ModelId::EntityId(id(byte)));
+    let [a, b] = [101, 102].map(|byte| ComponentId::EntityId(id(byte)));
     let property = PropertyId::EntityId(id(201));
 
     // Keep the indexed projection and memberships intact, but make an excluded state unreadable.

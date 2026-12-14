@@ -93,7 +93,7 @@ multi-entity application transaction.
 ## Associations and materializations
 
 The engine chooses how to represent the durable set
-`(EntityId, ModelId)`. Before writing, it compares its stored associations with
+`(EntityId, ComponentId)`. Before writing, it compares its stored associations with
 the complete membership set in the proposed canonical state, inserts any new
 memberships, rejects removals in this revision, and refreshes every member
 model's materialization.
@@ -119,8 +119,8 @@ The node injects a weak `CatalogResolver` into the storage engine during node
 construction. The engine decides when and where to use it. SQL and IndexedDB
 engines consult it only when a durable physical-name lookup misses:
 
-- `ModelId -> materialization name`, seeded from the registered model name;
-- `(ModelId, PropertyId) -> physical field`, seeded from the registered
+- `ComponentId -> materialization name`, seeded from the registered model name;
+- `(ComponentId, PropertyId) -> physical field`, seeded from the registered
   property name.
 
 The engine's durable map is authoritative after assignment. A catalog rename
@@ -130,7 +130,7 @@ application table as occupying its name, so a model cannot accidentally claim
 or overwrite a neighboring table in a shared database.
 
 Sled does not need human-readable model-name assignments: its tree names encode
-`ModelId` reversibly (`modelid-...` or `system-...`). It still keeps a durable
+`ComponentId` reversibly (`modelid-...` or `system-...`). It still keeps a durable
 `PropertyId <-> u32` map for compact projected keys.
 
 ## Engine layouts

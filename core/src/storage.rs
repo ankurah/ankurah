@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use futures::Stream;
 
 use crate::error::{MutationError, RetrievalError};
-use ankurah_proto::{Attested, Clock, EntityId, EntityState, Event, EventId, ModelId};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityId, EntityState, Event, EventId};
 
 /// One raw logical record emitted by a storage dump.
 #[derive(Debug)]
@@ -245,7 +245,7 @@ pub trait StorageEngine: Send + Sync {
     async fn delete_all(&self) -> Result<bool, MutationError>;
 
     /// List existing model materializations without creating any.
-    async fn list_materializations(&self) -> Result<Vec<ModelId>, RetrievalError> { Ok(Vec::new()) }
+    async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> { Ok(Vec::new()) }
 
     /// Supply optional labels for engines to seed their own persistent physical names.
     /// Injected after node construction; retained weakly to avoid an ownership cycle.

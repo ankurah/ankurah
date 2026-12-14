@@ -18,8 +18,9 @@ pub enum ValueType {
     Bool,
     /// A UTF-8 string.
     String,
-    /// A durable entity identity.
-    EntityId,
+    /// A reference by entity ID, local slot, or slot in an identified stream.
+    #[serde(alias = "EntityId")]
+    Ref,
     /// Opaque backend-defined object bytes.
     Object,
     /// Arbitrary binary bytes.
@@ -38,7 +39,7 @@ impl ValueType {
             "i64" => Self::I64,
             "f64" => Self::F64,
             "bool" => Self::Bool,
-            "entityid" => Self::EntityId,
+            "entityid" => Self::Ref,
             "object" => Self::Object,
             "binary" => Self::Binary,
             "json" => Self::Json,
@@ -55,8 +56,8 @@ impl ValueType {
         }
         matches!(
             (self, target),
-            (String, EntityId)
-                | (EntityId, String)
+            (String, Ref)
+                | (Ref, String)
                 | (I16, I32)
                 | (I16, I64)
                 | (I16, F64)
@@ -116,10 +117,10 @@ mod tests {
         assert!(ValueType::mutually_castable(String, I64));
         assert!(ValueType::mutually_castable(I32, I64));
         assert!(ValueType::mutually_castable(Bool, String));
-        assert!(ValueType::mutually_castable(String, EntityId));
+        assert!(ValueType::mutually_castable(String, Ref));
         assert!(!ValueType::mutually_castable(String, Binary));
-        assert!(!ValueType::mutually_castable(EntityId, I64));
+        assert!(!ValueType::mutually_castable(Ref, I64));
         assert!(!ValueType::mutually_castable(Object, Json));
-        assert!(!ValueType::mutually_castable(EntityId, Json));
+        assert!(!ValueType::mutually_castable(Ref, Json));
     }
 }

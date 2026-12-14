@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use ankurah_core_types::{EntityId, ModelId, PropertyId, SystemModel, SystemProperty, Value};
+use ankurah_core_types::{ComponentId, EntityId, PropertyId, SystemComponent, SystemProperty, Value};
 
 use super::{BackendOperations, Genesis, Operations, LWW};
 
@@ -54,7 +54,7 @@ pub fn geneses() -> Vec<Genesis> {
                 LWW.to_owned(),
                 BackendOperations::Values(values.into_iter().map(|(property, value)| (PropertyId::System(property), value)).collect()),
             )]),
-            memberships: vec![ModelId::System(member)],
+            memberships: vec![ComponentId::System(member)],
         },
     };
     let text = |text: &str| Some(Value::String(text.to_owned()));
@@ -63,7 +63,7 @@ pub fn geneses() -> Vec<Genesis> {
             model,
             "I-QnwMppDz-TldUGtuitFV23BYGElMoId6A_2Xdqs2s",
             vec![(SystemProperty::Label, text("cognition.intention")), (SystemProperty::Name, text("Intention"))],
-            SystemModel::Model,
+            SystemComponent::Model,
         ),
         genesis(
             title,
@@ -72,20 +72,20 @@ pub fn geneses() -> Vec<Genesis> {
                 (SystemProperty::Name, text("title")),
                 (SystemProperty::Backend, text("lww")),
                 (SystemProperty::ValueType, text("string")),
-                (SystemProperty::MintedFor, Some(Value::EntityId(model))),
+                (SystemProperty::MintedFor, Some(Value::Ref(model))),
                 (SystemProperty::TargetModel, None),
             ],
-            SystemModel::Property,
+            SystemComponent::Property,
         ),
         genesis(
             link,
             "gOYRvkWA5GYFz6xHvhJ8hw9kZEbkD0OGDCWXXgUkN1s",
             vec![
-                (SystemProperty::Model, Some(Value::EntityId(model))),
-                (SystemProperty::Property, Some(Value::EntityId(title))),
+                (SystemProperty::Model, Some(Value::Ref(model))),
+                (SystemProperty::Property, Some(Value::Ref(title))),
                 (SystemProperty::Optional, Some(Value::Bool(false))),
             ],
-            SystemModel::ModelProperty,
+            SystemComponent::ModelProperty,
         ),
     ]
 }

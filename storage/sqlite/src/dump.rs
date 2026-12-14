@@ -6,7 +6,7 @@ use ankurah_core::{
     error::RetrievalError,
     storage::{StorageDump, StorageDumpItem},
 };
-use ankurah_proto::{AttestationSet, Attested, Clock, EntityId, EntityState, Event, EventBody, EventId, ModelId, State, StateBuffers};
+use ankurah_proto::{AttestationSet, Attested, Clock, ComponentId, EntityId, EntityState, Event, EventBody, EventId, State, StateBuffers};
 use async_trait::async_trait;
 use futures_util::{stream, Stream};
 use rusqlite::Connection;
@@ -146,7 +146,7 @@ fn state_page(conn: &Connection, after: Option<&str>) -> Result<(Option<String>,
             conn.prepare(&format!(r#"SELECT "model_key" FROM "{ENTITY_MODEL_TABLE}" WHERE "entity_id" = ? ORDER BY "model_key""#))?;
         let keys = membership_statement.query_map([&stored_id], |row| row.get::<_, Vec<u8>>(0))?.collect::<Result<Vec<_>, _>>()?;
         for key in keys {
-            memberships.insert(bincode::deserialize::<ModelId>(&key)?);
+            memberships.insert(bincode::deserialize::<ComponentId>(&key)?);
         }
         let state = State { state_buffers, memberships, head };
         page.push(StorageDumpItem::State(Attested { payload: EntityState { entity_id, state }, attestations }));

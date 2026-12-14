@@ -47,12 +47,16 @@ pub fn resolve_fixture(predicate: Predicate<ankql::ast::Parsed>) -> Predicate<an
     use ankurah_core::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
     struct FixtureResolver;
     impl ModelResolver for FixtureResolver {
-        fn resolve_property(&self, _model: &ankurah_proto::ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+        fn resolve_property(
+            &self,
+            _model: &ankurah_proto::ComponentId,
+            name: &str,
+        ) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
             Ok(Some(ResolvedProperty { id: prop(name), value_type: ankurah_core::value::ValueType::String }))
         }
     }
 
-    let model = ankurah_proto::ModelId::EntityId(ankurah_proto::EntityId::from_bytes([0x77; 32]));
+    let model = ankurah_proto::ComponentId::EntityId(ankurah_proto::EntityId::from_bytes([0x77; 32]));
     resolve_selection(&model, &FixtureResolver, predicate.into()).expect("fixture predicates resolve").predicate
 }
 
@@ -61,10 +65,10 @@ pub fn make_predicate(input: &str) -> Predicate<ankql::ast::Resolved> {
     resolve_fixture(ankql::parser::parse_selection(input).unwrap().predicate)
 }
 
-pub struct PolicyModels(std::collections::BTreeMap<String, ankurah_proto::ModelId>);
+pub struct PolicyModels(std::collections::BTreeMap<String, ankurah_proto::ComponentId>);
 
 impl PolicyModels {
-    pub fn id(&self, label: &str) -> ankurah_proto::ModelId { self.0[label] }
+    pub fn id(&self, label: &str) -> ankurah_proto::ComponentId { self.0[label] }
 }
 
 /// Component identities and labels supplied by the catalog in node-backed tests.
@@ -75,7 +79,7 @@ pub fn policy_models(agent: &ankurah_jwt_auth::JwtAgent, labels: &[&str]) -> Pol
         resolve: |predicate| Ok(resolve_fixture(predicate)),
         property_type: |property| {
             if property == ankql::ast::PropertyId::Id {
-                ankurah_core_types::ValueType::EntityId
+                ankurah_core_types::ValueType::Ref
             } else {
                 ankurah_core_types::ValueType::String
             }
@@ -84,19 +88,19 @@ pub fn policy_models(agent: &ankurah_jwt_auth::JwtAgent, labels: &[&str]) -> Pol
     PolicyModels(by_label)
 }
 
-pub fn model(label: &str) -> ankurah_proto::ModelId {
+pub fn model(label: &str) -> ankurah_proto::ComponentId {
     match prop(label) {
-        ankql::ast::PropertyId::EntityId(id) => ankurah_proto::ModelId::EntityId(id),
+        ankql::ast::PropertyId::EntityId(id) => ankurah_proto::ComponentId::EntityId(id),
         _ => unreachable!(),
     }
 }
 
-pub fn in_model(model: ankurah_proto::ModelId, predicate: Predicate<ankql::ast::Resolved>) -> Predicate<ankql::ast::Resolved> {
+pub fn in_model(model: ankurah_proto::ComponentId, predicate: Predicate<ankql::ast::Resolved>) -> Predicate<ankql::ast::Resolved> {
     ankql::ast::Selection::from(predicate).and_member_of(model).predicate
 }
 
 pub struct FixtureCatalog {
-    pub labels: std::collections::BTreeMap<ankurah_proto::ModelId, String>,
+    pub labels: std::collections::BTreeMap<ankurah_proto::ComponentId, String>,
     pub resolve: fn(Predicate<ankql::ast::Parsed>) -> Result<Predicate<ankql::ast::Resolved>, String>,
     pub property_type: fn(ankql::ast::PropertyId) -> ankurah_core_types::ValueType,
 }
@@ -104,23 +108,25 @@ pub struct FixtureCatalog {
 impl ankurah_jwt_auth::PolicyCatalog for FixtureCatalog {
     fn property(
         &self,
-        _model: &ankurah_proto::ModelId,
+        _model: &ankurah_proto::ComponentId,
         name: &str,
     ) -> Result<Option<ankurah_core::schema::resolver::ResolvedProperty>, String> {
         let id = prop(name);
         Ok(Some(ankurah_core::schema::resolver::ResolvedProperty { id, value_type: (self.property_type)(id) }))
     }
-    fn model_labels(&self) -> Vec<(ankurah_proto::ModelId, String)> { self.labels.iter().map(|(id, label)| (*id, label.clone())).collect() }
+    fn model_labels(&self) -> Vec<(ankurah_proto::ComponentId, String)> {
+        self.labels.iter().map(|(id, label)| (*id, label.clone())).collect()
+    }
     fn property_type(
         &self,
-        _model: &ankurah_proto::ModelId,
+        _model: &ankurah_proto::ComponentId,
         property: &ankql::ast::PropertyId,
     ) -> Result<ankurah_core_types::ValueType, String> {
         Ok((self.property_type)(*property))
     }
     fn resolve_predicate(
         &self,
-        _model: &ankurah_proto::ModelId,
+        _model: &ankurah_proto::ComponentId,
         predicate: Predicate<ankql::ast::Parsed>,
     ) -> Result<Predicate<ankql::ast::Resolved>, String> {
         (self.resolve)(predicate)

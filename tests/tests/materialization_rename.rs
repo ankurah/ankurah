@@ -1,5 +1,6 @@
 mod common;
 
+use ankurah::BaseComponent;
 use anyhow::Result;
 use common::*;
 use serde::{Deserialize, Serialize};

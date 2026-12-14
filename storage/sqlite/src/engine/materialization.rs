@@ -3,7 +3,7 @@ use ankurah_core::{
     property::backend::backend_from_string,
     schema::CatalogResolver,
 };
-use ankurah_proto::{Attested, EntityState, ModelId, PropertyId};
+use ankurah_proto::{Attested, ComponentId, EntityState, PropertyId};
 use ankurah_storage_common::naming;
 use rusqlite::{params_from_iter, Connection};
 use std::{collections::BTreeMap, sync::Arc};
@@ -119,7 +119,7 @@ const BASE_COLUMNS: &[&str] = &["id"];
 
 impl Materialization {
     /// Open this model's materialization and restore its persistent column assignments.
-    pub(super) async fn open(engine: &SqliteStorageEngine, model: &ModelId) -> Result<Self, RetrievalError> {
+    pub(super) async fn open(engine: &SqliteStorageEngine, model: &ComponentId) -> Result<Self, RetrievalError> {
         let table_name = engine.table_for_model(model).await?;
         let model_key = bincode::serialize(model).map_err(RetrievalError::storage)?;
         let conn = engine.pool.get().await.map_err(|e| SqliteError::Pool(e.to_string()))?;

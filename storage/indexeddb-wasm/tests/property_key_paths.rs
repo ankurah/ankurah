@@ -5,7 +5,7 @@ use ankurah_core::{
     storage::{CatalogResolver, StorageCommitOutcome, StorageEngine, StorageTransaction},
     value::{Value, ValueType},
 };
-use ankurah_proto::{Clock, EntityId, EntityState, ModelId, PropertyId, State, StateBuffers};
+use ankurah_proto::{Clock, ComponentId, EntityId, EntityState, PropertyId, State, StateBuffers};
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use std::sync::Arc;
 use wasm_bindgen_test::*;
@@ -19,7 +19,7 @@ struct FixtureResolver {
 fn rank_id() -> PropertyId { PropertyId::EntityId(EntityId::from_bytes([0x61; 32])) }
 
 impl ModelResolver for FixtureResolver {
-    fn resolve_property(&self, _model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+    fn resolve_property(&self, _model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         Ok(match name {
             "value" => Some(ResolvedProperty { id: PropertyId::EntityId(self.value_id), value_type: self.value_type }),
             "rank" => Some(ResolvedProperty { id: rank_id(), value_type: ValueType::I32 }),
@@ -30,7 +30,7 @@ impl ModelResolver for FixtureResolver {
 
 #[async_trait::async_trait]
 impl CatalogResolver for FixtureResolver {
-    async fn get_model_label(&self, model: &ModelId) -> Option<String> { Some(format!("key_paths_{model}")) }
+    async fn get_model_label(&self, model: &ComponentId) -> Option<String> { Some(format!("key_paths_{model}")) }
     async fn get_property_label(&self, property: &PropertyId) -> Option<String> {
         if *property == PropertyId::EntityId(self.value_id) {
             Some(property.to_string())
@@ -54,7 +54,7 @@ async fn commit(engine: &IndexedDBStorageEngine, state: EntityState) -> anyhow::
 async fn typed_residuals_survive_reopen() -> anyhow::Result<()> {
     let db_name = format!("typed_projections_{}", ulid::Ulid::new());
     let engine = IndexedDBStorageEngine::open(&db_name).await?;
-    let model = ModelId::EntityId(EntityId::from_bytes([0x71; 32]));
+    let model = ComponentId::EntityId(EntityId::from_bytes([0x71; 32]));
     let value_id = EntityId::from_bytes([0x72; 32]);
     commit(&engine, state(&model, 1, value_id, Some(Value::I64(9_007_199_254_740_991)), 0)?).await?;
     commit(&engine, state(&model, 2, value_id, Some(Value::I64(9_007_199_254_740_992)), 0)?).await?;
@@ -80,7 +80,7 @@ async fn typed_residuals_survive_reopen() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn state(model: &ModelId, marker: u8, value_id: EntityId, value: Option<Value>, rank: i32) -> anyhow::Result<EntityState> {
+fn state(model: &ComponentId, marker: u8, value_id: EntityId, value: Option<Value>, rank: i32) -> anyhow::Result<EntityState> {
     let backend = LWWBackend::new();
     if let Some(value) = value {
         backend.set(PropertyId::EntityId(value_id), Some(value));
@@ -113,7 +113,7 @@ async fn invalid_display_names_use_valid_native_indexes() -> anyhow::Result<()> 
     for value_id in [leading_digit, inner_hyphen] {
         let db_name = format!("test_property_key_path_{}", ulid::Ulid::new());
         let engine = IndexedDBStorageEngine::open(&db_name).await?;
-        let model_id = ModelId::EntityId(EntityId::from_bytes([0x77; 32]));
+        let model_id = ComponentId::EntityId(EntityId::from_bytes([0x77; 32]));
         let resolver = Arc::new(FixtureResolver { value_id, value_type: ValueType::String });
         let catalog: Arc<dyn CatalogResolver> = resolver.clone();
         engine.set_catalog_resolver(Arc::downgrade(&catalog));
@@ -121,7 +121,7 @@ async fn invalid_display_names_use_valid_native_indexes() -> anyhow::Result<()> 
             let value = value.map(|value| Value::String(value.into()));
             commit(&engine, state(&model_id, marker, value_id, value, rank)?).await?;
         }
-        let other_id = ModelId::EntityId(EntityId::from_bytes([0x78; 32]));
+        let other_id = ComponentId::EntityId(EntityId::from_bytes([0x78; 32]));
         commit(&engine, state(&other_id, 5, value_id, Some(Value::String("match".into())), 0)?).await?;
 
         let resolve =

@@ -15,7 +15,7 @@ use crate::{
 };
 use ankql::ast::{Predicate, Resolved};
 use ankurah_proto::{
-    self as proto, Attested, AuthorId, EntityId, EntityState, Event, Membership, ModelId, Operation, OperationSet, PropertyId,
+    self as proto, Attested, AuthorId, ComponentId, EntityId, EntityState, Event, Membership, Operation, OperationSet, PropertyId,
 };
 use std::sync::{Arc, Mutex};
 
@@ -113,7 +113,7 @@ async fn local_creation_commits_after_its_events_arrive_remotely() -> anyhow::Re
     node.system.create().await?;
     node.wait_ready().await?;
     let context = node.context(DEFAULT_CONTEXT)?;
-    let [a, b] = [1, 2].map(|byte| ModelId::EntityId(EntityId::from_bytes([byte; 32])));
+    let [a, b] = [1, 2].map(|byte| ComponentId::EntityId(EntityId::from_bytes([byte; 32])));
 
     for echoed in [1, 2] {
         let trx = context.begin();
@@ -146,7 +146,7 @@ async fn failed_add_event_poisons_the_transaction_even_if_the_error_is_caught() 
     let valid: Attested<Event> = Event::genesis(
         node.system.root_id(),
         AuthorId::Unknown,
-        OperationSet(vec![Operation::Membership(Membership::Add(ModelId::EntityId(EntityId::from_bytes([1; 32]))))]),
+        OperationSet(vec![Operation::Membership(Membership::Add(ComponentId::EntityId(EntityId::from_bytes([1; 32]))))]),
     )
     .into();
     let invalid: Attested<Event> = Event::genesis(node.system.root_id(), AuthorId::Unknown, OperationSet::default()).into();
@@ -232,7 +232,10 @@ async fn conflict_rechecks_policy_against_the_winning_state() -> anyhow::Result<
     let genesis = Event::genesis(
         Some(EntityId::from_bytes([3; 32])),
         AuthorId::Unknown,
-        OperationSet(vec![Operation::Membership(Membership::Add(ModelId::EntityId(EntityId::from_bytes([4; 32])))), set(owner, "Alice")?]),
+        OperationSet(vec![
+            Operation::Membership(Membership::Add(ComponentId::EntityId(EntityId::from_bytes([4; 32])))),
+            set(owner, "Alice")?,
+        ]),
     );
     events.stage_event(genesis.clone());
     let candidate = RemoteTrxEntity::new(&genesis, node.entities.system_epoch())?;
@@ -286,7 +289,7 @@ async fn remote_commit_admits_an_update_only_at_the_generation_its_parents_requi
     let node = Node::new_durable(storage.clone(), crate::policy::PermissiveAgent::new());
     node.system.create().await?;
     node.wait_ready().await?;
-    let model = ModelId::EntityId(EntityId::from_bytes([1; 32]));
+    let model = ComponentId::EntityId(EntityId::from_bytes([1; 32]));
     let genesis =
         Event::genesis(node.system.root_id(), AuthorId::Unknown, OperationSet(vec![Operation::Membership(Membership::Add(model))]));
     commit_transaction(&node, &DEFAULT_CONTEXT, proto::TransactionId::new(), vec![genesis.clone().into()]).await?;
@@ -329,7 +332,7 @@ async fn a_durable_node_refuses_an_update_whose_parent_it_does_not_hold() -> any
     let node = Node::new_durable(storage.clone(), crate::policy::PermissiveAgent::new());
     node.system.create().await?;
     node.wait_ready().await?;
-    let model = ModelId::EntityId(EntityId::from_bytes([1; 32]));
+    let model = ComponentId::EntityId(EntityId::from_bytes([1; 32]));
     let genesis =
         Event::genesis(node.system.root_id(), AuthorId::Unknown, OperationSet(vec![Operation::Membership(Membership::Add(model))]));
     commit_transaction(&node, &DEFAULT_CONTEXT, proto::TransactionId::new(), vec![genesis.clone().into()]).await?;

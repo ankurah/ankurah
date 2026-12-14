@@ -35,7 +35,7 @@ use std::{
 
 /// Trait for entities that can be used in reactor notifications
 pub trait AbstractEntity: Clone + std::fmt::Debug {
-    fn memberships(&self) -> std::collections::BTreeSet<proto::ModelId>;
+    fn memberships(&self) -> std::collections::BTreeSet<proto::ComponentId>;
     fn id(&self) -> proto::EntityId;
     fn value(&self, property: &ankql::ast::PropertyId) -> Option<Value>;
 }
@@ -87,7 +87,7 @@ struct ReactorInner<E: AbstractEntity + Filterable + Send + 'static, Ev> {
     /// individual accesses, not that sequence. Fetch and gap-fill I/O stay outside this lock.
     notify_lock: tokio::sync::Mutex<()>,
     #[cfg(test)]
-    publication_pause: Mutex<Option<(proto::ModelId, tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>>,
+    publication_pause: Mutex<Option<(proto::ComponentId, tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>>,
 }
 // don't require Clone SE or PA, because we have an Arc
 impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static> Clone for Reactor<E, Ev> {
@@ -120,7 +120,7 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
     #[cfg(test)]
     pub(crate) fn pause_next_publication(
         &self,
-        model: proto::ModelId,
+        model: proto::ComponentId,
     ) -> (tokio::sync::oneshot::Receiver<()>, tokio::sync::oneshot::Sender<()>) {
         let (entered, observed) = tokio::sync::oneshot::channel();
         let (release, resume) = tokio::sync::oneshot::channel();
@@ -420,7 +420,7 @@ mod tests {
     use super::*;
     use crate::selection::filter::Filterable;
     use ankurah_signals::Subscribe;
-    use proto::{ModelId, QueryId};
+    use proto::{ComponentId, QueryId};
     use std::sync::Arc;
 
     /// A deterministic durable identity for a fixture field name.
@@ -437,11 +437,11 @@ mod tests {
         use crate::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
         struct FixtureResolver;
         impl ModelResolver for FixtureResolver {
-            fn resolve_property(&self, _model: &proto::ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+            fn resolve_property(&self, _model: &proto::ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
                 Ok(Some(ResolvedProperty { id: prop(name), value_type: crate::value::ValueType::String }))
             }
         }
-        let model = proto::ModelId::EntityId(proto::EntityId::from_bytes([0x77; 32]));
+        let model = proto::ComponentId::EntityId(proto::EntityId::from_bytes([0x77; 32]));
         resolve_selection(&model, &FixtureResolver, selection).unwrap()
     }
 
@@ -465,7 +465,7 @@ mod tests {
     #[derive(Debug, Clone)]
     struct TestEntity {
         id: proto::EntityId,
-        models: std::collections::BTreeSet<proto::ModelId>,
+        models: std::collections::BTreeSet<proto::ComponentId>,
         state: Arc<Mutex<HashMap<ankql::ast::PropertyId, String>>>,
     }
     impl Eq for TestEntity {}
@@ -484,19 +484,19 @@ mod tests {
         fn new(name: &str, status: &str) -> Self {
             Self {
                 id: proto::EntityId::random(),
-                models: [proto::ModelId::EntityId(proto::EntityId::from_bytes([1; 32]))].into(),
+                models: [proto::ComponentId::EntityId(proto::EntityId::from_bytes([1; 32]))].into(),
                 state: Arc::new(Mutex::new(HashMap::from([(prop("name"), name.to_string()), (prop("status"), status.to_string())]))),
             }
         }
     }
     impl Filterable for TestEntity {
-        fn is_member_of(&self, model: &ModelId) -> Result<bool, crate::selection::filter::Error> { Ok(self.models.contains(model)) }
+        fn is_member_of(&self, model: &ComponentId) -> Result<bool, crate::selection::filter::Error> { Ok(self.models.contains(model)) }
         fn value(&self, property: &ankql::ast::PropertyId) -> Option<crate::value::Value> {
             self.state.lock().unwrap().get(property).cloned().map(crate::value::Value::String)
         }
     }
     impl AbstractEntity for TestEntity {
-        fn memberships(&self) -> std::collections::BTreeSet<proto::ModelId> { self.models.clone() }
+        fn memberships(&self) -> std::collections::BTreeSet<proto::ComponentId> { self.models.clone() }
         fn id(&self) -> proto::EntityId { self.id }
         fn value(&self, property: &ankql::ast::PropertyId) -> Option<crate::value::Value> {
             self.state.lock().unwrap().get(property).cloned().map(crate::value::Value::String)
@@ -564,8 +564,8 @@ mod tests {
         let subscription = reactor.subscribe();
         let (listener, changes) = watcher::<ReactorUpdate<TestEntity, TestEvent>>();
         let _guard = subscription.subscribe(listener);
-        let a = ModelId::EntityId(proto::EntityId::from_bytes([1; 32]));
-        let b = ModelId::EntityId(proto::EntityId::from_bytes([2; 32]));
+        let a = ComponentId::EntityId(proto::EntityId::from_bytes([1; 32]));
+        let b = ComponentId::EntityId(proto::EntityId::from_bytes([2; 32]));
         let mut entity = TestEntity::new("Shared", "pending");
         entity.models.insert(b);
         let queries = [(QueryId::new(), a), (QueryId::new(), b)];

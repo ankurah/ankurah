@@ -5,7 +5,7 @@ use ankurah::core::{
     storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
     value::Value,
 };
-use ankurah::proto::{Attested, AuthorId, Clock, EntityId, EntityState, Event, EventId, ModelId, State, StateBuffers};
+use ankurah::proto::{Attested, AuthorId, Clock, ComponentId, EntityId, EntityState, Event, EventId, State, StateBuffers};
 use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -15,13 +15,13 @@ wasm_bindgen_test_configure!(run_in_browser);
 
 #[derive(Default)]
 struct TestResolver {
-    model_names: BTreeMap<ModelId, String>,
+    model_names: BTreeMap<ComponentId, String>,
     property_names: BTreeMap<PropertyId, String>,
 }
 
 #[async_trait::async_trait]
 impl CatalogResolver for TestResolver {
-    async fn get_model_label(&self, model: &ModelId) -> Option<String> { self.model_names.get(model).cloned() }
+    async fn get_model_label(&self, model: &ComponentId) -> Option<String> { self.model_names.get(model).cloned() }
 
     async fn get_property_label(&self, property: &PropertyId) -> Option<String> { self.property_names.get(property).cloned() }
 }
@@ -48,12 +48,12 @@ fn state_with_strings(entity_id: EntityId, event_byte: u8, values: &[(PropertyId
     )
 }
 
-fn state_for_model(mut state: Attested<EntityState>, model: ModelId) -> Attested<EntityState> {
+fn state_for_model(mut state: Attested<EntityState>, model: ComponentId) -> Attested<EntityState> {
     state.payload.state.memberships = [model].into();
     state
 }
 
-fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<Item = ModelId>) -> Attested<EntityState> {
+fn state_for_models(mut state: Attested<EntityState>, models: impl IntoIterator<Item = ComponentId>) -> Attested<EntityState> {
     state.payload.state.memberships = models.into_iter().collect();
     state
 }
@@ -69,7 +69,7 @@ async fn commit_canonical_state(engine: &IndexedDBStorageEngine, expected_head: 
 async fn commit_state(
     engine: &IndexedDBStorageEngine,
     expected_head: Clock,
-    model: ModelId,
+    model: ComponentId,
     state: Attested<EntityState>,
 ) -> anyhow::Result<()> {
     commit_canonical_state(engine, expected_head, state_for_model(state, model)).await
@@ -79,8 +79,8 @@ async fn commit_state(
 async fn colliding_model_and_property_labels_remain_isolated() -> anyhow::Result<()> {
     let db_name = format!("materialization_registry_{}", ulid::Ulid::new());
     let engine = IndexedDBStorageEngine::open(&db_name).await?;
-    let model_a = ModelId::EntityId(entity_id(0x11));
-    let model_b = ModelId::EntityId(entity_id(0x22));
+    let model_a = ComponentId::EntityId(entity_id(0x11));
+    let model_b = ComponentId::EntityId(entity_id(0x22));
     let property_a_id = entity_id(0x33);
     let property_b_id = entity_id(0x44);
     let property_a = PropertyId::EntityId(property_a_id);
@@ -130,8 +130,8 @@ async fn colliding_model_and_property_labels_remain_isolated() -> anyhow::Result
 async fn write_refreshes_every_canonical_membership_materialization() -> anyhow::Result<()> {
     let db_name = format!("model_association_{}", ulid::Ulid::new());
     let engine = IndexedDBStorageEngine::open(&db_name).await?;
-    let model_a = ModelId::EntityId(entity_id(0x61));
-    let model_b = ModelId::EntityId(entity_id(0x62));
+    let model_a = ComponentId::EntityId(entity_id(0x61));
+    let model_b = ComponentId::EntityId(entity_id(0x62));
     let property_a = PropertyId::EntityId(entity_id(0x71));
     let property_b = PropertyId::EntityId(entity_id(0x72));
     // The second model and property must work without human-readable labels.
@@ -170,7 +170,7 @@ async fn reader_reloads_property_fields_assigned_by_another_engine() -> anyhow::
     let db_name = format!("field_map_refresh_{}", ulid::Ulid::new());
     let writer = IndexedDBStorageEngine::open(&db_name).await?;
     let reader = IndexedDBStorageEngine::open(&db_name).await?;
-    let model = ModelId::EntityId(entity_id(0x91));
+    let model = ComponentId::EntityId(entity_id(0x91));
     let existing = PropertyId::EntityId(entity_id(0x92));
     let added = PropertyId::EntityId(entity_id(0x93));
     let entity = entity_id(0x94);
@@ -201,8 +201,8 @@ async fn reader_reloads_property_fields_assigned_by_another_engine() -> anyhow::
 async fn stale_head_rolls_back_the_complete_batch() -> anyhow::Result<()> {
     let db_name = format!("batch_cas_{}", ulid::Ulid::new());
     let engine = IndexedDBStorageEngine::open(&db_name).await?;
-    let model_a = ModelId::EntityId(entity_id(0x81));
-    let model_b = ModelId::EntityId(entity_id(0x82));
+    let model_a = ComponentId::EntityId(entity_id(0x81));
+    let model_b = ComponentId::EntityId(entity_id(0x82));
     let property = PropertyId::EntityId(entity_id(0x83));
     let resolver: Arc<dyn CatalogResolver> = Arc::new(TestResolver {
         model_names: BTreeMap::from([(model_a, "Alpha".to_owned()), (model_b, "Beta".to_owned())]),

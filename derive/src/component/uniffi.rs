@@ -1,4 +1,4 @@
-//! UniFFI wrapper generation for Component types.
+//! UniFFI wrapper generation for component types.
 //!
 //! Similar to wasm.rs, UniFFI doesn't support generics, so we generate concrete wrapper types:
 //! - `SessionRef` - wraps `Ref<Session>`, the form in which every `Ref<Session>` crosses the
@@ -11,7 +11,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::Ident;
 
-use super::ViewAttributes;
+use super::{description::generic_argument, ViewAttributes};
 
 /// Generate UniFFI-specific attributes for Mutable struct.
 /// Returns (struct_attributes, field_attributes)
@@ -95,7 +95,7 @@ pub fn uniffi_mutable_field_methods(model: &crate::component::description::Compo
             Some(quote! {
                 /// Get the active property wrapper for this field
                 #[uniffi::method(name = #field_name_str)]
-                pub fn #uniffi_method_name(&self) -> Result<#wrapper_type, ::ankurah::property::PropertyError> {
+                pub fn #uniffi_method_name(&self) -> Result<#wrapper_type, ::ankurah::property::PropertyAccessError> {
                     Ok(#wrapper_type(self.#field_name()?))
                 }
             })
@@ -203,7 +203,7 @@ impl IdBinding {
     pub(crate) fn to_component(&self, value: TokenStream) -> TokenStream {
         self.each(value, |id| {
             if self.is_ref {
-                quote! { ::ankurah::property::Ref::new(#id.id()) }
+                quote! { #id.as_ref().clone().into() }
             } else {
                 quote! { *#id }
             }
@@ -233,20 +233,7 @@ impl IdBinding {
     }
 }
 
-/// The type argument of `ty` when `ty` is the generic type `name`, such as `T` in `Option<T>`
-fn generic_argument<'a>(ty: &'a syn::Type, name: &str) -> Option<&'a syn::Type> {
-    let syn::Type::Path(path) = ty else { return None };
-    let segment = path.path.segments.last()?;
-    match &segment.arguments {
-        syn::PathArguments::AngleBracketed(args) if segment.ident == name => match args.args.first() {
-            Some(syn::GenericArgument::Type(argument)) => Some(argument),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Main UniFFI implementation generator for a Component.
+/// Main UniFFI implementation generator for a component.
 /// Generates Ref wrapper, Ops singleton, and ResultSet wrapper for UniFFI consumption.
 /// These are generated in the same hygiene module as the View/Mutable types so that
 /// Vec<Arc<View>> works (generic containers only work within the same crate/module context).
@@ -295,7 +282,7 @@ pub fn uniffi_impl(model: &crate::component::description::ComponentDescription) 
 /// - equality and hashing by id
 fn uniffi_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident) -> TokenStream {
     quote! {
-        #[derive(::uniffi::Object)]
+        #[derive(Clone, ::uniffi::Object)]
         #[::uniffi::export(Eq, Hash)]
         pub struct #ref_name(::ankurah::property::Ref<#model_name>);
 
@@ -306,7 +293,7 @@ fn uniffi_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident) -
         // A Ref names an entity, so two Refs are equal when they name the same one
         impl PartialEq for #ref_name {
             fn eq(&self, other: &Self) -> bool {
-                self.0.id_ref() == other.0.id_ref()
+                self.0 == other.0
             }
         }
 
@@ -314,7 +301,7 @@ fn uniffi_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident) -
 
         impl ::std::hash::Hash for #ref_name {
             fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
-                ::std::hash::Hash::hash(self.0.id_ref(), state)
+                ::std::hash::Hash::hash(&self.0, state)
             }
         }
 
@@ -333,8 +320,8 @@ fn uniffi_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident) -
             }
 
             /// Get the EntityId (returns owned - works cross-crate)
-            pub fn id(&self) -> ::ankurah::proto::EntityId {
-                self.0.id()
+            pub fn id(&self) -> Result<::ankurah::proto::EntityId, ::ankurah::property::PropertyError> {
+                self.0.id().map_err(Into::into)
             }
 
             /// Fetch the referenced entity
@@ -344,14 +331,14 @@ fn uniffi_ref_wrapper(ref_name: &Ident, model_name: &Ident, view_name: &Ident) -
             }
         }
 
-        // Allow constructing RefModel from Ref<Component>
+        // Allow constructing ComponentRef from Ref<Component>
         impl From<::ankurah::property::Ref<#model_name>> for #ref_name {
             fn from(r: ::ankurah::property::Ref<#model_name>) -> Self {
                 #ref_name(r)
             }
         }
 
-        // Allow extracting Ref<Component> from RefModel
+        // Allow extracting Ref<Component> from ComponentRef
         impl From<#ref_name> for ::ankurah::property::Ref<#model_name> {
             fn from(r: #ref_name) -> Self {
                 r.0

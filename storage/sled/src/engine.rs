@@ -9,7 +9,7 @@ use ankurah_core::{
     error::{MutationError, RetrievalError},
     storage::{LockName, StorageEngine},
 };
-use ankurah_proto::{Attested, EntityId, EntityState, Event, EventId, ModelId, StateFragment};
+use ankurah_proto::{Attested, ComponentId, EntityId, EntityState, Event, EventId, StateFragment};
 use async_trait::async_trait;
 use sled::transaction::{TransactionError, Transactional};
 use sled::Config;
@@ -85,11 +85,11 @@ impl SledStorageEngine {
     }
 
     /// List model identities which already have durable materialization trees.
-    pub fn list_models(&self) -> Result<Vec<ModelId>, RetrievalError> {
+    pub fn list_models(&self) -> Result<Vec<ComponentId>, RetrievalError> {
         Ok(self.database.lock().unwrap().db.tree_names().iter().filter_map(|name| model_from_tree_name(name)).collect())
     }
 
-    fn materialization(&self, model_id: &ModelId) -> Result<Option<SledModelStore>, RetrievalError> {
+    fn materialization(&self, model_id: &ComponentId) -> Result<Option<SledModelStore>, RetrievalError> {
         let database = self.database.lock().unwrap().clone();
         let Some(tree) = database.materialization(model_id)? else {
             return Ok(None);
@@ -116,7 +116,7 @@ impl StorageEngine for SledStorageEngine {
         Ok(SledMapSnapshot::begin(self, locks).await)
     }
 
-    async fn list_materializations(&self) -> Result<Vec<ModelId>, RetrievalError> { SledStorageEngine::list_models(self) }
+    async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> { SledStorageEngine::list_models(self) }
 
     async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError> {
         let database = self.database.lock().unwrap().clone();

@@ -4,7 +4,7 @@ use crate::ast::{Expr, OrderByItem, Predicate, Selection, Stage};
 pub fn map_references<S: Stage, T: Stage>(
     selection: &Selection<S>,
     path: &impl Fn(&S::Path) -> T::Path,
-    model: &impl Fn(&S::ModelId) -> T::ModelId,
+    model: &impl Fn(&S::ComponentId) -> T::ComponentId,
 ) -> Selection<T> {
     Selection {
         predicate: map_predicate(&selection.predicate, path, model),
@@ -19,7 +19,7 @@ pub fn map_references<S: Stage, T: Stage>(
 fn map_predicate<S: Stage, T: Stage>(
     predicate: &Predicate<S>,
     path: &impl Fn(&S::Path) -> T::Path,
-    model: &impl Fn(&S::ModelId) -> T::ModelId,
+    model: &impl Fn(&S::ComponentId) -> T::ComponentId,
 ) -> Predicate<T> {
     match predicate {
         Predicate::Comparison { left, operator, right } => Predicate::Comparison {
@@ -45,7 +45,7 @@ fn map_predicate<S: Stage, T: Stage>(
 fn map_expr<S: Stage, T: Stage>(
     expr: &Expr<S>,
     path: &impl Fn(&S::Path) -> T::Path,
-    model: &impl Fn(&S::ModelId) -> T::ModelId,
+    model: &impl Fn(&S::ComponentId) -> T::ComponentId,
 ) -> Expr<T> {
     match expr {
         Expr::Literal(value) => Expr::Literal(value.clone()),

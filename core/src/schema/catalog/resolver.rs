@@ -1,7 +1,8 @@
 //! Resolves property names to durable identities and canonical values.
 
+use crate::schema::{ComponentDescriptorExt, StructPropertyExt};
 use ankql::ast::{Expr, ModelRef, OrderByItem, Parsed, PathExpr, Predicate, PropertyPath, Resolved, Selection};
-use ankurah_proto::{ModelId, PropertyId, SystemModel, SystemProperty};
+use ankurah_proto::{ComponentId, PropertyId, SystemComponent, SystemProperty};
 use thiserror::Error;
 
 use crate::internal::prelude::*;
@@ -25,17 +26,17 @@ pub enum ModelResolutionError {
     #[error("unknown model '{0}'")]
     UnknownModel(String),
     #[error("property lookup for '{name}' in model '{model}' failed: {message}")]
-    Lookup { model: ModelId, name: String, message: String },
+    Lookup { model: ComponentId, name: String, message: String },
     #[error("unknown property '{name}' in model '{model}'")]
-    UnknownProperty { model: ModelId, name: String },
+    UnknownProperty { model: ComponentId, name: String },
     #[error(transparent)]
     ComponentScope(#[from] ComponentScopeError),
     #[error("unsupported subpath '{path}' in model '{model}': {reason}")]
-    UnsupportedSubpath { model: ModelId, path: String, reason: String },
+    UnsupportedSubpath { model: ComponentId, path: String, reason: String },
     #[error("comparison canonicalization in model '{model}' failed: {message}")]
-    Canonicalization { model: ModelId, message: String },
+    Canonicalization { model: ComponentId, message: String },
     #[error("value-type lookup for property '{property}' in model '{model}' failed: {message}")]
-    ValueTypeLookup { model: ModelId, property: PropertyId, message: String },
+    ValueTypeLookup { model: ComponentId, property: PropertyId, message: String },
 }
 
 impl From<ModelResolutionError> for RetrievalError {
@@ -51,9 +52,9 @@ impl From<ModelResolutionError> for RetrievalError {
 pub trait ModelResolver {
     /// Look up a model by label: for `memberof`, for a `Component::` qualifier that names no component of the
     /// selection by display name, and for a leading dotted label (`album.name`) in a one-model selection.
-    fn resolve_model(&self, _name: &str) -> Result<Option<ModelId>, ModelResolutionError> { Ok(None) }
+    fn resolve_model(&self, _name: &str) -> Result<Option<ComponentId>, ModelResolutionError> { Ok(None) }
 
-    fn resolve_property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError>;
+    fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError>;
 }
 
 /// Canonical types for the bootstrap system properties, which have no catalog rows.
@@ -62,44 +63,44 @@ pub(crate) fn system_property_value_type(property: SystemProperty) -> ValueType 
         SystemProperty::Item => ValueType::String,
         SystemProperty::Label => ValueType::String,
         SystemProperty::Name => ValueType::String,
-        SystemProperty::MintedFor => ValueType::EntityId,
+        SystemProperty::MintedFor => ValueType::Ref,
         SystemProperty::Backend => ValueType::String,
         SystemProperty::ValueType => ValueType::String,
-        SystemProperty::TargetModel => ValueType::EntityId,
-        SystemProperty::Model => ValueType::EntityId,
-        SystemProperty::Property => ValueType::EntityId,
+        SystemProperty::TargetModel => ValueType::Ref,
+        SystemProperty::Model => ValueType::Ref,
+        SystemProperty::Property => ValueType::Ref,
         SystemProperty::Optional => ValueType::Bool,
     }
 }
 
-pub(crate) fn resolve_system_property(model: SystemModel, name: &str) -> Option<SystemProperty> {
+pub(crate) fn resolve_system_property(model: SystemComponent, name: &str) -> Option<SystemProperty> {
     match (model, name) {
-        (SystemModel::System, "item") => Some(SystemProperty::Item),
-        (SystemModel::Model, "label") => Some(SystemProperty::Label),
-        (SystemModel::Model, "name") => Some(SystemProperty::Name),
-        (SystemModel::Property, "name") => Some(SystemProperty::Name),
-        (SystemModel::Property, "minted_for") => Some(SystemProperty::MintedFor),
-        (SystemModel::Property, "backend") => Some(SystemProperty::Backend),
-        (SystemModel::Property, "value_type") => Some(SystemProperty::ValueType),
-        (SystemModel::Property, "target_model") => Some(SystemProperty::TargetModel),
-        (SystemModel::ModelProperty, "model") => Some(SystemProperty::Model),
-        (SystemModel::ModelProperty, "property") => Some(SystemProperty::Property),
-        (SystemModel::ModelProperty, "optional") => Some(SystemProperty::Optional),
+        (SystemComponent::System, "item") => Some(SystemProperty::Item),
+        (SystemComponent::Model, "label") => Some(SystemProperty::Label),
+        (SystemComponent::Model, "name") => Some(SystemProperty::Name),
+        (SystemComponent::Property, "name") => Some(SystemProperty::Name),
+        (SystemComponent::Property, "minted_for") => Some(SystemProperty::MintedFor),
+        (SystemComponent::Property, "backend") => Some(SystemProperty::Backend),
+        (SystemComponent::Property, "value_type") => Some(SystemProperty::ValueType),
+        (SystemComponent::Property, "target_model") => Some(SystemProperty::TargetModel),
+        (SystemComponent::ModelProperty, "model") => Some(SystemProperty::Model),
+        (SystemComponent::ModelProperty, "property") => Some(SystemProperty::Property),
+        (SystemComponent::ModelProperty, "optional") => Some(SystemProperty::Optional),
         _ => None,
     }
 }
 
 impl ModelResolver for CatalogManager {
-    fn resolve_model(&self, name: &str) -> Result<Option<ModelId>, ModelResolutionError> { Ok(self.model_id_for(name)?) }
+    fn resolve_model(&self, name: &str) -> Result<Option<ComponentId>, ModelResolutionError> { Ok(self.model_id_for(name)?) }
 
-    fn resolve_property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+    fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         let found = self.try_resolve(model, name)?;
         let Some(id) = found else { return Ok(None) };
         Ok(Some(ResolvedProperty { id, value_type: self.registered_value_type(model, &id)? }))
     }
 }
 
-/// Resolves names through the epoch-bound descriptor cells of a query's components, falling back to
+/// Resolves names through the fixed or epoch-bound IDs of a query's components, falling back to
 /// the catalog for any other component and while those bindings have not yet been populated.
 pub(crate) struct DescriptorResolver<'a> {
     pub schemas: &'a [&'static ComponentStructDescriptor],
@@ -108,23 +109,23 @@ pub(crate) struct DescriptorResolver<'a> {
 }
 
 impl ModelResolver for DescriptorResolver<'_> {
-    fn resolve_model(&self, name: &str) -> Result<Option<ModelId>, ModelResolutionError> {
+    fn resolve_model(&self, name: &str) -> Result<Option<ComponentId>, ModelResolutionError> {
         if let Some(schema) = self.schemas.iter().find(|schema| schema.label == name) {
-            if let Ok(model) = schema.resolved.get(self.epoch) {
+            if let Ok(model) = schema.component_id(self.epoch) {
                 return Ok(Some(model));
             }
         }
         self.catalog.resolve_model(name)
     }
 
-    fn resolve_property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+    fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         // Several of the query's descriptors may declare one model, and any of them may declare the property.
-        let mut of_model = self.schemas.iter().filter(|schema| schema.resolved.get(self.epoch).ok().as_ref() == Some(model)).peekable();
+        let mut of_model = self.schemas.iter().filter(|schema| schema.component_id(self.epoch).ok().as_ref() == Some(model)).peekable();
         if of_model.peek().is_none() {
             return self.catalog.resolve_property(model, name);
         }
         let Some(field) = of_model.find_map(|schema| schema.field_by_name(name)) else { return Ok(None) };
-        if let Ok(id) = field.resolved.get(self.epoch) {
+        if let Ok(id) = field.resolved_id(self.epoch) {
             let value_type = ValueType::from_property_str(field.value_type).ok_or_else(|| ModelResolutionError::ValueTypeLookup {
                 model: *model,
                 property: id,
@@ -199,7 +200,7 @@ fn check_expr_names(expr: &Expr<Parsed>, check: &impl Fn(&PathExpr) -> Result<()
 
 /// Resolve model labels and property paths against one model, and canonicalize comparison literals.
 pub fn resolve_selection<R: ModelResolver + ?Sized>(
-    model: &ModelId,
+    model: &ComponentId,
     resolver: &R,
     selection: Selection<Parsed>,
 ) -> Result<Selection<Resolved>, ModelResolutionError> {
@@ -268,7 +269,7 @@ fn resolve_predicate<R: ModelResolver + ?Sized>(
 }
 
 /// A resolved expression, and for a property path, the model it was found in and its value type.
-type ResolvedExpr = (Expr<Resolved>, Option<(ModelId, ValueType)>);
+type ResolvedExpr = (Expr<Resolved>, Option<(ComponentId, ValueType)>);
 
 fn resolve_expr<R: ModelResolver + ?Sized>(
     components: &[QueryComponent<'_>],
@@ -313,7 +314,7 @@ fn resolve_expr<R: ModelResolver + ?Sized>(
     })
 }
 
-fn cast_comparison_value(model: &ModelId, expr: Expr<Resolved>, target: ValueType) -> Result<Expr<Resolved>, ModelResolutionError> {
+fn cast_comparison_value(model: &ComponentId, expr: Expr<Resolved>, target: ValueType) -> Result<Expr<Resolved>, ModelResolutionError> {
     Ok(match expr {
         Expr::Literal(value) => Expr::Literal(
             value.cast_to(target).map_err(|error| ModelResolutionError::Canonicalization { model: *model, message: error.to_string() })?,
@@ -333,7 +334,7 @@ fn resolved_property_path(property: PropertyId, label: &str, subpath: Vec<String
     }
 }
 
-fn check_order_by_path(model: &ModelId, path: &PathExpr, rest: &[String]) -> Result<(), ModelResolutionError> {
+fn check_order_by_path(model: &ComponentId, path: &PathExpr, rest: &[String]) -> Result<(), ModelResolutionError> {
     if rest.is_empty() {
         return Ok(());
     }
@@ -344,7 +345,7 @@ fn check_order_by_path(model: &ModelId, path: &PathExpr, rest: &[String]) -> Res
     })
 }
 
-fn id_subpath_error(model: &ModelId, path: &PathExpr) -> ModelResolutionError {
+fn id_subpath_error(model: &ComponentId, path: &PathExpr) -> ModelResolutionError {
     ModelResolutionError::UnsupportedSubpath {
         model: *model,
         path: path.to_string(),
@@ -352,18 +353,18 @@ fn id_subpath_error(model: &ModelId, path: &PathExpr) -> ModelResolutionError {
     }
 }
 
-fn unknown_property(model: &ModelId, name: impl Into<String>) -> ModelResolutionError {
+fn unknown_property(model: &ComponentId, name: impl Into<String>) -> ModelResolutionError {
     ModelResolutionError::UnknownProperty { model: *model, name: name.into() }
 }
 
 #[cfg(test)]
 mod tests {
     use ankql::ast::{ComparisonOperator, PathExpr, Value};
-    use ankurah_proto::{EntityId, SystemModel};
+    use ankurah_proto::{EntityId, SystemComponent};
 
     use super::*;
 
-    fn model() -> ModelId { ModelId::EntityId(EntityId::from_bytes([0x11; 32])) }
+    fn model() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([0x11; 32])) }
     fn property() -> PropertyId { PropertyId::EntityId(EntityId::from_bytes([0x22; 32])) }
 
     struct WarmResolver;
@@ -371,9 +372,9 @@ mod tests {
     struct ColdResolver;
 
     impl ModelResolver for WarmResolver {
-        fn resolve_model(&self, label: &str) -> Result<Option<ModelId>, ModelResolutionError> { Ok((label == "album").then(model)) }
+        fn resolve_model(&self, label: &str) -> Result<Option<ComponentId>, ModelResolutionError> { Ok((label == "album").then(model)) }
 
-        fn resolve_property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+        fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
             Ok(match name {
                 "value" => Some(ResolvedProperty { id: property(), value_type: ValueType::I64 }),
                 "document" => Some(ResolvedProperty { id: property(), value_type: ValueType::Json }),
@@ -390,7 +391,7 @@ mod tests {
     }
 
     impl ModelResolver for ColdResolver {
-        fn resolve_property(&self, _model: &ModelId, _name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> { Ok(None) }
+        fn resolve_property(&self, _model: &ComponentId, _name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> { Ok(None) }
     }
 
     fn comparison(path: PathExpr, value: Value) -> Selection<Parsed> {
@@ -405,7 +406,7 @@ mod tests {
     #[test]
     fn unregistered_models_are_rejected() {
         let catalog = CatalogManager::default();
-        let model = ModelId::EntityId(proto::EntityId::random());
+        let model = ComponentId::EntityId(proto::EntityId::random());
         for source in ["TRUE LIMIT 2", "1 = 1", "name = 'Alice'", "id = ?", "TRUE ORDER BY id"] {
             let selection = ankql::parser::parse_selection(source).unwrap();
             assert!(catalog.resolve_selection(&model, selection).is_err(), "{source}");
@@ -426,7 +427,7 @@ mod tests {
             resolved.predicate,
             Predicate::Or(
                 Box::new(Predicate::MemberOf(model())),
-                Box::new(Predicate::Not(Box::new(Predicate::MemberOf(ModelId::System(SystemModel::Model))))),
+                Box::new(Predicate::Not(Box::new(Predicate::MemberOf(ComponentId::System(SystemComponent::Model))))),
             )
         );
         let by_id = ankql::parser::parse_selection(&format!("MEMBEROF('{}')", model())).unwrap();
@@ -474,14 +475,14 @@ mod tests {
     #[test]
     fn system_properties_are_model_scoped() {
         let cases = [
-            (SystemModel::System, "item", Some(SystemProperty::Item)),
-            (SystemModel::Model, "label", Some(SystemProperty::Label)),
-            (SystemModel::Model, "name", Some(SystemProperty::Name)),
-            (SystemModel::Property, "backend", Some(SystemProperty::Backend)),
-            (SystemModel::ModelProperty, "optional", Some(SystemProperty::Optional)),
-            (SystemModel::Model, "optional", None),
-            (SystemModel::Property, "label", None),
-            (SystemModel::System, "name", None),
+            (SystemComponent::System, "item", Some(SystemProperty::Item)),
+            (SystemComponent::Model, "label", Some(SystemProperty::Label)),
+            (SystemComponent::Model, "name", Some(SystemProperty::Name)),
+            (SystemComponent::Property, "backend", Some(SystemProperty::Backend)),
+            (SystemComponent::ModelProperty, "optional", Some(SystemProperty::Optional)),
+            (SystemComponent::Model, "optional", None),
+            (SystemComponent::Property, "label", None),
+            (SystemComponent::System, "name", None),
         ];
         for (model, name, expected) in cases {
             assert_eq!(resolve_system_property(model, name), expected, "{model}.{name}");

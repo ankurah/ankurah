@@ -1,0 +1,23 @@
+[D51C4UG7T07J-dqUQh3ruLPdMeX9uAx6zN14TWWrEG0]
+nonce: 3Cck8g7SDio-jlDz6iy69qN5ZzW7wouCmGDLHarz5D0, timestamp: 2026-12-11T20:54:46.255Z
+lww: { label: "test.envelope.label", name: "Label" }, member: system:model
+
+[FQ1Q408d99gJJ0P2tkapGfhdgu5xFlV6h__yBNdMSqM]
+nonce: 25djbqqoJuW1gAu1aMKNyXDqveZPDabfr4RriQ5l9qA, timestamp: 2026-12-11T20:54:46.255Z
+lww: {
+    name: "text"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $test.envelope.label
+    target_model: none
+}
+member: system:property
+
+[aWvsLAFa2AkfGlBfBkQu5m9A1Z0TblQumwaR9ZkCcRU]
+nonce: CRXdIcxSIxsdJb1xUp0IWGzQg6gAdtPkQfA7VmIACaY, timestamp: 2026-12-11T20:54:46.255Z
+lww: {
+    model: $test.envelope.label
+    property: $text
+    optional: false
+}
+member: system:model-property

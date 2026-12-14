@@ -9,12 +9,12 @@ use crate::{
     value::Value,
 };
 use proto::{
-    AuthorId, Clock, EntityId, Event, EventId, EventStructureError, Membership, ModelId, Operation, OperationSet, PropertyId, State,
+    AuthorId, Clock, ComponentId, EntityId, Event, EventId, EventStructureError, Membership, Operation, OperationSet, PropertyId, State,
 };
 use std::sync::{mpsc, Arc};
 
-fn model_a() -> ModelId { ModelId::EntityId(EntityId::from_bytes([1; 32])) }
-fn model_b() -> ModelId { ModelId::EntityId(EntityId::from_bytes([2; 32])) }
+fn model_a() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([1; 32])) }
+fn model_b() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([2; 32])) }
 fn property() -> PropertyId { PropertyId::EntityId(EntityId::from_bytes([3; 32])) }
 
 fn value_operation(value: &str) -> anyhow::Result<Operation> {
@@ -1239,7 +1239,7 @@ async fn batch_checks_concurrent_events_before_later_operations_in_the_same_laye
     fixture.commit_event(ancestor.clone()).await?;
     let resident = Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet::default());
     fixture.commit_event(resident.clone()).await?;
-    let third_model = ModelId::EntityId(EntityId::from_bytes([18; 32]));
+    let third_model = ComponentId::EntityId(EntityId::from_bytes([18; 32]));
     let a = Event::update(
         fixture.entity.id(),
         fixture.entity.head(),

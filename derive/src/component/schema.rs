@@ -51,10 +51,9 @@ pub fn validate_schema_attrs(model: &ComponentDescription) -> syn::Result<()> {
     Ok(())
 }
 
-/// The property that `mint` gives the model for `field`, which must declare it as optional
-/// exactly where the mint does. Its backend and value type are known only once the field's
-/// type resolves, so it is the node that compares them with the mint's, when the struct first
-/// binds there.
+/// Find the field in the mint and check that its optionality matches.
+// Generated code checks the value type after Rust resolves the field type.
+// Core also checks the backend when binding.
 fn minted_property<'m>(mint: &'m Mint, field: &syn::Field) -> syn::Result<&'m MintedProperty> {
     let ident = field.ident.as_ref().expect("named field");
     let (file, name) = (&mint.file, ident.to_string().to_lowercase());
@@ -71,7 +70,8 @@ fn minted_property<'m>(mint: &'m Mint, field: &syn::Field) -> syn::Result<&'m Mi
 }
 
 pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
-    let base = model.base();
+    let core = model.core_path();
+    let core_types = model.core_types_path();
     let collection = model.collection_str();
 
     let name = model.name();
@@ -80,21 +80,34 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
     let system_tokens = match model.system() {
         Some(system) => {
             let variant = format_ident!("{}", <&str>::from(system));
-            quote! { ::core::option::Option::Some(#base::proto::SystemModel::#variant) }
+            quote! { ::core::option::Option::Some(#core_types::SystemComponent::#variant) }
         }
         None => quote! { ::core::option::Option::None },
     };
     let model_resolved = match model.system() {
         Some(system) => {
             let variant = format_ident!("{}", <&str>::from(system));
-            quote! { #base::schema::PerSystemOnceCell::Pinned(#base::proto::ModelId::System(#base::proto::SystemModel::#variant)) }
+            quote! { #core_types::PerEpochOnceCell::Pinned(#core_types::ComponentId::System(#core_types::SystemComponent::#variant)) }
         }
-        None => quote! { #base::schema::PerSystemOnceCell::per_epoch() },
+        None => quote! { #core_types::PerEpochOnceCell::per_epoch() },
     };
 
-    let active_types = model.active_field_types()?;
+    // A descriptor must also be available when this component has no Core view.
+    let backends: Vec<_> = if let Some(core) = core {
+        model.active_field_types()?.iter().map(|ty| quote! { <#ty as #core::property::ActiveType>::BACKEND }).collect()
+    } else {
+        model
+            .active_field_descs()?
+            .iter()
+            .map(|field| {
+                let name = &field.backend_config.backend_name;
+                quote! { #name }
+            })
+            .collect()
+    };
     let mut field_tokens = Vec::with_capacity(model.active_fields().len());
-    for (field, active_type) in model.active_fields().iter().zip(active_types.iter()) {
+    let mut mint_checks = Vec::new();
+    for (index, field) in model.active_fields().iter().enumerate() {
         let field_ident = field.ident.as_ref().expect("named field");
         let field_name = field_ident.to_string();
         let display_name = field_name.to_lowercase();
@@ -109,43 +122,56 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
                     )
                 })?;
                 let variant = format_ident!("{}", <&str>::from(system));
-                quote! { #base::schema::PerSystemOnceCell::Pinned(#base::proto::PropertyId::System(#base::proto::SystemProperty::#variant)) }
+                quote! { #core_types::PerEpochOnceCell::Pinned(#core_types::PropertyId::System(#core_types::SystemProperty::#variant)) }
             }
-            None => quote! { #base::schema::PerSystemOnceCell::per_epoch() },
+            None => quote! { #core_types::PerEpochOnceCell::per_epoch() },
         };
 
         let mapping = map_value_type(&field.ty);
         let optional = mapping.optional;
         let inner = mapping.inner;
-        let value_type = quote! { <#inner as #base::property::Property>::VALUE_TYPE };
-
-        let backend = quote! { <#active_type as #base::property::ActiveType>::BACKEND };
+        let value_type = quote! { <#inner as #core_types::Property>::VALUE_TYPE };
 
         let renamed_from = property_str_attr(&field.attrs, "renamed_from")?;
         let renamed_from_tokens = option_str_tokens(renamed_from.as_deref());
 
         let explicit_id = match model.mint() {
-            Some(mint) => Some(minted_property(mint, field)?.id.to_base64()),
+            Some(mint) => {
+                let minted = minted_property(mint, field)?;
+                let expected = option_str_tokens(minted.value_type.as_deref());
+                let expected_description = minted.value_type.as_deref().unwrap_or("<missing>");
+                let ty = format!("property `{display_name}` value_type `{expected_description}` declared by {}", mint.file);
+                mint_checks.push(quote! {
+                    if ::core::option::Option::Some(__ANKURAH_COMPONENT_PROPERTIES[#index].value_type) != #expected {
+                        return Err(#core_types::PropertyError::InvalidValue {
+                            value: __ANKURAH_COMPONENT_PROPERTIES[#index].value_type.to_owned(),
+                            ty: #ty.to_owned(),
+                        });
+                    }
+                });
+                Some(minted.id.to_base64())
+            }
             None => property_str_attr(&field.attrs, "id")?,
         };
         if let Some(ref id) = explicit_id {
             validate_explicit_id(id).map_err(|msg| syn::Error::new(field.ty.span(), msg))?;
         }
-        let explicit_id_tokens = option_str_tokens(explicit_id.as_deref());
+        let explicit_id_tokens = option_id_tokens(explicit_id.as_deref(), core_types)?;
 
         let field_build_id = ulid::Ulid::new().to_bytes();
+        let backend = &backends[index];
         field_tokens.push(quote! {
-            #base::schema::StructProperty {
-                model_label: #collection,
+            #core_types::StructProperty {
+                backend: #backend,
+                resolved: #field_resolved,
+                component_label: #collection,
                 field: #field_name,
                 name: #display_name,
                 renamed_from: #renamed_from_tokens,
-                backend: #backend,
                 value_type: #value_type,
                 optional: #optional,
                 explicit_id: #explicit_id_tokens,
                 build_id: [#(#field_build_id),*],
-                resolved: #field_resolved,
             }
         });
     }
@@ -154,7 +180,7 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
     if let Some(id) = model_explicit_id {
         validate_explicit_id(id).map_err(|msg| syn::Error::new(name.span(), msg))?;
     }
-    let model_explicit_id_tokens = option_str_tokens(model_explicit_id);
+    let model_explicit_id_tokens = option_id_tokens(model_explicit_id, core_types)?;
 
     let minted_tokens = match model.mint() {
         Some(mint) => {
@@ -176,21 +202,33 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
 
     let field_count = field_tokens.len();
     let model_build_id = ulid::Ulid::new().to_bytes();
+    let must_understand = model.must_understand();
+    let mint_validation = model.mint().map(|_| {
+        quote! {
+            // Core performs this check when binding. Detached consumers have no catalog bind step.
+            fn __ankurah_validate_mint() -> Result<(), #core_types::PropertyError> {
+                #(#mint_checks)*
+                Ok(())
+            }
+        }
+    });
     Ok(quote! {
         #unread_mint
-        static __ANKURAH_MODEL_PROPERTIES: [#base::schema::StructProperty; #field_count] = [
+        static __ANKURAH_COMPONENT_PROPERTIES: [#core_types::StructProperty; #field_count] = [
             #(#field_tokens),*
         ];
-        static __ANKURAH_MODEL_SCHEMA: #base::schema::ComponentStructDescriptor = #base::schema::ComponentStructDescriptor {
+        static __ANKURAH_COMPONENT_DESCRIPTOR: #core_types::ComponentStructDescriptor = #core_types::ComponentStructDescriptor {
             label: #collection,
             name: #name_str,
-            properties: &__ANKURAH_MODEL_PROPERTIES,
+            properties: &__ANKURAH_COMPONENT_PROPERTIES,
             system: #system_tokens,
             explicit_id: #model_explicit_id_tokens,
             minted: #minted_tokens,
             build_id: [#(#model_build_id),*],
+            must_understand: #must_understand,
             resolved: #model_resolved,
         };
+        #mint_validation
     })
 }
 
@@ -225,6 +263,9 @@ fn property_str_attr(attrs: &[syn::Attribute], key: &str) -> syn::Result<Option<
                     let value = meta.value()?;
                     let lit: syn::LitStr = value.parse()?;
                     if meta.path.is_ident(key) {
+                        if key == "id" && found.is_some() {
+                            return Err(meta.error("duplicate #[property(id = ...)] option"));
+                        }
                         found = Some(lit.value());
                     }
                     Ok(())
@@ -244,6 +285,18 @@ fn option_str_tokens(value: Option<&str>) -> TokenStream {
     }
 }
 
+fn option_id_tokens(value: Option<&str>, core_types: &syn::Path) -> syn::Result<TokenStream> {
+    match value {
+        Some(value) => {
+            let bytes = ankurah_core_types::EntityId::from_base64(value)
+                .map_err(|error| syn::Error::new(proc_macro2::Span::call_site(), error))?
+                .to_bytes();
+            Ok(quote! { ::core::option::Option::Some(#core_types::EntityId::from_bytes([#(#bytes),*])) })
+        }
+        None => Ok(quote! { ::core::option::Option::None }),
+    }
+}
+
 /// Validate an explicit-id attribute value as a well-formed EntityId
 /// encoding, by the same parse the runtime performs.
 fn validate_explicit_id(s: &str) -> Result<(), String> {
@@ -255,6 +308,17 @@ fn validate_explicit_id(s: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_property_ids_are_rejected() {
+        let field: syn::Field = syn::parse_quote! {
+            #[property(id = "U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w")]
+            #[property(id = "pYrcDhSwEQ4NUD1eoAd9WKcc7gVf-UfNmbYJQzUggH4")]
+            name: String
+        };
+        let error = property_str_attr(&field.attrs, "id").unwrap_err();
+        assert!(error.to_string().contains("duplicate #[property(id = ...)]"));
+    }
 
     #[test]
     fn explicit_id_validation_matches_the_runtime_parse() {

@@ -45,7 +45,7 @@ impl WeakEntitySet {
 
     /// Deliberately load invalid state so adversarial tests can exercise phantom-entity rejection.
     #[cfg(feature = "test-helpers")]
-    pub fn conjure_evil_phantom(&self, id: EntityId, model: ankurah_proto::ModelId) -> Entity {
+    pub fn conjure_evil_phantom(&self, id: EntityId, model: ankurah_proto::ComponentId) -> Entity {
         let state = State { memberships: [model].into_iter().collect(), ..State::default() };
         Entity::from_resident(self.get_or_insert_state(id, &state).unwrap().1)
     }

@@ -50,7 +50,10 @@ impl<R: ComponentViews> LiveQuery<R> {
     /// Wait for initialization or its terminal error.
     pub async fn wait_initialized(&self) -> Result<(), RetrievalError> { self.0.wait_initialized().await }
 
-    pub fn resultset(&self) -> ResultSet<R> { self.0 .0.resultset.wrap::<R>() }
+    pub fn resultset(&self) -> ResultSet<R> { self.0 .0.resultset.wrap::<R>(self.context()) }
+
+    /// The query's context, which its views retrieve references through.
+    fn context(&self) -> crate::context::Context { crate::context::Context(self.0 .0.context.clone()) }
 
     pub fn loaded(&self) -> bool { self.0 .0.resultset.is_loaded() }
 
@@ -72,12 +75,12 @@ impl<R: ComponentViews + Clone + 'static> Get<Vec<R>> for LiveQuery<R> {
     fn get(&self) -> Vec<R> {
         use ankurah_signals::CurrentObserver;
         CurrentObserver::track(&self);
-        self.0 .0.resultset.wrap::<R>().peek()
+        self.resultset().peek()
     }
 }
 
 impl<R: ComponentViews + Clone + 'static> Peek<Vec<R>> for LiveQuery<R> {
-    fn peek(&self) -> Vec<R> { self.0 .0.resultset.wrap().peek() }
+    fn peek(&self) -> Vec<R> { self.resultset().peek() }
 }
 
 impl<R: ComponentViews> Subscribe<ChangeSet<R>> for LiveQuery<R>
@@ -89,7 +92,7 @@ where R: Clone + Send + Sync + 'static
 
         let me = self.clone();
         self.0 .0.subscription.subscribe(move |reactor_update: ReactorUpdate| {
-            let changeset: ChangeSet<R> = changes_from_update(me.0 .0.resultset.wrap::<R>(), reactor_update);
+            let changeset: ChangeSet<R> = changes_from_update(me.resultset(), reactor_update);
             listener(changeset);
         })
     }
@@ -101,7 +104,7 @@ fn changes_from_update<R: ComponentViews>(resultset: ResultSet<R>, reactor_updat
     let mut changes = Vec::new();
 
     for item in reactor_update.items {
-        let view = crate::resultset::member_view(item.entity);
+        let view = crate::resultset::member_view(item.entity, &resultset.2);
 
         if let Some((_, membership_change)) = item.predicate_relevance.first() {
             match membership_change {

@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ankql::ast::{Parsed, Predicate};
-use ankurah::core::component::{Component, View};
 use ankurah::core::schema::{catalog::CatalogManager, SystemEpoch};
-use ankurah::proto::{EntityId, ModelId};
+use ankurah::core::{component::View, schema::ComponentDescriptorExt, BaseComponent};
+use ankurah::proto::{ComponentId, EntityId};
 use ankurah::signals::{Get, Subscribe, SubscriptionGuard};
 use ankurah::{CachePolicy, Context, LiveQuery, MatchArgs};
 use futures::FutureExt;
@@ -144,7 +144,7 @@ fn decode<V: View>(views: Vec<V>) -> anyhow::Result<BTreeMap<EntityId, V::Compon
 }
 
 /// Bind every policy model from the local catalog without registering; fails while any cannot bind yet.
-pub(crate) fn bind_models(catalog: &CatalogManager, epoch: SystemEpoch) -> anyhow::Result<BTreeSet<ModelId>> {
+pub(crate) fn bind_models(catalog: &CatalogManager, epoch: SystemEpoch) -> anyhow::Result<BTreeSet<ComponentId>> {
     Ok([
         Role::descriptor().bind_local(catalog, epoch)?,
         Privilege::descriptor().bind_local(catalog, epoch)?,
@@ -161,7 +161,7 @@ pub(crate) fn bind_models(catalog: &CatalogManager, epoch: SystemEpoch) -> anyho
 }
 
 /// Resolve every policy model's ID, registering any that are missing; only policy installation registers them.
-pub(crate) async fn register_models(context: &Context) -> anyhow::Result<BTreeSet<ModelId>> {
+pub(crate) async fn register_models(context: &Context) -> anyhow::Result<BTreeSet<ComponentId>> {
     Ok([
         context.resolve_model_id::<Role>().await?,
         context.resolve_model_id::<Privilege>().await?,

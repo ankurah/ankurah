@@ -3,9 +3,11 @@ use quote::quote;
 
 /// Generate the Mutable struct and all its implementations
 pub fn mutable_impl(model: &crate::component::description::ComponentDescription) -> TokenStream {
-    let base = model.base();
+    let Some(core) = model.core_path() else { return quote! {} };
+    let core_types = model.core_types_path();
     let mutable_name = model.mutable_name();
     let name = model.name();
+    let visibility = &model.generated_visibility;
     let view_name = model.view_name();
     let active_field_names = model.active_field_names();
     let active_field_indices: Vec<syn::Index> = (0..active_field_names.len()).map(syn::Index::from).collect();
@@ -35,11 +37,11 @@ pub fn mutable_impl(model: &crate::component::description::ComponentDescription)
                 #[wasm_bindgen]
                 impl #mutable_name {
                     #[wasm_bindgen(getter, js_name = "id")]
-                    pub fn wasm_id(&self) -> #base::proto::EntityId { self.entity.id() }
+                    pub fn wasm_id(&self) -> #core_types::EntityId { self.entity.id() }
 
                     /// A View of this entity, which stays readable after commit.
                     #[wasm_bindgen(js_name = "read")]
-                    pub fn wasm_read(&self) -> Result<#view_name, JsValue> { Ok(#base::component::Mutable::read(self)?) }
+                    pub fn wasm_read(&self) -> Result<#view_name, JsValue> { Ok(#core::component::Mutable::read(self)?) }
 
                     #(#getter_methods)*
                 }
@@ -56,45 +58,46 @@ pub fn mutable_impl(model: &crate::component::description::ComponentDescription)
         // Core Mutable struct (no lifetime, owned transaction entity)
         #struct_attributes
         #[derive(Debug)]
-        pub struct #mutable_name {
+        #visibility struct #mutable_name {
             #field_attributes
-            pub entity: #base::entity::LocalTrxEntity,
+            pub entity: #core::entity::EntityAndContext<#core::entity::LocalTrxEntity>,
         }
 
-        impl #base::component::Mutable for #mutable_name {
+        impl #core::component::Mutable for #mutable_name {
             type Component = #name;
             type View = #view_name;
 
-            fn entity(&self) -> &#base::entity::LocalTrxEntity {
+            fn entity(&self) -> &#core::entity::LocalTrxEntity {
                 &self.entity
             }
 
-            fn new(entity: #base::entity::LocalTrxEntity) -> Result<Self, #base::error::RetrievalError> {
-                let model = __ANKURAH_MODEL_SCHEMA.model_id(entity.system_epoch())?;
+            fn read(&self) -> Result<Self::View, #core::error::RetrievalError> {
+                self.entity.view()
+            }
+
+            fn new(entity: #core::entity::EntityAndContext<#core::entity::LocalTrxEntity>) -> Result<Self, #core::error::RetrievalError> {
+                let model = __ANKURAH_COMPONENT_DESCRIPTOR.component_id(entity.system_epoch())?;
                 if !entity.has_membership(&model) {
-                    return Err(#base::error::RetrievalError::MissingComponent { entity_id: entity.id(), model_id: model });
+                    return Err(#core::error::RetrievalError::MissingComponent { entity_id: entity.id(), model_id: model });
                 }
                 Ok(Self { entity })
             }
         }
 
         impl #mutable_name {
-            pub fn id(&self) -> #base::proto::EntityId {
+            pub fn id(&self) -> #core_types::EntityId {
                 self.entity.id()
             }
 
             #(
-                pub fn #active_field_names(&self) -> Result<#active_field_types, #base::property::PropertyError> {
-                    use #base::property::FromLocalTrxEntity;
-                    const PROPERTY: &#base::schema::StructProperty = &__ANKURAH_MODEL_PROPERTIES[#active_field_indices];
-                    let property_id = PROPERTY.resolved_id(self.entity.system_epoch())?;
-                    <#active_field_types>::from_local_entity(property_id, &self.entity)
+                pub fn #active_field_names(&self) -> Result<#active_field_types, #core::property::PropertyAccessError> {
+                    __ANKURAH_COMPONENT_PROPERTIES[#active_field_indices].edit(&self.entity)
                 }
             )*
         }
 
-        impl<'a> Into<#base::proto::EntityId> for &'a #mutable_name {
-            fn into(self) -> #base::proto::EntityId {
+        impl<'a> Into<#core_types::EntityId> for &'a #mutable_name {
+            fn into(self) -> #core_types::EntityId {
                 self.entity.id()
             }
         }

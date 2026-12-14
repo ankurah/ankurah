@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{auth::Attested, author::AuthorId, clock::Clock, id::EntityId, AttestationSet, DecodeError};
-use ankurah_core_types::ModelId;
+use ankurah_core_types::ComponentId;
 
 /// Domain tag for genesis event ids. Separates the two preimage shapes so no
 /// genesis preimage can ever equal an update preimage, and versions the
@@ -455,7 +455,7 @@ pub enum Operation {
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 pub enum Membership {
     /// Add the model-backed membership.
-    Add(ModelId),
+    Add(ComponentId),
 }
 
 /// An opaque operation generated and interpreted by a named property backend.
@@ -476,7 +476,7 @@ pub struct State {
     /// The current accumulated state of the entity inclusive of all events up to this point
     pub state_buffers: StateBuffers,
     /// Component-backed memberships established by this entity's causal history.
-    pub memberships: BTreeSet<ModelId>,
+    pub memberships: BTreeSet<ComponentId>,
     /// The materialized head: the concurrent tips (usually one) applied to the state above, each with its
     /// generation; empty before the genesis applies.
     pub head: Clock,
@@ -744,7 +744,7 @@ mod tests {
 #[cfg(test)]
 mod operation_wire_tests {
     use super::*;
-    use ankurah_core_types::SystemModel;
+    use ankurah_core_types::SystemComponent;
 
     /// Variant order is part of the bincode contract for event payloads:
     /// Backend = 0, Membership = 1, and Membership::Add = 0. Payload
@@ -757,7 +757,7 @@ mod operation_wire_tests {
                 .unwrap();
         assert_eq!(&backend[..4], [0, 0, 0, 0], "Operation::Backend must encode as variant 0");
 
-        let membership = bincode::serialize(&Operation::Membership(Membership::Add(ModelId::System(SystemModel::Model)))).unwrap();
+        let membership = bincode::serialize(&Operation::Membership(Membership::Add(ComponentId::System(SystemComponent::Model)))).unwrap();
         assert_eq!(&membership[..4], [1, 0, 0, 0], "Operation::Membership must encode as variant 1");
         assert_eq!(&membership[4..8], [0, 0, 0, 0], "Membership::Add must encode as variant 0");
 

@@ -33,12 +33,12 @@ async fn create_takes_id_objects_and_view_returns_them() -> Result<()> {
     trx.commit().await?;
 
     let album = ctx.get::<AlbumView>(album_id).await?;
-    assert_eq!(album.uniffi_artist()?.id(), artist.id());
+    assert_eq!(album.uniffi_artist()?.id()?, artist.id());
     assert!(album.uniffi_producer()?.is_none());
     assert_eq!(*album.uniffi_label()?, label);
     assert_eq!(album.uniffi_distributor()?.as_deref(), Some(&distributor));
     // The model holds the ids themselves
-    assert_eq!(album.artist()?.id(), artist.id());
+    assert_eq!(album.artist()?.id()?, artist.id());
     assert_eq!(album.label()?, label);
     assert_eq!(album.distributor()?, Some(distributor));
     Ok(())
@@ -64,12 +64,12 @@ async fn mutable_wrappers_set_and_get_id_objects() -> Result<()> {
     album_mut.uniffi_producer()?.set(Some(Arc::new(ArtistRef::from_view(&producer))))?;
     album_mut.uniffi_label()?.set(Arc::new(label))?;
     album_mut.uniffi_distributor()?.set(None)?;
-    assert_eq!(album_mut.uniffi_producer()?.get()?.map(|producer| producer.id()), Some(producer.id()));
+    assert_eq!(album_mut.uniffi_producer()?.get()?.map(|producer| producer.id()).transpose()?, Some(producer.id()));
     assert_eq!(*album_mut.uniffi_label()?.get()?, label);
     assert_eq!(album_mut.uniffi_distributor()?.get()?, None);
     trx.commit().await?;
 
-    assert_eq!(album.uniffi_producer()?.map(|producer| producer.id()), Some(producer.id()));
+    assert_eq!(album.uniffi_producer()?.map(|producer| producer.id()).transpose()?, Some(producer.id()));
     assert_eq!(*album.uniffi_label()?, label);
     assert_eq!(album.uniffi_distributor()?, None);
     Ok(())
@@ -85,8 +85,8 @@ fn input_record_gives_the_model_its_ids() {
         label: Arc::new(label),
         distributor: None,
     });
-    assert_eq!(album.artist.id(), artist);
-    assert_eq!(album.producer.map(|producer| producer.id()), Some(producer));
+    assert_eq!(album.artist.id().unwrap(), artist);
+    assert_eq!(album.producer.map(|producer| producer.id()).transpose().unwrap(), Some(producer));
     assert_eq!(album.label, label);
     assert_eq!(album.distributor, None);
 }

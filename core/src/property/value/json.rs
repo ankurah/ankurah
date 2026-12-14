@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::*;
 
-use crate::property::{traits::PropertyError, Property};
+use crate::property::{Property, PropertyError};
 use crate::value::Value;
 
 /// A JSON property type for storing structured/nested data.

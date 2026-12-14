@@ -28,10 +28,10 @@
 //!
 //! ## Core Concepts
 //!
-//! - **Component**: A named schema used to create, query, and project entities
-//! - **Entity**: A durable identity and canonical event-sourced state, independent of any one model
-//! - **View**: A read-only representation of an entity - Typed by the model
-//! - **Mutable**: A mutable state representation of an entity - Typed by the model
+//! - **Component**: A named set of properties expressing one facet of an entity
+//! - **Entity**: A durable identity and canonical event-sourced state, independent of any one component
+//! - **View**: A read-only representation of an entity, typed by its component
+//! - **Mutable**: A mutable state representation of an entity, typed by its component
 //! - **Event**: An atomic change applied to an entity for synchronization and audit
 //!
 //! ## Quick Start
@@ -66,11 +66,23 @@
 //! will not lose data. The "client" process is a WASM process that is also durable in some sense, but not to be relied upon to have
 //! all data. The demo server currently uses the sled backend, but postgres is also supported, and TiKV support is planned.
 //!
+//! ## Component views
+//!
+//! With the default features, `#[derive(Component)]` on `Artist` generates both kinds of views.
+//!
+//! - `core` generates `ArtistView` and `ArtistMut` for queries and transactions.
+//! - `stream` generates `ArtistStreamView` for reading an entity from a stream.
+//!
+//! To use streams without Core, set `default-features = false` and
+//! `features = ["derive", "stream"]` on your `ankurah` dependency.
+//! To omit either set of views for just one component, use `#[component(no_core)]`
+//! or `#[component(no_stream)]`. The component always implements `BaseComponent`.
+//!
 //! ## Example: Inter-Node Subscription
 //!
 //! ```rust
 //! # // Skip when uniffi feature is enabled (UniFFI derive requires scaffolding not available in doctests)
-//! # #[cfg(all(feature="derive", not(feature="uniffi")))]
+//! # #[cfg(all(feature="derive", feature="core", not(feature="uniffi")))]
 //! # mod doctest {
 //! # use ankurah::{Node,Component};
 //! # use ankurah_storage_sled::SledStorageEngine;
@@ -132,15 +144,23 @@
 // Note: When both wasm and uniffi features are enabled, wasm takes precedence.
 // This allows `cargo test --all-features` to work correctly.
 
+#[cfg(feature = "core")]
 pub use ankql;
+#[cfg(feature = "core")]
 pub use ankurah_core as core;
+pub use ankurah_core_types as types;
+pub use ankurah_core_types::{BaseComponent, ComponentId, EntityId, Property, PropertyId, Ref, Value, ValueType};
 #[cfg(feature = "derive")]
 pub use ankurah_derive as derive;
+#[cfg(feature = "core")]
 pub use ankurah_proto as proto;
+#[cfg(feature = "signals")]
 pub use ankurah_signals as signals;
+#[cfg(feature = "stream")]
+pub use ankurah_stream as stream;
 
-pub use proto::{EntityId, ModelId, PropertyId};
 // Re-export commonly used types
+#[cfg(feature = "core")]
 pub use ankurah_core::{
     changes, component,
     component::View,
@@ -150,15 +170,14 @@ pub use ankurah_core::{
     livequery::LiveQuery,
     node::{CachePolicy, MatchArgs, Node, NodeState},
     policy::{self, PermissiveAgent},
-    property::{self, Property, Ref},
+    property,
     query_value::QueryValue,
     resultset::ResultSet,
     session::{Session, SessionSet},
     storage, transaction, value,
-    value::{Value, ValueType},
 };
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "core", not(target_arch = "wasm32")))]
 pub use ankurah_core::task::set_runtime_handle;
 
 // Re-export the derive macro
@@ -166,6 +185,7 @@ pub use ankurah_core::task::set_runtime_handle;
 pub use ankurah_derive::*;
 
 // Re-export macros for ergonomic entity creation
+#[cfg(feature = "core")]
 pub use ankurah_core::{create, into};
 
 // Re-export dependencies needed by derive macros

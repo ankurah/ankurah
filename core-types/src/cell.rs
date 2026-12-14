@@ -12,7 +12,8 @@ impl SystemEpoch {
     /// Reserved for temporary entities and pinned schema lookups before system readiness.
     pub const BOOTSTRAP: SystemEpoch = SystemEpoch(0);
 
-    pub(crate) fn allocate() -> Self {
+    /// Allocate a unique epoch for a new node's catalog bindings.
+    pub fn allocate() -> Self {
         let raw = NEXT_SYSTEM_EPOCH.fetch_add(1, Ordering::Relaxed);
         assert!(raw != 0, "system epoch allocator exhausted (u32 wrapped)");
         Self(raw)
@@ -21,8 +22,10 @@ impl SystemEpoch {
 
 /// A cell that is either pinned to a static value, or writable once per system epoch.
 #[derive(Debug)]
-pub enum PerSystemOnceCell<T: Copy> {
+pub enum PerEpochOnceCell<T: Copy> {
+    /// A built-in identity shared across all epochs.
     Pinned(T),
+    /// The first binding recorded for each epoch.
     PerEpoch(AppendOnlyVec<(u32, T)>),
 }
 
@@ -30,10 +33,12 @@ pub enum PerSystemOnceCell<T: Copy> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("cell is not initialized for {epoch:?}")]
 pub struct UninitializedCell {
+    /// The epoch that has no binding yet.
     pub epoch: SystemEpoch,
 }
 
-impl<T: Copy> PerSystemOnceCell<T> {
+impl<T: Copy> PerEpochOnceCell<T> {
+    /// Create an empty cell that resolves independently in each epoch.
     pub const fn per_epoch() -> Self { Self::PerEpoch(AppendOnlyVec::new()) }
 
     /// Return the value for `epoch`, or [`UninitializedCell`] if unset.
@@ -66,7 +71,7 @@ mod tests {
 
     #[test]
     fn first_entry_for_an_epoch_wins_for_its_lifetime() {
-        let cell: PerSystemOnceCell<u8> = PerSystemOnceCell::per_epoch();
+        let cell: PerEpochOnceCell<u8> = PerEpochOnceCell::per_epoch();
         cell.set(epoch(1), 10);
         cell.set(epoch(1), 20); // a later differing append cannot retype the epoch
         assert_eq!(cell.get(epoch(1)), Ok(10));
@@ -74,7 +79,7 @@ mod tests {
 
     #[test]
     fn epochs_are_isolated() {
-        let cell: PerSystemOnceCell<u8> = PerSystemOnceCell::per_epoch();
+        let cell: PerEpochOnceCell<u8> = PerEpochOnceCell::per_epoch();
         cell.set(epoch(1), 10);
         cell.set(epoch(2), 20);
         assert_eq!(cell.get(epoch(1)), Ok(10));
@@ -88,7 +93,7 @@ mod tests {
 
     #[test]
     fn pinned_is_valid_at_every_epoch_and_ignores_writes() {
-        let cell = PerSystemOnceCell::Pinned(7u8);
+        let cell = PerEpochOnceCell::Pinned(7u8);
         assert_eq!(cell.get(epoch(0)), Ok(7));
         assert_eq!(cell.get(epoch(99)), Ok(7));
         cell.set(epoch(0), 8);

@@ -1,10 +1,9 @@
 use crate::error::IndexError;
-use crate::planner_integration::{key_bounds_to_sled_range, SledRangeBounds};
-use ankurah_core::indexing::{IndexDirection, IndexKeyPart, KeySpec};
-use ankurah_core::value::ValueType;
+use ankurah_core::value::{Value, ValueType};
 use ankurah_core::{error::RetrievalError, EntityId};
-use ankurah_storage_common::{traits::EntityIdStream, KeyBounds, ScanDirection};
+use ankurah_storage_common::{traits::EntityIdStream, Endpoint, KeyBounds, KeyDatum, ScanDirection};
 use futures::Stream;
+use std::ops::Bound;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -16,6 +15,35 @@ pub struct SledMaterializationKeyScanner {
 enum SledMaterializationIter {
     Forward(sled::Iter),
     Reverse(std::iter::Rev<sled::Iter>),
+}
+
+// Materialization keys are raw entity IDs. Only property indexes use tagged references.
+type IdBound = Bound<[u8; EntityId::BYTE_LEN]>;
+
+fn id_bound(endpoint: &Endpoint, beyond_ids: IdBound) -> Result<IdBound, IndexError> {
+    let Endpoint::Value { datum: KeyDatum::Val(value), inclusive } = endpoint else { return Ok(Bound::Unbounded) };
+    match value.try_cast_to(ValueType::Ref) {
+        Some(Value::Ref(id)) => Ok(if *inclusive { Bound::Included(id.to_bytes()) } else { Bound::Excluded(id.to_bytes()) }),
+        Some(Value::LocalRef { .. } | Value::StreamRef { .. }) => Ok(beyond_ids),
+        _ => Err(IndexError::TypeMismatch(ValueType::Ref, value.value_type())),
+    }
+}
+
+impl SledMaterializationIter {
+    fn new(tree: &sled::Tree, bounds: &KeyBounds, direction: ScanDirection) -> Result<Self, IndexError> {
+        let iter = if let Some(key) = bounds.keyparts.first() {
+            // Local and stream references sort after every entity ID.
+            let low = id_bound(&key.low, Bound::Excluded([u8::MAX; EntityId::BYTE_LEN]))?;
+            let high = id_bound(&key.high, Bound::Unbounded)?;
+            tree.range((low, high))
+        } else {
+            tree.iter()
+        };
+        Ok(match direction {
+            ScanDirection::Forward => Self::Forward(iter),
+            ScanDirection::Reverse => Self::Reverse(iter.rev()),
+        })
+    }
 }
 
 impl Iterator for SledMaterializationIter {
@@ -32,33 +60,7 @@ impl Iterator for SledMaterializationIter {
 impl SledMaterializationKeyScanner {
     /// Create an entity-id scanner over the requested materialization range.
     pub fn new(tree: &sled::Tree, bounds: &KeyBounds, direction: ScanDirection) -> Result<Self, IndexError> {
-        // Setup iterator immediately in constructor
-        // Create a primary key spec (single ascending EntityId component)
-        let primary_key_spec = KeySpec {
-            keyparts: vec![IndexKeyPart {
-                key: "id".to_string(),
-                sub_path: None,
-                direction: IndexDirection::Asc,  // Primary keys are always ascending
-                value_type: ValueType::EntityId, // EntityId type
-                nulls: None,
-                collation: None,
-            }],
-        };
-
-        let SledRangeBounds { start: start_key, end: end_key_opt, .. } = key_bounds_to_sled_range(bounds, &primary_key_spec)?;
-
-        let iter = match direction {
-            ScanDirection::Forward => match &end_key_opt {
-                Some(end_key) => SledMaterializationIter::Forward(tree.range(start_key.clone()..end_key.clone())),
-                None => SledMaterializationIter::Forward(tree.range(start_key.clone()..)),
-            },
-            ScanDirection::Reverse => match &end_key_opt {
-                Some(end_key) => SledMaterializationIter::Reverse(tree.range(start_key.clone()..end_key.clone()).rev()),
-                None => SledMaterializationIter::Reverse(tree.range(start_key.clone()..).rev()),
-            },
-        };
-
-        Ok(Self { iter })
+        Ok(Self { iter: SledMaterializationIter::new(tree, bounds, direction)? })
     }
 }
 
@@ -92,33 +94,7 @@ impl SledMaterializationScanner {
     /// Create a projected-value scanner over the requested materialization
     /// range.
     pub fn new(tree: &sled::Tree, bounds: &KeyBounds, direction: ScanDirection) -> Result<Self, IndexError> {
-        // Set up the iterator immediately, as in
-        // `SledMaterializationKeyScanner`.
-        // Create a primary key spec (single ascending EntityId component)
-        let primary_key_spec = KeySpec {
-            keyparts: vec![IndexKeyPart {
-                key: "id".to_string(),
-                sub_path: None,
-                direction: IndexDirection::Asc,  // Primary keys are always ascending
-                value_type: ValueType::EntityId, // EntityId type
-                nulls: None,
-                collation: None,
-            }],
-        };
-
-        let SledRangeBounds { start: start_key, end: end_key_opt, .. } = key_bounds_to_sled_range(bounds, &primary_key_spec)?;
-        let iter = match direction {
-            ScanDirection::Forward => match &end_key_opt {
-                Some(end_key) => SledMaterializationIter::Forward(tree.range(start_key.clone()..end_key.clone())),
-                None => SledMaterializationIter::Forward(tree.range(start_key.clone()..)),
-            },
-            ScanDirection::Reverse => match &end_key_opt {
-                Some(end_key) => SledMaterializationIter::Reverse(tree.range(start_key.clone()..end_key.clone()).rev()),
-                None => SledMaterializationIter::Reverse(tree.range(start_key.clone()..).rev()),
-            },
-        };
-
-        Ok(Self { iter })
+        Ok(Self { iter: SledMaterializationIter::new(tree, bounds, direction)? })
     }
 }
 

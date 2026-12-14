@@ -86,7 +86,7 @@ fn content_nonce(mint_seq: u64, parts: &[&[u8]]) -> [u8; 32] {
 }
 
 /// The deterministic runtime model identity used by forged simulation data.
-pub fn sim_model() -> proto::ModelId { proto::ModelId::EntityId(sim_model_id()) }
+pub fn sim_model() -> proto::ComponentId { proto::ComponentId::EntityId(sim_model_id()) }
 
 /// The deterministic model id shared by every simulated node.
 pub fn sim_model_id() -> proto::EntityId { forged_catalog_rows().model }
@@ -170,7 +170,7 @@ fn lww_ops(field: Field, value: &str) -> proto::OperationSet {
 /// be created with identical content; `field`/`value` seed the initial state.
 pub fn genesis_event(counter: u64, field: Field, value: &str) -> proto::Event {
     let mut operations = lww_ops(field, value);
-    operations.push(proto::Operation::Membership(proto::Membership::Add(ankurah::ModelId::EntityId(sim_model_id()))));
+    operations.push(proto::Operation::Membership(proto::Membership::Add(ankurah::ComponentId::EntityId(sim_model_id()))));
     let system = Some(sim_system_id());
     let nonce = content_nonce(counter, &[field.name().as_bytes(), value.as_bytes()]);
     let author = proto::AuthorId::Unknown;

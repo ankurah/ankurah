@@ -113,7 +113,7 @@ impl ActiveTypeDesc {
     /// Get a model-scoped wrapper type name for WASM bindings.
     /// This includes the model name to avoid collisions when multiple models use
     /// the same custom type (e.g., Ref<Artist> in both Album and Track).
-    /// Format: {ModelName}_{BaseWrapperName} e.g., "Album_LWWRefArtist"
+    /// Format: {ComponentName}_{BaseWrapperName} e.g., "Album_LWWRefArtist"
     pub fn wrapper_type_name_for_component(&self, model_name: &str) -> String { format!("{}_{}", model_name, self.wrapper_type_name()) }
 
     /// Get the fully qualified wrapper type path for FFI bindings
@@ -227,7 +227,7 @@ impl ActiveTypeDesc {
                 };
 
                 // For set with Ref<T>, accept JsValue and extract EntityId via duck typing
-                // Accepts: ModelRef, ModelView (have .id), EntityId, or base64 string
+                // Accepts: ModelRef, ComponentView (have .id), EntityId, or base64 string
                 if let Some(ref model_name) = ref_model_for_set {
                     let model_ident = format_ident!("{}", model_name);
                     ts_set_override = Some(format!("{}Ref | {}View | string", model_name, model_name));
@@ -408,8 +408,8 @@ impl ActiveTypeDesc {
         quote! {}
     }
 
-    /// UniFFI methods - generates methods with PropertyError for error handling.
-    /// PropertyError has #[uniffi(flat_error)] so it serializes via ToString.
+    /// UniFFI methods - generates methods with PropertyAccessError for error handling.
+    /// PropertyAccessError has #[uniffi(flat_error)] so it serializes via ToString.
     /// Entity ids (EntityId or Ref<T>, optional or not) cross as the objects `IdBinding` describes,
     /// as in the Input record.
     #[cfg(all(feature = "uniffi", not(feature = "wasm")))]
@@ -431,7 +431,7 @@ impl ActiveTypeDesc {
                     let carried_type = id.carried_type();
                     let value = id.to_component(quote! { value });
                     return quote! {
-                        pub fn set(&self, value: #carried_type) -> Result<(), ::ankurah::property::PropertyError> {
+                        pub fn set(&self, value: #carried_type) -> Result<(), ::ankurah::property::PropertyAccessError> {
                             let value: #value_type = #value;
                             self.0.set(&value)
                         }
@@ -461,7 +461,7 @@ impl ActiveTypeDesc {
                 let ok_type_str = inner.split(", ").next().unwrap();
                 let ok_type: Type = syn::parse_str(ok_type_str).expect("Failed to parse ok type");
                 // Parse and use the original error type from the method signature
-                let err_type_str = inner.split(", ").nth(1).unwrap_or("::ankurah::property::PropertyError");
+                let err_type_str = inner.split(", ").nth(1).unwrap_or("::ankurah::property::PropertyAccessError");
                 let err_type: Type = syn::parse_str(err_type_str).expect("Failed to parse error type");
                 if let Some(id) = IdBinding::of(&ok_type) {
                     let carried_type = id.carried_type();

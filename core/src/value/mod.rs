@@ -3,16 +3,9 @@ mod ext;
 pub use ankurah_core_types::{CastError, Value, ValueParseError, ValueType};
 pub use ext::ValueExt;
 
-impl From<CastError> for crate::property::PropertyError {
-    fn from(error: CastError) -> Self { Self::CastError(error) }
+impl From<CastError> for crate::property::PropertyAccessError {
+    fn from(error: CastError) -> Self { Self::Property(error.into()) }
 }
-
-impl From<ValueParseError> for crate::property::PropertyError {
-    fn from(error: ValueParseError) -> Self {
-        match error {
-            ValueParseError::Json(error) => Self::SerializeError(Box::new(error)),
-            ValueParseError::InvalidVariant { given, ty } => Self::InvalidVariant { given, ty },
-            ValueParseError::InvalidValue { value, ty } => Self::InvalidValue { value, ty },
-        }
-    }
+impl From<ValueParseError> for crate::property::PropertyAccessError {
+    fn from(error: ValueParseError) -> Self { Self::Property(error.into()) }
 }

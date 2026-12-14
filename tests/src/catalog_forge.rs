@@ -4,7 +4,7 @@ use ankurah::core::property::backend::{lww::LWWBackend, PropertyBackend};
 use ankurah::core::schema::{MODEL_COLLECTION_ID, MODEL_PROPERTY_COLLECTION_ID, PROPERTY_COLLECTION_ID};
 use ankurah::core::storage::StorageEngine;
 use ankurah::core::value::Value;
-use ankurah::proto::{self, Attested, ModelId, PropertyId, SystemModel, SystemProperty};
+use ankurah::proto::{self, Attested, ComponentId, PropertyId, SystemComponent, SystemProperty};
 use std::collections::BTreeMap;
 
 pub struct ForgedCatalog {
@@ -19,7 +19,7 @@ pub fn forge_catalog(label: &str, display: &str, properties: &[(&str, &str, &str
         namespace,
         MODEL_COLLECTION_ID,
         0,
-        ModelId::System(SystemModel::Model),
+        ComponentId::System(SystemComponent::Model),
         vec![
             (SystemProperty::Label, Some(Value::String(label.to_owned()))),
             (SystemProperty::Name, Some(Value::String(display.to_owned()))),
@@ -36,12 +36,12 @@ pub fn forge_catalog(label: &str, display: &str, properties: &[(&str, &str, &str
             namespace,
             PROPERTY_COLLECTION_ID,
             1 + 2 * index as u64,
-            ModelId::System(SystemModel::Property),
+            ComponentId::System(SystemComponent::Property),
             vec![
                 (SystemProperty::Name, Some(Value::String((*name).to_owned()))),
                 (SystemProperty::Backend, Some(Value::String((*backend).to_owned()))),
                 (SystemProperty::ValueType, Some(Value::String((*value_type).to_owned()))),
-                (SystemProperty::MintedFor, Some(Value::EntityId(model))),
+                (SystemProperty::MintedFor, Some(Value::Ref(model))),
                 (SystemProperty::TargetModel, None),
             ],
         );
@@ -51,10 +51,10 @@ pub fn forge_catalog(label: &str, display: &str, properties: &[(&str, &str, &str
             namespace,
             MODEL_PROPERTY_COLLECTION_ID,
             2 + 2 * index as u64,
-            ModelId::System(SystemModel::ModelProperty),
+            ComponentId::System(SystemComponent::ModelProperty),
             vec![
-                (SystemProperty::Model, Some(Value::EntityId(model))),
-                (SystemProperty::Property, Some(Value::EntityId(property))),
+                (SystemProperty::Model, Some(Value::Ref(model))),
+                (SystemProperty::Property, Some(Value::Ref(property))),
                 (SystemProperty::Optional, Some(Value::Bool(false))),
             ],
         );
@@ -82,7 +82,7 @@ fn row(
     namespace: &[u8],
     collection: &str,
     counter: u64,
-    membership: ModelId,
+    membership: ComponentId,
     values: Vec<(SystemProperty, Option<Value>)>,
 ) -> (proto::EntityId, (Attested<proto::EntityState>, Attested<proto::Event>)) {
     let staged = LWWBackend::new();

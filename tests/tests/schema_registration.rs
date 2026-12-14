@@ -94,14 +94,14 @@ async fn register_schema_creates_catalog_entities() -> anyhow::Result<()> {
     assert_eq!(model.get("name"), Some(&Some(Value::String("Album".into()))));
 
     let property = catalog_values(&server, PROPERTY, property_id).await?;
-    assert_eq!(property.get("minted_for"), Some(&Some(Value::EntityId(model_id))));
+    assert_eq!(property.get("minted_for"), Some(&Some(Value::Ref(model_id))));
     assert_eq!(property.get("name"), Some(&Some(Value::String("name".into()))));
     assert_eq!(property.get("backend"), Some(&Some(Value::String("yrs".into()))));
     assert_eq!(property.get("value_type"), Some(&Some(Value::String("string".into()))));
 
     let membership = catalog_values(&server, MEMBERSHIP, membership_id).await?;
-    assert_eq!(membership.get("model"), Some(&Some(Value::EntityId(model_id))));
-    assert_eq!(membership.get("property"), Some(&Some(Value::EntityId(property_id))));
+    assert_eq!(membership.get("model"), Some(&Some(Value::Ref(model_id))));
+    assert_eq!(membership.get("property"), Some(&Some(Value::Ref(property_id))));
     assert_eq!(membership.get("optional"), Some(&Some(Value::Bool(false))));
 
     Ok(())
@@ -402,7 +402,7 @@ async fn explicit_id_binding_and_sharing() -> anyhow::Result<()> {
     let membership_id = shared.properties[0].membership_id;
 
     let membership = catalog_values(&server, MEMBERSHIP, membership_id).await?;
-    assert_eq!(membership.get("property"), Some(&Some(Value::EntityId(property_id))));
+    assert_eq!(membership.get("property"), Some(&Some(Value::Ref(property_id))));
     assert_eq!(membership.get("optional"), Some(&Some(Value::Bool(true))), "optionality is per contract");
 
     // Binding an id that does not exist never mints.
@@ -627,7 +627,7 @@ async fn explicit_model_id_binding() -> anyhow::Result<()> {
     assert_eq!(bound.properties[0].minted_for, Some(album_model), "the property minted under the bound model id");
     let values = catalog_values(&server, PROPERTY, bound.properties[0].id).await?;
     assert_eq!(values.get("name"), Some(&Some(Value::String("genre".into()))));
-    assert_eq!(values.get("minted_for"), Some(&Some(Value::EntityId(album_model))));
+    assert_eq!(values.get("minted_for"), Some(&Some(Value::Ref(album_model))));
 
     Ok(())
 }

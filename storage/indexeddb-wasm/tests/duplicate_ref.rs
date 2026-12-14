@@ -79,17 +79,17 @@ async fn test_duplicate_ref_type_no_collision() -> Result<(), anyhow::Error> {
     // Verify both work - fetch and check the refs
     let album: AlbumWithRefView = ctx.get(album_id).await?;
     assert_eq!(album.name()?, "OK Computer");
-    assert_eq!(album.artist()?.id(), artist_id);
+    assert_eq!(album.artist()?.id()?, artist_id);
 
     let track: TrackWithRefView = ctx.get(track_id).await?;
     assert_eq!(track.title()?, "Paranoid Android");
-    assert_eq!(track.artist()?.id(), artist_id);
+    assert_eq!(track.artist()?.id()?, artist_id);
 
     // Test traversal works for both
-    let artist_from_album: SharedArtistView = album.artist()?.get(&ctx).await?;
+    let artist_from_album: SharedArtistView = album.artist()?.await?;
     assert_eq!(artist_from_album.name()?, "Radiohead");
 
-    let artist_from_track: SharedArtistView = track.artist()?.get(&ctx).await?;
+    let artist_from_track: SharedArtistView = track.artist()?.await?;
     assert_eq!(artist_from_track.name()?, "Radiohead");
 
     IndexedDBStorageEngine::cleanup(&db_name).await?;

@@ -1,6 +1,7 @@
 use crate::error::ParseError;
 use crate::selection::sql::generate_selection_sql;
-pub use ankurah_core_types::{EntityId, ModelId, PropertyId, PropertyPath, SystemModel, SystemProperty, Value};
+pub use ankurah_core_types::{ComponentId, EntityId, PropertyId, PropertyPath, SystemComponent, SystemProperty, Value};
+use ankurah_core_types::{Ref, ViewRef};
 use serde::{Deserialize, Serialize};
 
 mod stage;
@@ -10,8 +11,8 @@ pub use stage::{ModelRef, Parsed, Resolved, Stage};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 // Serde impls shouldn't require Serialize on all Expr impls. Only Resolved needs it
 #[serde(bound(
-    serialize = "S::Path: Serialize, S::ModelId: Serialize",
-    deserialize = "S::Path: Deserialize<'de>, S::ModelId: Deserialize<'de>"
+    serialize = "S::Path: Serialize, S::ComponentId: Serialize",
+    deserialize = "S::Path: Deserialize<'de>, S::ComponentId: Deserialize<'de>"
 ))]
 pub enum Expr<S: Stage> {
     Literal(Value),
@@ -58,8 +59,8 @@ impl ankurah_core_types::Path for PathExpr {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 // Serde impls shouldn't require Serialize on all Expr impls. Only Resolved needs it
 #[serde(bound(
-    serialize = "S::Path: Serialize, S::ModelId: Serialize",
-    deserialize = "S::Path: Deserialize<'de>, S::ModelId: Deserialize<'de>"
+    serialize = "S::Path: Serialize, S::ComponentId: Serialize",
+    deserialize = "S::Path: Deserialize<'de>, S::ComponentId: Deserialize<'de>"
 ))]
 pub struct Selection<S: Stage> {
     pub predicate: Predicate<S>,
@@ -122,7 +123,7 @@ impl<S: Stage> From<Predicate<S>> for Selection<S> {
 
 impl<S: Stage> Selection<S> {
     /// Require this membership as well as the existing predicate, preserving order and limit.
-    pub fn and_member_of(mut self, model: S::ModelId) -> Self {
+    pub fn and_member_of(mut self, model: S::ComponentId) -> Self {
         self.predicate = Predicate::And(Box::new(Predicate::MemberOf(model)), Box::new(self.predicate));
         self
     }
@@ -131,8 +132,8 @@ impl<S: Stage> Selection<S> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 // Serde impls shouldn't require Serialize on all Expr impls. Only Resolved needs it
 #[serde(bound(
-    serialize = "S::Path: Serialize, S::ModelId: Serialize",
-    deserialize = "S::Path: Deserialize<'de>, S::ModelId: Deserialize<'de>"
+    serialize = "S::Path: Serialize, S::ComponentId: Serialize",
+    deserialize = "S::Path: Deserialize<'de>, S::ComponentId: Deserialize<'de>"
 ))]
 pub enum Predicate<S: Stage> {
     // TODO: make this `Comparison(Comparison)`, a struct that owns its operands, so that readers take that struct
@@ -150,7 +151,7 @@ pub enum Predicate<S: Stage> {
     False,
     Placeholder,
     /// Whether the entity belongs to this model, independently of its property values.
-    MemberOf(S::ModelId),
+    MemberOf(S::ComponentId),
 }
 
 impl<S: Stage> std::fmt::Display for Predicate<S> {
@@ -227,7 +228,7 @@ impl Expr<Resolved> {
 
 impl<S: Stage> Predicate<S> {
     /// Component references mentioned by membership predicates, regardless of AND/OR/NOT.
-    pub fn referenced_models(&self) -> std::collections::BTreeSet<S::ModelId> {
+    pub fn referenced_models(&self) -> std::collections::BTreeSet<S::ComponentId> {
         self.walk(std::collections::BTreeSet::new(), &mut |mut models, predicate| {
             if let Self::MemberOf(model) = predicate {
                 models.insert(model.clone());
@@ -783,11 +784,11 @@ impl<S: Stage> From<Value> for Expr<S> {
 }
 
 impl<S: Stage> From<EntityId> for Expr<S> {
-    fn from(id: EntityId) -> Self { Expr::Literal(Value::EntityId(id)) }
+    fn from(id: EntityId) -> Self { Expr::Literal(Value::Ref(id)) }
 }
 
 impl<S: Stage> From<&EntityId> for Expr<S> {
-    fn from(id: &EntityId) -> Self { Expr::Literal(Value::EntityId(*id)) }
+    fn from(id: &EntityId) -> Self { Expr::Literal(Value::Ref(*id)) }
 }
 
 // These create Expr::ExprList for use in IN clauses
@@ -813,4 +814,59 @@ impl<S: Stage, T, const N: usize> From<&[T; N]> for Expr<S>
 where T: Into<Expr<S>> + Clone
 {
     fn from(arr: &[T; N]) -> Self { Expr::ExprList(arr.iter().map(|item| item.clone().into()).collect()) }
+}
+
+impl<T, S: Stage> From<Ref<T>> for Expr<S> {
+    fn from(reference: Ref<T>) -> Self { Expr::Literal(reference.target().into()) }
+}
+impl<T, S: Stage> From<&Ref<T>> for Expr<S> {
+    fn from(reference: &Ref<T>) -> Self { (*reference).into() }
+}
+
+impl<T, R, S: Stage> From<ViewRef<T, R>> for Expr<S> {
+    fn from(reference: ViewRef<T, R>) -> Self { (*reference).into() }
+}
+impl<T, R, S: Stage> From<&ViewRef<T, R>> for Expr<S> {
+    fn from(reference: &ViewRef<T, R>) -> Self { (**reference).into() }
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+    use ankurah_core_types::{LocalRefScope, RefResolver, RefTarget, StreamId};
+
+    #[test]
+    fn view_ref_placeholders_use_the_target_without_resolving() -> Result<(), ParseError> {
+        struct NoLookup;
+        impl RefResolver<()> for NoLookup {
+            type Output = ();
+            type Future = std::future::Ready<Self::Output>;
+            fn resolve_ref(&self, _: Ref<()>) -> Self::Future { panic!("a placeholder must not resolve the reference") }
+        }
+
+        let predicate = crate::parser::parse_selection("artist = ?")?.predicate;
+        let id = EntityId::from_bytes([8; 32]);
+        let artist = ViewRef::new(Ref::new(id), NoLookup);
+        let expected = predicate.clone().populate([id])?;
+        assert_eq!(predicate.clone().populate([&artist])?, expected);
+        assert_eq!(predicate.clone().populate([artist])?, expected);
+
+        let slot = RefTarget::IdentifiedStream { id: StreamId::random(), index: 0 };
+        let anonymous = ViewRef::new(Ref::from_target(slot), NoLookup);
+        let expected = predicate.clone().populate([Value::from(slot)])?;
+        assert_eq!(predicate.clone().populate([&anonymous])?, expected);
+        assert_eq!(predicate.populate([anonymous])?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn populate_preserves_mixed_reference_targets_in_an_in_clause() -> Result<(), ParseError> {
+        let predicate = crate::parser::parse_selection("artist IN (?, ?)")?.predicate;
+        let ids = [EntityId::from_bytes([1; 32]), EntityId::from_bytes([2; 32])];
+        let [a, b] = ids.map(Ref::<()>::new);
+        let local = Ref::from_target(RefTarget::Local { scope: LocalRefScope::new(), index: 0 });
+        assert_eq!(predicate.clone().populate([&a, &b])?, predicate.clone().populate(ids)?);
+        assert_eq!(predicate.clone().populate([a, local])?, predicate.populate([Value::Ref(ids[0]), Value::from(local.target())])?);
+        Ok(())
+    }
 }

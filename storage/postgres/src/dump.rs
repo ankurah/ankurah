@@ -7,7 +7,7 @@ use ankurah_core::{
     storage::{StorageDump, StorageDumpItem},
 };
 use ankurah_proto::{
-    Attestation, AttestationSet, Attested, Clock, EntityId, EntityState, Event, EventBody, EventId, ModelId, State, StateBuffers,
+    Attestation, AttestationSet, Attested, Clock, ComponentId, EntityId, EntityState, Event, EventBody, EventId, State, StateBuffers,
 };
 use async_trait::async_trait;
 use bb8_postgres::{tokio_postgres::NoTls, PostgresConnectionManager};
@@ -171,7 +171,7 @@ async fn state_page(client: &tokio_postgres::Client, after: Option<&EntityId>) -
             .into_iter()
             .map(|row| {
                 let bytes: Vec<u8> = row.get("model_key");
-                bincode::deserialize::<ModelId>(&bytes)
+                bincode::deserialize::<ComponentId>(&bytes)
             })
             .collect::<Result<_, _>>()?;
         let state = State { state_buffers, memberships, head };

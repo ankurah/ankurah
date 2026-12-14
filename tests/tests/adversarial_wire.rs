@@ -18,6 +18,7 @@ mod common;
 use ankurah::core::property::backend::{lww::LWWBackend, PropertyBackend};
 use ankurah::core::value::Value;
 use ankurah::proto::{self, Attested};
+use ankurah::BaseComponent;
 use ankurah::{policy::DEFAULT_CONTEXT as c, Node, PermissiveAgent, View};
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;
@@ -100,7 +101,7 @@ struct Fixture {
     client: Node<SledStorageEngine, PermissiveAgent>,
     ctx_s: ankurah::Context,
     ctx_c: ankurah::Context,
-    model: proto::ModelId,
+    model: proto::ComponentId,
     _conn: LocalProcessConnection<SledStorageEngine, PermissiveAgent, SledStorageEngine, PermissiveAgent>,
     _relay: ankurah::LiveQuery<RecordView>,
 }

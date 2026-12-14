@@ -1,6 +1,7 @@
 mod common;
 
-use ankurah::{Component, Node, Ref};
+use ankurah::core::schema::ComponentDescriptorExt;
+use ankurah::{BaseComponent, Component, Node, Ref};
 use ankurah_core::{
     connector::{PeerSender, SendError},
     error::{MutationError, RetrievalError},
@@ -40,8 +41,8 @@ async fn setup() -> anyhow::Result<TestNode> {
 
 async fn catalog_states(node: &TestNode) -> anyhow::Result<Vec<proto::Attested<proto::EntityState>>> {
     let mut states = Vec::new();
-    for model in [proto::SystemModel::Model, proto::SystemModel::Property, proto::SystemModel::ModelProperty] {
-        states.extend(node.storage.fetch_states(&ankql::ast::Predicate::MemberOf(proto::ModelId::System(model)).into()).await?);
+    for model in [proto::SystemComponent::Model, proto::SystemComponent::Property, proto::SystemComponent::ModelProperty] {
+        states.extend(node.storage.fetch_states(&ankql::ast::Predicate::MemberOf(proto::ComponentId::System(model)).into()).await?);
     }
     states.sort_by_key(|state| state.payload.entity_id);
     Ok(states)
@@ -121,7 +122,7 @@ async fn anonymous_registration_cannot_mutate_catalog_locally_or_over_wire() -> 
     let response = wire_register(&node, peer, &mut replies, proto::AuthData::default(), model.clone()).await?;
     assert!(matches!(response, proto::NodeResponseBody::SchemaRegistered { model } if model.id == registered.id));
     assert_eq!(catalog_states(&node).await?, after, "anonymous no-op registration is still allowed");
-    assert_eq!(anonymous.resolve_model_id::<RegistrationRecord>().await?, proto::ModelId::EntityId(registered.id));
+    assert_eq!(anonymous.resolve_model_id::<RegistrationRecord>().await?, proto::ComponentId::EntityId(registered.id));
     assert_eq!(anonymous.get::<SysModelRowView>(registered.id).await?.id(), registered.id, "catalog reads remain public");
 
     let mut extension = model;

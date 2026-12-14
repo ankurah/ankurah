@@ -44,7 +44,7 @@ impl<S: ankql::ast::Stage> TryFrom<QueryValue> for ankql::ast::Expr<S> {
             QueryValue::EntityId(s) => {
                 let id = EntityId::from_base64(&s)
                     .map_err(|e| ankql::error::ParseError::InvalidPredicate(format!("Invalid EntityId: {}", e)))?;
-                Expr::Literal(Value::EntityId(id))
+                Expr::Literal(Value::Ref(id))
             }
         })
     }

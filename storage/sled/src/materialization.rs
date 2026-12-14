@@ -14,7 +14,7 @@ pub struct ProjectedEntity {
 impl ValueLookup<EngineColumns> for ProjectedEntity {
     fn value_at(&self, path: &ColumnPath) -> Option<Value> {
         let value = if path.column == "id" {
-            Value::EntityId(self.id)
+            Value::Ref(self.id)
         } else {
             self.map.get(&crate::property::slot_from_planner_column(&path.column)?)?.clone()
         };

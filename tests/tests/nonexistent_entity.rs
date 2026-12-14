@@ -20,7 +20,7 @@ async fn local_rejects_phantom_commit() -> anyhow::Result<()> {
     let ctx = node.context(DEFAULT_CONTEXT)?;
     // Register Album so the commit reaches the phantom-baseline check.
     let album_model = ctx.resolve_model_id::<Album>().await?;
-    let phantom = AlbumView::from_entity(node.conjure_evil_phantom(EntityId::random(), album_model))?;
+    let phantom = node.conjure_evil_phantom(EntityId::random(), album_model).cast::<AlbumView>(&ctx)?;
     let trx = ctx.begin();
     phantom.edit(&trx)?.name()?.replace("inside your mind")?;
 

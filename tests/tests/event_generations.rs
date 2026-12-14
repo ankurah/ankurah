@@ -206,7 +206,7 @@ impl StorageEngine for CountEventReads {
 
     async fn delete_all(&self) -> Result<bool, ankurah::error::MutationError> { self.inner.delete_all().await }
 
-    async fn list_materializations(&self) -> Result<Vec<proto::ModelId>, ankurah::error::RetrievalError> {
+    async fn list_materializations(&self) -> Result<Vec<proto::ComponentId>, ankurah::error::RetrievalError> {
         self.inner.list_materializations().await
     }
 

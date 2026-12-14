@@ -71,7 +71,7 @@ impl From<Value> for SqliteValue {
             Value::I64(i) => SqliteValue::Integer(i),
             Value::F64(f) => SqliteValue::Real(f),
             Value::Bool(b) => SqliteValue::Integer(if b { 1 } else { 0 }),
-            Value::EntityId(id) => SqliteValue::Text(id.to_base64()),
+            Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => SqliteValue::Text(value.to_string()),
             Value::Object(bytes) => SqliteValue::Blob(bytes),
             Value::Binary(bytes) => SqliteValue::Blob(bytes),
             Value::Json(json) => SqliteValue::Jsonb(json),
@@ -98,5 +98,23 @@ impl From<rusqlite::types::Value> for SqliteValue {
             rusqlite::types::Value::Text(s) => SqliteValue::Text(s),
             rusqlite::types::Value::Blob(b) => SqliteValue::Blob(b),
         }
+    }
+}
+
+#[test]
+fn reference_columns_preserve_the_target_in_text() {
+    use ankurah_core_types::{EntityId, LocalRefScope, RefTarget, StreamId};
+
+    let id = EntityId::from_bytes([23; 32]);
+    for target in [
+        RefTarget::Entity(id),
+        RefTarget::Local { scope: LocalRefScope::new(), index: 3 },
+        RefTarget::IdentifiedStream { id: StreamId::random(), index: 3 },
+    ] {
+        let SqliteValue::Text(text) = SqliteValue::from(Value::from(target)) else { panic!("expected text") };
+        if target == RefTarget::Entity(id) {
+            assert_eq!(text, id.to_base64());
+        }
+        assert_eq!(text.parse::<RefTarget>().unwrap(), target);
     }
 }

@@ -3,7 +3,7 @@ use crate::internal::prelude::*;
 use crate::util::Iterable;
 use crate::{
     node::{ContextData, NodeInner},
-    property::PropertyError,
+    property::PropertyAccessError,
 };
 use ankql::{
     ast::{Predicate, Resolved},
@@ -23,9 +23,9 @@ pub enum AccessDenied {
     #[error("Access denied by policy: {0}")]
     ByPolicy(&'static str),
     #[error("Access denied by model: {0}")]
-    ModelDenied(proto::ModelId),
+    ModelDenied(proto::ComponentId),
     #[error("Access denied by property error: {0}")]
-    PropertyError(std::sync::Arc<PropertyError>),
+    PropertyAccessError(std::sync::Arc<PropertyAccessError>),
     #[error("Access denied by parse error: {0}")]
     ParseError(ParseError),
     #[error("Insufficient attestation")]
@@ -38,8 +38,8 @@ impl From<NodeDropped> for AccessDenied {
     fn from(_: NodeDropped) -> Self { Self::NodeDropped }
 }
 
-impl From<PropertyError> for AccessDenied {
-    fn from(error: PropertyError) -> Self { AccessDenied::PropertyError(std::sync::Arc::new(error)) }
+impl From<PropertyAccessError> for AccessDenied {
+    fn from(error: PropertyAccessError) -> Self { AccessDenied::PropertyAccessError(std::sync::Arc::new(error)) }
 }
 impl From<ParseError> for AccessDenied {
     fn from(error: ParseError) -> Self { AccessDenied::ParseError(error) }
@@ -82,7 +82,7 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
     async fn preflight<SE: StorageEngine + Send + Sync + 'static>(
         &self,
         _node: &Node<SE, Self>,
-        _model: proto::ModelId,
+        _model: proto::ComponentId,
     ) -> Result<(), RetrievalError> {
         Ok(())
     }
@@ -210,7 +210,7 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
     ) -> Result<(), AccessDenied>;
 
     // // For checking if a context can subscribe to changes
-    // fn can_subscribe(&self, data: &Self::ContextData, collection: &ModelId, predicate: &Predicate) -> AccessResult;
+    // fn can_subscribe(&self, data: &Self::ContextData, collection: &ComponentId, predicate: &Predicate) -> AccessResult;
 
     // // For checking if a context can communicate with another node
     // fn can_communicate_with_node(&self, data: &Self::ContextData, node_id: &ID) -> AccessResult;
@@ -321,11 +321,11 @@ impl PolicyAgent for PermissiveAgent {
 
     // fn can_read_entity(&self, _context: &Self::ContextData, _entity: &Entity) -> AccessResult { AccessResult::Allow }
 
-    // fn can_modify_entity(&self, _context: &Self::ContextData, _collection: &ModelId, _id: &ID) -> AccessResult { AccessResult::Allow }
+    // fn can_modify_entity(&self, _context: &Self::ContextData, _collection: &ComponentId, _id: &ID) -> AccessResult { AccessResult::Allow }
 
-    // fn can_create_in_collection(&self, _context: &Self::ContextData, _collection: &ModelId) -> AccessResult { AccessResult::Allow }
+    // fn can_create_in_collection(&self, _context: &Self::ContextData, _collection: &ComponentId) -> AccessResult { AccessResult::Allow }
 
-    // fn can_subscribe(&self, _context: &Self::ContextData, _collection: &ModelId, _predicate: &Predicate) -> AccessResult {
+    // fn can_subscribe(&self, _context: &Self::ContextData, _collection: &ComponentId, _predicate: &Predicate) -> AccessResult {
     //     AccessResult::Allow
     // }
 

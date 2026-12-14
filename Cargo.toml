@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "core-types",
+    "stream",
     "core",
     "digest-tree",
     "derive",
@@ -31,6 +32,7 @@ members = [
 # in the build. Test it with `cargo test -p ankurah-tests-uniffi`.
 default-members = [
     "core-types",
+    "stream",
     "core",
     "digest-tree",
     "derive",

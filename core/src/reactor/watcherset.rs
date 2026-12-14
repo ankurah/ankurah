@@ -11,7 +11,7 @@ pub struct WatcherSet {
     /// Each property path has a ComparisonIndex so we can quickly find all subscriptions that care if a given value CHANGES (creation and deletion also count as change)
     index_watchers: HashMap<PropertyPath, ComparisonIndex<(ReactorSubscriptionId, proto::QueryId)>>,
     /// Membership predicates are indexed independently of property comparisons.
-    membership_watchers: HashMap<proto::ModelId, HashSet<(ReactorSubscriptionId, proto::QueryId)>>,
+    membership_watchers: HashMap<proto::ComponentId, HashSet<(ReactorSubscriptionId, proto::QueryId)>>,
     wildcard_watchers: HashSet<(ReactorSubscriptionId, proto::QueryId)>,
     /// Index of subscriptions that presently match each entity, either by predicate or by entity subscription.
     /// This is used to quickly find all subscriptions that need to be notified when an entity changes.
@@ -262,7 +262,7 @@ impl WatcherSet {
 }
 
 /// A model that every match must belong to, found among the predicate's top-level conjuncts.
-fn required_membership(predicate: &ankql::ast::Predicate<Resolved>) -> Option<proto::ModelId> {
+fn required_membership(predicate: &ankql::ast::Predicate<Resolved>) -> Option<proto::ComponentId> {
     match predicate {
         ankql::ast::Predicate::MemberOf(model) => Some(*model),
         ankql::ast::Predicate::And(left, right) => required_membership(left).or_else(|| required_membership(right)),
@@ -321,8 +321,8 @@ mod tests {
 
     #[test]
     fn a_required_membership_is_the_only_watcher() {
-        let model = proto::ModelId::EntityId(proto::EntityId::from_bytes([3; 32]));
-        let other = proto::ModelId::EntityId(proto::EntityId::from_bytes([4; 32]));
+        let model = proto::ComponentId::EntityId(proto::EntityId::from_bytes([3; 32]));
+        let other = proto::ComponentId::EntityId(proto::EntityId::from_bytes([4; 32]));
         let watcher = (ReactorSubscriptionId::new(), proto::QueryId::new());
         for rest in [Predicate::True, Predicate::Not(Box::new(Predicate::MemberOf(other)))] {
             let predicate = Predicate::And(Box::new(Predicate::MemberOf(model)), Box::new(rest));
@@ -339,7 +339,7 @@ mod tests {
     fn json_subpaths_use_the_same_index_key_as_resolved_literals() -> anyhow::Result<()> {
         let property = proto::EntityId::from_bytes([2; 32]);
         let path = PropertyPath::registered(property, "data", vec!["nested".into(), "key".into()]);
-        let model = proto::ModelId::EntityId(proto::EntityId::from_bytes([3; 32]));
+        let model = proto::ComponentId::EntityId(proto::EntityId::from_bytes([3; 32]));
         let pending = LocalTrxEntity::new(
             None,
             proto::AuthorId::Unknown,

@@ -1,7 +1,7 @@
 use ankql::ast::{Expr, Predicate, Resolved};
 use ankurah_core::policy::AccessDenied;
 use ankurah_core_types::ValueType;
-use ankurah_proto::ModelId;
+use ankurah_proto::ComponentId;
 
 use crate::{JwtClaims, PolicyCatalog};
 
@@ -18,7 +18,7 @@ impl BoundPredicate {
         Ok(Self { predicate, parameters })
     }
 
-    pub(crate) fn bind(filter: &str, model: &ModelId, catalog: &dyn PolicyCatalog) -> Result<Self, AccessDenied> {
+    pub(crate) fn bind(filter: &str, model: &ComponentId, catalog: &dyn PolicyCatalog) -> Result<Self, AccessDenied> {
         let (predicate, variables) = crate::variables::parse_template(filter)?;
         let predicate =
             catalog.resolve_predicate(model, predicate).map_err(|_| AccessDenied::ByPolicy("policy property bindings are not ready"))?;
@@ -49,7 +49,7 @@ impl BoundPredicate {
 
 fn parameter_types(
     predicate: &Predicate<Resolved>,
-    model: &ModelId,
+    model: &ComponentId,
     catalog: &dyn PolicyCatalog,
     types: &mut Vec<Option<ValueType>>,
 ) -> Result<(), AccessDenied> {
@@ -79,7 +79,7 @@ fn parameter_types(
 fn expression_parameters(
     expr: &Expr<Resolved>,
     target: Option<ValueType>,
-    model: &ModelId,
+    model: &ComponentId,
     catalog: &dyn PolicyCatalog,
     types: &mut Vec<Option<ValueType>>,
 ) -> Result<(), AccessDenied> {

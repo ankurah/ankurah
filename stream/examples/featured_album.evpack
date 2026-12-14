@@ -1,0 +1,23 @@
+[ZL-llDsg_IuVYh3qgF_xn5NHEDwg17jjGowxMYbAxdw]
+nonce: 9-r9E-NsB2gKYnUzErvpMTS6DzE5TEmfzwbN8u2AjqI, timestamp: 2026-12-13T06:25:57.763Z
+lww: { label: "test.envelope.featured_album", name: "FeaturedAlbum" }, member: system:model
+
+[IFbRA-zU94-k4KD-vztpj45YhKqe74tBq_4wvWQyfGQ]
+nonce: xrkTFq5YgmYRTmdzxCN3UzTOvG1p_VILDwnPKSRDMFo, timestamp: 2026-12-13T06:25:57.763Z
+lww: {
+    name: "album"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $test.envelope.featured_album
+    target_model: none
+}
+member: system:property
+
+[XT5owdOzkSBaXfyZ9-8m-jxLun6DYVkqnGgz5k0Y9N8]
+nonce: tupRQirxRMoVer9_soF199v29lgc6wldMdkECn3IjRE, timestamp: 2026-12-13T06:25:57.763Z
+lww: {
+    model: $test.envelope.featured_album
+    property: $album
+    optional: false
+}
+member: system:model-property

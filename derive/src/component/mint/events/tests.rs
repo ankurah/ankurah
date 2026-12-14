@@ -1,5 +1,5 @@
 use super::*;
-use ankurah_core_types::{EntityId, ModelId, SystemModel, SystemProperty, Value};
+use ankurah_core_types::{ComponentId, EntityId, SystemComponent, SystemProperty, Value};
 use ankurah_proto::{AuthorId, EventBody};
 use std::path::Path;
 
@@ -116,7 +116,7 @@ fn label(text: &str) -> (PropertyId, Option<Value>) { (PropertyId::System(System
 #[test]
 fn backend_operations_precede_memberships_in_the_order_stated() {
     let lww = vec![BackendOperation { diff: lww_diff(&BTreeMap::from([label("example.album")])) }];
-    let models = vec![ModelId::System(SystemModel::Property), ModelId::System(SystemModel::Model)];
+    let models = vec![ComponentId::System(SystemComponent::Property), ComponentId::System(SystemComponent::Model)];
 
     let mut operations = values(vec![label("example.album")]);
     operations.backends.insert("yrs".to_owned(), BackendOperations::Bytes(vec![1, 2, 3]));

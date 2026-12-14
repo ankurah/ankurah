@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn operation_decoder_rejects_id() {
         let data = bincode::serialize(&BTreeMap::from([
-            (PropertyId::Id, Some(Value::EntityId(EntityId::from_bytes([1; 32])))),
+            (PropertyId::Id, Some(Value::Ref(EntityId::from_bytes([1; 32])))),
             (title(), Some(Value::String("kept".into()))),
         ]))
         .unwrap();
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn set_skips_id() {
         let backend = LWWBackend::new();
-        backend.set(PropertyId::Id, Some(Value::EntityId(EntityId::from_bytes([1; 32]))));
+        backend.set(PropertyId::Id, Some(Value::Ref(EntityId::from_bytes([1; 32]))));
 
         assert_eq!(backend.get(&PropertyId::Id), None);
         assert!(backend.to_operations().unwrap().is_none());
@@ -399,7 +399,7 @@ mod tests {
     #[test]
     fn state_decoder_rejects_id() {
         let entry = CommittedEntry {
-            value: Some(Value::EntityId(EntityId::from_bytes([1; 32]))),
+            value: Some(Value::Ref(EntityId::from_bytes([1; 32]))),
             rank: WriteRank { generation: 1, event_id: EventId::from_bytes([2; 32]) },
         };
         let mut buffer = vec![LWW_STATE_VERSION];

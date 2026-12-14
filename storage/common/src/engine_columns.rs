@@ -1,6 +1,6 @@
 //! Storage-engine column paths and query lowering.
 
-use ankql::ast::{ModelId, Stage};
+use ankql::ast::{ComponentId, Stage};
 
 /// A selection an engine can read: every path is one of its own columns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,7 +8,7 @@ pub struct EngineColumns;
 
 impl Stage for EngineColumns {
     type Path = ColumnPath;
-    type ModelId = ModelId;
+    type ComponentId = ComponentId;
 }
 
 /// A column in an engine's own storage, plus any JSON sub-path into the value

@@ -11,6 +11,27 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{parse_macro_input, DeriveInput};
 
+/// Derive a component from a Rust struct.
+///
+/// By default, `#[derive(Component)]` on `Artist` generates all three types.
+/// - The `core` feature adds `ArtistView` and `ArtistMut` for queries and transactions.
+///   Use `#[component(no_core)]` to omit them for this component.
+/// - The `stream` feature adds `ArtistStreamView` for reading a stream.
+///   Use `#[component(no_stream)]` to omit it for this component.
+///
+/// Every component implements `BaseComponent`, even with both features disabled.
+/// Writing a component to a stream requires a mint or explicit component and
+/// property IDs. Use `#[component(must_understand)]` to require typed readers
+/// to include this component whenever the entity has it.
+///
+/// Applications import the derive from `ankurah`. For internal crates that use
+/// the macro directly, `core_path` and `stream_path` each enable the corresponding
+/// views using the supplied path.
+///
+/// Reference getters recognize `Ref<T>` and `Option<Ref<T>>`, including qualified paths, and return
+/// awaitable `ViewRef`s. A stream view requires a stream view for each reference target.
+/// Type aliases remain ordinary property values. Use `Ref::get` to follow an aliased reference.
+/// Materialization and foreign bindings retain plain reference values.
 #[proc_macro_derive(Component, attributes(active_type, ephemeral, component, property))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -47,6 +68,7 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     let component_impl = component::component::component_impl(&desc);
     let view_impl = component::view::view_impl(&desc);
     let mutable_impl = component::mutable::mutable_impl(&desc);
+    let stream_impl = component::stream::stream_impl(&desc);
     #[cfg(feature = "wasm")]
     let wasm_impl = if no_ffi {
         quote! {}
@@ -64,6 +86,7 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     #[cfg(any(not(feature = "uniffi"), feature = "wasm"))]
     let uniffi_impl = quote! {};
 
+    let visibility = &input.vis;
     let expanded = quote! {
         mod #hygiene_module {
             use super::*;
@@ -72,10 +95,11 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
             #component_impl
             #view_impl
             #mutable_impl
+            #stream_impl
             #wasm_impl
             #uniffi_impl
         }
-        pub use #hygiene_module::*;
+        #visibility use #hygiene_module::*;
     };
 
     expanded.into()
@@ -100,6 +124,9 @@ fn to_snake_case(ident: &str) -> String {
 #[proc_macro_derive(WasmSignal)]
 pub fn derive_wasm_signal(input: TokenStream) -> TokenStream { wasm_signal::derive_wasm_signal_impl(input) }
 
+/// Derive a JSON string property from a Serde type.
+///
+/// Use `#[property(no_ffi)]` to omit foreign binding wrappers.
 #[proc_macro_derive(Property, attributes(property))]
 pub fn derive_property(input: TokenStream) -> TokenStream { property::derive_property_impl(input) }
 

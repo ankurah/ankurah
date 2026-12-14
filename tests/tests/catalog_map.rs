@@ -159,22 +159,22 @@ async fn standing_query_membership_can_change_but_version_cannot_regress() -> an
     let (server, client, _connection) = connected_pair().await?;
     let query_id = proto::QueryId::new();
     let selection = ankql::ast::Selection { predicate: ankql::ast::Predicate::True, order_by: None, limit: None };
-    let subscribe = |model: proto::SystemModel, version| proto::NodeRequestBody::SubscribeQuery {
+    let subscribe = |model: proto::SystemComponent, version| proto::NodeRequestBody::SubscribeQuery {
         query_id,
-        selection: selection.clone().and_member_of(proto::ModelId::System(model)),
+        selection: selection.clone().and_member_of(proto::ComponentId::System(model)),
         version,
         known_matches: Vec::new(),
     };
 
     assert!(matches!(
-        client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemModel::Model, 2)).await?,
+        client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemComponent::Model, 2)).await?,
         proto::NodeResponseBody::QuerySubscribed { .. }
     ));
-    let stale = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemModel::Model, 1)).await?;
+    let stale = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemComponent::Model, 1)).await?;
     assert!(matches!(stale, proto::NodeResponseBody::Error(message) if message.contains("stale subscription version")));
-    let rebound = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemModel::Property, 3)).await?;
+    let rebound = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemComponent::Property, 3)).await?;
     assert!(matches!(rebound, proto::NodeResponseBody::QuerySubscribed { .. }), "membership is part of the updatable predicate");
-    let stale = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemModel::Model, 2)).await?;
+    let stale = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemComponent::Model, 2)).await?;
     assert!(matches!(stale, proto::NodeResponseBody::Error(message) if message.contains("stale subscription version")));
     Ok(())
 }
@@ -253,7 +253,7 @@ async fn rename_updates_resolution() -> anyhow::Result<()> {
     let model_id = server.catalog.model_id_for("album").unwrap().expect("album remains registered");
     assert!(server.catalog.property_id(&model_id, "name").unwrap().is_none(), "old display name no longer resolves");
 
-    let ankurah::ModelId::EntityId(model_eid) = model_id else { panic!("album is catalog-backed") };
+    let ankurah::ComponentId::EntityId(model_eid) = model_id else { panic!("album is catalog-backed") };
     assert_eq!(server.catalog.property_by_name(&model_eid, "title").unwrap().map(|(id, _)| id), Some(property_id));
     assert!(server.catalog.property_by_name(&model_eid, "name").unwrap().is_none(), "old name removed from the name lookup");
 

@@ -1,0 +1,23 @@
+[qWSpNbicXlW8DPlyT1alIIZxkPnTW6AP9Hofh_rJGaI]
+nonce: lIcSx6E1KHLspSLj4O-ShO6gWw7HMElqiHdVY1L80yU, timestamp: 2026-12-13T21:51:46.083Z
+lww: { label: "test.envelope.reader.entry", name: "Entry" }, member: system:model
+
+[3isw4pTkovAmK2rwD14PLxdebwxDhG0eSue5D6MsdXg]
+nonce: BpuAagvN2AmD40jxTxpS_XmdyoUCEFcvO6tns0olIEs, timestamp: 2026-12-13T21:51:46.083Z
+lww: {
+    name: "number"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $test.envelope.reader.entry
+    target_model: none
+}
+member: system:property
+
+[fYbprRQ_JaClb1POSeylVw4In9fL7nHFH6MYEmX47L8]
+nonce: wWR4bEINRLu2bIogc7Gy8bdt8bwiCrtKMnypHXzgCGI, timestamp: 2026-12-13T21:51:46.083Z
+lww: {
+    model: $test.envelope.reader.entry
+    property: $number
+    optional: false
+}
+member: system:model-property

@@ -4,16 +4,15 @@
 //! per system epoch so names are resolved before storage or evaluation.
 
 pub mod catalog;
-pub mod cell;
 pub mod compiled;
 pub mod registration;
 pub use crate::storage::CatalogResolver;
 pub use catalog::resolver;
 
-pub use cell::{PerSystemOnceCell, SystemEpoch, UninitializedCell};
-pub use compiled::{ComponentStructDescriptor, StructProperty};
+pub use ankurah_core_types::{ComponentStructDescriptor, PerEpochOnceCell, StructProperty, SystemEpoch, UninitializedCell};
+pub use compiled::{ComponentDescriptorExt, StructPropertyExt};
 
-use ankurah_proto::{ModelId, SystemModel};
+use ankurah_proto::{ComponentId, SystemComponent};
 
 pub const MODEL_COLLECTION_ID: &str = "_ankurah_model";
 pub const PROPERTY_COLLECTION_ID: &str = "_ankurah_property";
@@ -21,16 +20,19 @@ pub const MODEL_PROPERTY_COLLECTION_ID: &str = "_ankurah_model_property";
 
 pub const RESERVED_COLLECTION_PREFIX: &str = "_ankurah_";
 
-pub(crate) const CATALOG_MODELS: [ModelId; 3] =
-    [ModelId::System(SystemModel::Model), ModelId::System(SystemModel::Property), ModelId::System(SystemModel::ModelProperty)];
+pub(crate) const CATALOG_MODELS: [ComponentId; 3] = [
+    ComponentId::System(SystemComponent::Model),
+    ComponentId::System(SystemComponent::Property),
+    ComponentId::System(SystemComponent::ModelProperty),
+];
 
-pub fn is_catalog_model(id: &ModelId) -> bool { CATALOG_MODELS.contains(id) }
+pub fn is_catalog_model(id: &ComponentId) -> bool { CATALOG_MODELS.contains(id) }
 
 /// Catalog reads bypass policy so nodes can resolve names before authorization.
-pub fn reads_bypass_policy(model: &ModelId) -> bool { is_catalog_model(model) }
+pub fn reads_bypass_policy(model: &ComponentId) -> bool { is_catalog_model(model) }
 
 /// Whether every matching entity must be a catalog row, so this read can bootstrap policy.
-pub(crate) fn is_catalog_read<S: ankql::ast::Stage<ModelId = ModelId>>(predicate: &ankql::ast::Predicate<S>) -> bool {
+pub(crate) fn is_catalog_read<S: ankql::ast::Stage<ComponentId = ComponentId>>(predicate: &ankql::ast::Predicate<S>) -> bool {
     use ankql::ast::Predicate;
     match predicate {
         Predicate::MemberOf(model) => reads_bypass_policy(model),
@@ -54,25 +56,25 @@ pub(crate) fn request_bypasses_policy(request: &ankurah_proto::NodeRequestBody) 
     }
 }
 
-pub fn is_reserved_model(model: &ModelId) -> bool { matches!(model, ModelId::System(_)) }
+pub fn is_reserved_model(model: &ComponentId) -> bool { matches!(model, ComponentId::System(_)) }
 
-pub fn system_model_id(label: &str) -> Option<ModelId> {
+pub fn system_model_id(label: &str) -> Option<ComponentId> {
     let model = match label {
-        crate::system::SYSTEM_COLLECTION_ID => SystemModel::System,
-        MODEL_COLLECTION_ID => SystemModel::Model,
-        PROPERTY_COLLECTION_ID => SystemModel::Property,
-        MODEL_PROPERTY_COLLECTION_ID => SystemModel::ModelProperty,
+        crate::system::SYSTEM_COLLECTION_ID => SystemComponent::System,
+        MODEL_COLLECTION_ID => SystemComponent::Model,
+        PROPERTY_COLLECTION_ID => SystemComponent::Property,
+        MODEL_PROPERTY_COLLECTION_ID => SystemComponent::ModelProperty,
         _ => return None,
     };
-    Some(ModelId::System(model))
+    Some(ComponentId::System(model))
 }
 
-pub const fn system_model_label(model: SystemModel) -> &'static str {
+pub const fn system_model_label(model: SystemComponent) -> &'static str {
     match model {
-        SystemModel::System => crate::system::SYSTEM_COLLECTION_ID,
-        SystemModel::Model => MODEL_COLLECTION_ID,
-        SystemModel::Property => PROPERTY_COLLECTION_ID,
-        SystemModel::ModelProperty => MODEL_PROPERTY_COLLECTION_ID,
+        SystemComponent::System => crate::system::SYSTEM_COLLECTION_ID,
+        SystemComponent::Model => MODEL_COLLECTION_ID,
+        SystemComponent::Property => PROPERTY_COLLECTION_ID,
+        SystemComponent::ModelProperty => MODEL_PROPERTY_COLLECTION_ID,
     }
 }
 
@@ -83,13 +85,13 @@ mod model_mapping_tests {
     #[test]
     fn every_system_model_maps_to_the_current_storage_key_and_back() {
         let pairs = [
-            (SystemModel::System, crate::system::SYSTEM_COLLECTION_ID),
-            (SystemModel::Model, MODEL_COLLECTION_ID),
-            (SystemModel::Property, PROPERTY_COLLECTION_ID),
-            (SystemModel::ModelProperty, MODEL_PROPERTY_COLLECTION_ID),
+            (SystemComponent::System, crate::system::SYSTEM_COLLECTION_ID),
+            (SystemComponent::Model, MODEL_COLLECTION_ID),
+            (SystemComponent::Property, PROPERTY_COLLECTION_ID),
+            (SystemComponent::ModelProperty, MODEL_PROPERTY_COLLECTION_ID),
         ];
         for (system_model, collection) in pairs {
-            let model = ModelId::System(system_model);
+            let model = ComponentId::System(system_model);
             assert_eq!(system_model_label(system_model), collection);
             assert_eq!(system_model_id(collection), Some(model));
         }
@@ -106,11 +108,11 @@ mod request_policy_tests {
     #[test]
     fn only_catalog_reads_bypass_policy() {
         for (model, exempt) in [
-            (ModelId::System(SystemModel::Model), true),
-            (ModelId::System(SystemModel::Property), true),
-            (ModelId::System(SystemModel::ModelProperty), true),
-            (ModelId::System(SystemModel::System), false),
-            (ModelId::EntityId(ankurah_proto::EntityId::random()), false),
+            (ComponentId::System(SystemComponent::Model), true),
+            (ComponentId::System(SystemComponent::Property), true),
+            (ComponentId::System(SystemComponent::ModelProperty), true),
+            (ComponentId::System(SystemComponent::System), false),
+            (ComponentId::EntityId(ankurah_proto::EntityId::random()), false),
         ] {
             let requests = [
                 NodeRequestBody::Fetch { selection: Predicate::MemberOf(model).into(), known_matches: Vec::new() },

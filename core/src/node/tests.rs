@@ -53,7 +53,7 @@ async fn lifecycle_waits_for_the_catalog_and_never_revives_after_halting() {
         let storage = Arc::new(TestStorage::default());
         let (entered, entered_rx) = oneshot::channel();
         let (release, release_rx) = oneshot::channel();
-        storage.hold_fetch.lock().unwrap().insert(ModelId::System(proto::SystemModel::Model), (entered, release_rx));
+        storage.hold_fetch.lock().unwrap().insert(ComponentId::System(proto::SystemComponent::Model), (entered, release_rx));
         let node = Node::new_durable(storage, PermissiveAgent::new());
         let state = node.state();
         let run = node.run.clone();
@@ -125,7 +125,7 @@ async fn presence_waits_for_the_persisted_system_root() {
 
     let (entered, entered_rx) = oneshot::channel();
     let (release, release_rx) = oneshot::channel();
-    storage.hold_fetch.lock().unwrap().insert(ModelId::System(proto::SystemModel::System), (entered, release_rx));
+    storage.hold_fetch.lock().unwrap().insert(ComponentId::System(proto::SystemComponent::System), (entered, release_rx));
     let node = Node::new_durable(storage, PermissiveAgent::new());
     entered_rx.await.unwrap();
     let presence = node.presence();
@@ -164,7 +164,7 @@ async fn an_inflight_read_can_finish_after_halt_but_new_work_is_rejected() {
     let peer = proto::EntityId::random();
     node.register_peer(presence(peer), Box::new(ClosedSender(peer))).await.unwrap();
 
-    let model = ModelId::System(proto::SystemModel::Model);
+    let model = ComponentId::System(proto::SystemComponent::Model);
     let (entered, entered_rx) = oneshot::channel();
     let (release, release_rx) = oneshot::channel();
     storage.hold_fetch.lock().unwrap().insert(model, (entered, release_rx));
@@ -191,8 +191,8 @@ async fn remote_creations_are_not_registered_or_published_before_storage_succeed
     let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
     node.system.create().await?;
     node.wait_ready().await?;
-    let a = ModelId::EntityId(proto::EntityId::random());
-    let b = ModelId::EntityId(proto::EntityId::random());
+    let a = ComponentId::EntityId(proto::EntityId::random());
+    let b = ComponentId::EntityId(proto::EntityId::random());
     let membership = |model| proto::OperationSet(vec![proto::Operation::Membership(proto::Membership::Add(model))]);
     let genesis = proto::Event::genesis(node.system.root_id(), proto::AuthorId::Unknown, membership(a));
     let update = proto::Event::update(genesis.entity_id, proto::Clock::singleton(&genesis), proto::AuthorId::Unknown, membership(b));
@@ -243,7 +243,7 @@ async fn remote_commit_waits_for_the_winners_resident_publication() -> anyhow::R
     let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
     node.system.create().await?;
     node.wait_ready().await?;
-    let [a, b, c] = [1, 2, 3].map(|byte| ModelId::EntityId(proto::EntityId::from_bytes([byte; 32])));
+    let [a, b, c] = [1, 2, 3].map(|byte| ComponentId::EntityId(proto::EntityId::from_bytes([byte; 32])));
     let membership = |model| proto::OperationSet(vec![proto::Operation::Membership(proto::Membership::Add(model))]);
     let genesis = proto::Event::genesis(node.system.root_id(), proto::AuthorId::Unknown, membership(a));
     let id = genesis.entity_id;

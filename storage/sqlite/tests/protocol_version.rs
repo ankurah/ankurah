@@ -4,12 +4,12 @@
 //! open, advising a development-database reset.
 
 use ankurah_core::storage::StorageEngine;
-use ankurah_proto::{ModelId, SystemModel, PROTOCOL_VERSION};
+use ankurah_proto::{ComponentId, SystemComponent, PROTOCOL_VERSION};
 use ankurah_storage_sqlite::SqliteStorageEngine;
 
 async fn touch_system_materialization(engine: &SqliteStorageEngine) -> anyhow::Result<()> {
     let selection = ankql::ast::Selection { predicate: ankql::ast::Predicate::True, order_by: None, limit: None };
-    engine.fetch_states(&selection.clone().and_member_of(ModelId::System(SystemModel::System))).await?;
+    engine.fetch_states(&selection.clone().and_member_of(ComponentId::System(SystemComponent::System))).await?;
     Ok(())
 }
 

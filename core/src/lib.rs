@@ -3,6 +3,14 @@ pub use ankurah_core_types::collation;
 pub mod connector;
 pub mod context;
 pub mod entity;
+#[cfg(feature = "stream")]
+pub mod stream;
+#[cfg(not(feature = "stream"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __impl_core_view_insert {
+    ($view:ident, $component:ident) => {};
+}
 pub mod error;
 #[cfg(not(feature = "bench-internals"))]
 pub(crate) mod event_dag;
@@ -53,11 +61,14 @@ pub use query_value::QueryValue;
 pub use schema::resolver::{ModelResolutionError, ModelResolver, ResolvedProperty};
 
 pub use ankurah_proto as proto;
-pub use ankurah_proto::{EntityId, ModelId};
+pub use ankurah_proto::{ComponentId, EntityId};
 
-// Derived code reaches dependencies through its configured base path. These
-// re-exports let core's catalog models use `base = "crate"`.
+// Catalog components use `core_path = "crate"` to reach these dependencies through Core.
 #[doc(hidden)]
 pub use ankql;
 #[doc(hidden)]
 pub use ankurah_signals as signals;
+
+/// Portable declarations, property values and reference targets.
+pub use ankurah_core_types as types;
+pub use ankurah_core_types::BaseComponent;

@@ -243,11 +243,11 @@ async fn id_and_system_ordering_use_their_declared_builtin_types() -> anyhow::Re
     let mut by_id = selection(false, None, false);
     by_id.order_by.as_mut().unwrap()[0].path = PropertyId::Id.into();
     let tree = fixture.manager.open(by_id).await?;
-    assert_eq!(tree.key_spec().keyparts[0].value_type, ValueType::EntityId);
+    assert_eq!(tree.key_spec().keyparts[0].value_type, ValueType::Ref);
     assert_eq!(ids(&tree.view()).await?, vec![version(1, 0, false).id, version(2, 0, false).id]);
 
     let by_name = Selection {
-        predicate: Predicate::MemberOf(ModelId::System(SystemModel::Property)),
+        predicate: Predicate::MemberOf(ComponentId::System(SystemComponent::Property)),
         order_by: Some(vec![OrderByItem { path: PropertyId::System(SystemProperty::Name).into(), direction: OrderDirection::Asc }]),
         limit: None,
     };

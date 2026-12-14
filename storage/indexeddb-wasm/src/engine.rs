@@ -7,7 +7,7 @@ use ankurah_core::{
         StorageEngine, StorageTransaction,
     },
 };
-use ankurah_proto::{Attested, Clock, EntityId, EntityState, Event, EventId, ModelId, State, SystemModel};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityId, EntityState, Event, EventId, State, SystemComponent};
 use ankurah_storage_common::naming;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -34,22 +34,22 @@ pub use transaction::IndexedDbTransaction;
 
 const MODEL_REGISTRATIONS_STORE: &str = "model_registrations";
 
-fn system_label(model: SystemModel) -> &'static str {
+fn system_label(model: SystemComponent) -> &'static str {
     match model {
-        SystemModel::System => "_ankurah_system",
-        SystemModel::Model => "_ankurah_model",
-        SystemModel::Property => "_ankurah_property",
-        SystemModel::ModelProperty => "_ankurah_model_property",
+        SystemComponent::System => "_ankurah_system",
+        SystemComponent::Model => "_ankurah_model",
+        SystemComponent::Property => "_ankurah_property",
+        SystemComponent::ModelProperty => "_ankurah_model_property",
     }
 }
 
-fn model_registration_key(model: &ModelId) -> String {
-    format!("model\0{}", serde_json::to_string(model).expect("ModelId always serializes"))
+fn model_registration_key(model: &ComponentId) -> String {
+    format!("model\0{}", serde_json::to_string(model).expect("ComponentId always serializes"))
 }
 
 fn name_registration_key(name: &str) -> String { format!("name\0{name}") }
 
-async fn registered_materialization_name(db: &Database, model: &ModelId) -> Result<Option<String>, RetrievalError> {
+async fn registered_materialization_name(db: &Database, model: &ComponentId) -> Result<Option<String>, RetrievalError> {
     let db_connection = db.get_connection().await;
     let key = model_registration_key(model);
     SendWrapper::new(async move {
@@ -64,14 +64,14 @@ async fn registered_materialization_name(db: &Database, model: &ModelId) -> Resu
 
 fn entity_model_prefix(entity: EntityId) -> String { format!("{}\0", entity.to_base64()) }
 
-fn entity_model_key(entity: EntityId, model: &ModelId) -> String {
-    format!("{}{}", entity_model_prefix(entity), serde_json::to_string(model).expect("ModelId always serializes"))
+fn entity_model_key(entity: EntityId, model: &ComponentId) -> String {
+    format!("{}{}", entity_model_prefix(entity), serde_json::to_string(model).expect("ComponentId always serializes"))
 }
 
 pub(crate) async fn associated_models_in_store(
     associations: &web_sys::IdbObjectStore,
     entity_id: EntityId,
-) -> Result<BTreeSet<ModelId>, RetrievalError> {
+) -> Result<BTreeSet<ComponentId>, RetrievalError> {
     let prefix = entity_model_prefix(entity_id);
     let upper = format!("{prefix}{}", '\u{ffff}');
     let range =
@@ -96,7 +96,7 @@ pub(crate) async fn associated_models_in_store(
 /// IndexedDB implementation of the model-independent storage contract.
 pub struct IndexedDBStorageEngine {
     /// One shared schema and physical-name map per materialization.
-    materializations: SafeMap<ModelId, Arc<tokio::sync::OnceCell<Arc<IndexedDBBucket>>>>,
+    materializations: SafeMap<ComponentId, Arc<tokio::sync::OnceCell<Arc<IndexedDBBucket>>>>,
     // We need SendWrapper because despite the ability to declare an async trait as ?Send,
     // we can't define StorageEngine as optionally Send or !Send.
     // This appears not to be an issue with the macro, but rather the inability to add supplemental bindings on Generic associated types?
@@ -140,8 +140,8 @@ impl IndexedDBStorageEngine {
     /// Get the database name
     pub fn name(&self) -> &str { self.db.name() }
 
-    async fn catalog_registered_label(&self, model: &ModelId) -> Option<String> {
-        if let ModelId::System(system) = model {
+    async fn catalog_registered_label(&self, model: &ComponentId) -> Option<String> {
+        if let ComponentId::System(system) = model {
             return Some(system_label(*system).to_owned());
         }
         let resolver = self.resolver.read().unwrap().as_ref().and_then(std::sync::Weak::upgrade)?;
@@ -152,7 +152,7 @@ impl IndexedDBStorageEngine {
     /// assigning it on first use. The IndexedDB-private registry is
     /// authoritative, so reopening an existing model does not require a ready
     /// catalog resolver.
-    async fn get_or_insert_unique_durable_materialization_name(&self, model: &ModelId) -> Result<String, RetrievalError> {
+    async fn get_or_insert_unique_durable_materialization_name(&self, model: &ComponentId) -> Result<String, RetrievalError> {
         if let Some(name) = registered_materialization_name(&self.db, model).await? {
             return Ok(name);
         }
@@ -193,17 +193,17 @@ impl IndexedDBStorageEngine {
                 }
                 cursor.continue_().require("advance model-name registration cursor")?;
             }
-            for system in [SystemModel::System, SystemModel::Model, SystemModel::Property, SystemModel::ModelProperty] {
+            for system in [SystemComponent::System, SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty] {
                 taken.insert(naming::sanitize(system_label(system)));
             }
 
             let materialization_name = match model {
-                ModelId::EntityId(id) => match desired.as_deref() {
+                ComponentId::EntityId(id) => match desired.as_deref() {
                     Some(label) => naming::dedupe(label, &id, |name| taken.contains(name)),
                     None => naming::fallback("m", &id, |name| taken.contains(name)),
                 }
                 .map_err(|error| RetrievalError::Other(error.to_string()))?,
-                ModelId::System(system) => {
+                ComponentId::System(system) => {
                     let fixed = naming::sanitize(system_label(system));
                     let reverse = store.get(&JsValue::from_str(&name_registration_key(&fixed))).require("check reserved system name")?;
                     cb_future(&reverse, "success", "error").await.require("await reserved system name check")?;
@@ -229,7 +229,7 @@ impl IndexedDBStorageEngine {
         .await
     }
 
-    async fn materialization(&self, model: &ModelId) -> Result<Arc<IndexedDBBucket>, RetrievalError> {
+    async fn materialization(&self, model: &ComponentId) -> Result<Arc<IndexedDBBucket>, RetrievalError> {
         self.materializations
             .get_or_default(*model)
             .get_or_try_init(|| async {
@@ -401,7 +401,7 @@ impl StorageEngine for IndexedDBStorageEngine {
         .await
     }
 
-    async fn list_materializations(&self) -> Result<Vec<ModelId>, RetrievalError> {
+    async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> {
         let db_connection = self.db.get_connection().await;
         SendWrapper::new(async move {
             let transaction =

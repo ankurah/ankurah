@@ -25,7 +25,7 @@ pub(crate) fn resolve_variable<'a>(var: &str, claims: &'a JwtClaims) -> Result<S
 
 /// Convert a resolved claim value into a typed literal expression.
 ///
-/// Values that parse as base64 EntityIds become `Value::EntityId` so that
+/// Values that parse as base64 EntityIds become `Value::Ref` so that
 /// comparisons against Ref fields collate identically to the stored property
 /// values in the reactor's watcher index — string literals collate as text
 /// there and never match commit-time lookups (ankurah#259). Everything else
@@ -194,7 +194,7 @@ mod tests {
         let id = ankurah_proto::EntityId::random();
         let claims = test_claims(&id.to_base64());
         let result = parse_and_substitute("owner = $jwt.sub", &claims).unwrap();
-        assert_eq!(rhs_literal(&result), &Value::EntityId(id));
+        assert_eq!(rhs_literal(&result), &Value::Ref(id));
     }
 
     /// A subject that is not an entity id substitutes as a plain String

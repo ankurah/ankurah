@@ -5,7 +5,7 @@ use crate::internal::prelude::*;
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum InadmissibleEvent {
     #[error("model '{0}' is protected and only writable by the node's privileged context")]
-    ProtectedModel(ModelId),
+    ProtectedModel(ComponentId),
     #[error("an entity's first event must establish at least one model membership")]
     MissingGenesisMembership,
 }

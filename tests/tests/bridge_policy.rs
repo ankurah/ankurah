@@ -1,6 +1,7 @@
 mod common;
 
 use ankql::ast::Predicate;
+use ankurah::core::schema::ComponentDescriptorExt;
 use ankurah::core::{
     entity::Entity,
     error::ValidationError,
@@ -19,7 +20,8 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use common::{Album, Component, Pet, PetView};
+use ankurah::BaseComponent;
+use common::{Album, Pet, PetView};
 
 #[tokio::test]
 async fn peer_get_preserves_denial_and_absence_even_with_a_cached_entity() -> Result<()> {
@@ -307,8 +309,8 @@ async fn catalog_reads_bypass_policy_including_event_bridges() -> Result<()> {
 
     for model in [
         context.resolve_model_id::<Pet>().await?,
-        proto::ModelId::System(proto::SystemModel::System),
-        proto::ModelId::EntityId(proto::EntityId::random()),
+        proto::ComponentId::System(proto::SystemComponent::System),
+        proto::ComponentId::EntityId(proto::EntityId::random()),
     ] {
         let response = client
             .request(

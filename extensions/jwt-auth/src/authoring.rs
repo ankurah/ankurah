@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ankql::ast::{Expr, Parsed, Predicate, Resolved};
-use ankurah::proto::{ModelId, PropertyId};
+use ankurah::proto::{ComponentId, PropertyId};
 use ankurah::transaction::Transaction;
 use ankurah::{CachePolicy, Context, Ref};
 use ankurah_core::schema::catalog::CatalogManager;
@@ -132,7 +132,7 @@ pub(crate) async fn schema_registered(
             continue;
         }
         if let Some((model, _)) = plan.creates_models.iter().find(|(_, model)| model.label == policy.label) {
-            policy.model = Binding::AtRegistration(ModelId::EntityId(*model));
+            policy.model = Binding::AtRegistration(ComponentId::EntityId(*model));
             transaction.get::<ModelPolicy>(id).await?.model()?.set(&policy.model)?;
             tracing::warn!(policy = %id, model = %model, "JWT policy bound by first matching schema registration");
         }
@@ -150,7 +150,7 @@ async fn bind_properties_and_scopes(
         if property.property.id().is_some() {
             continue;
         }
-        let Some(policy) = graph.models.get(&property.policy.id()).filter(|policy| policy.status == RuleStatus::Active) else { continue };
+        let Some(policy) = graph.models.get(&property.policy.id()?).filter(|policy| policy.status == RuleStatus::Active) else { continue };
         let Some(model) = policy.model.id() else { continue };
         let Some(resolved) = catalog.property(&model, &property.label).map_err(anyhow::Error::msg)? else { continue };
         property.property = if at_registration { Binding::AtRegistration(resolved.id) } else { Binding::AtPolicySet(resolved.id) };
@@ -163,9 +163,15 @@ async fn bind_properties_and_scopes(
         if scope.status != RuleStatus::Active || scope.resolved.is_some() {
             continue;
         }
-        let Some(policy) = graph.models.get(&scope.policy.id()).filter(|policy| policy.status == RuleStatus::Active) else { continue };
+        let policy_id = scope.policy.id()?;
+        let Some(policy) = graph.models.get(&policy_id).filter(|policy| policy.status == RuleStatus::Active) else { continue };
         let Some(model) = policy.model.id() else { continue };
-        let properties: Vec<_> = graph.properties.values().filter(|property| property.policy.id() == scope.policy.id()).collect();
+        let mut properties = Vec::new();
+        for property in graph.properties.values() {
+            if property.policy.id()? == policy_id {
+                properties.push(property);
+            }
+        }
         if properties.iter().any(|property| property.property.id().is_none()) {
             continue;
         }
@@ -187,7 +193,7 @@ async fn bind_properties_and_scopes(
     Ok(())
 }
 
-fn unique_model(catalog: &dyn PolicyCatalog, label: &str) -> anyhow::Result<Option<ModelId>> {
+fn unique_model(catalog: &dyn PolicyCatalog, label: &str) -> anyhow::Result<Option<ComponentId>> {
     if let Some(model) = ankurah_core::schema::system_model_id(label) {
         return Ok(Some(model));
     }
@@ -198,14 +204,16 @@ fn unique_model(catalog: &dyn PolicyCatalog, label: &str) -> anyhow::Result<Opti
 
 /// Resolve a scope using only the property identities already persisted for its policy.
 struct StoredBindings<'a> {
-    model: ModelId,
+    model: ComponentId,
     label: &'a str,
     properties: Vec<&'a PolicyProperty>,
 }
 
 impl ModelResolver for StoredBindings<'_> {
-    fn resolve_model(&self, name: &str) -> Result<Option<ModelId>, ModelResolutionError> { Ok((name == self.label).then_some(self.model)) }
-    fn resolve_property(&self, _: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+    fn resolve_model(&self, name: &str) -> Result<Option<ComponentId>, ModelResolutionError> {
+        Ok((name == self.label).then_some(self.model))
+    }
+    fn resolve_property(&self, _: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         Ok(self.properties.iter().find(|property| property.label == name).and_then(|property| {
             Some(ResolvedProperty {
                 id: property.property.id()?,
@@ -216,13 +224,13 @@ impl ModelResolver for StoredBindings<'_> {
 }
 
 impl PolicyCatalog for StoredBindings<'_> {
-    fn model_labels(&self) -> Vec<(ModelId, String)> { vec![(self.model, self.label.into())] }
-    fn property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, String> {
+    fn model_labels(&self) -> Vec<(ComponentId, String)> { vec![(self.model, self.label.into())] }
+    fn property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, String> {
         self.resolve_property(model, name).map_err(|error| error.to_string())
     }
-    fn property_type(&self, _: &ModelId, property: &PropertyId) -> Result<ValueType, String> {
+    fn property_type(&self, _: &ComponentId, property: &PropertyId) -> Result<ValueType, String> {
         if *property == PropertyId::Id {
-            return Ok(ValueType::EntityId);
+            return Ok(ValueType::Ref);
         }
         self.properties
             .iter()
@@ -231,7 +239,7 @@ impl PolicyCatalog for StoredBindings<'_> {
             .and_then(ValueType::from_property_str)
             .ok_or_else(|| "bound property has no value type".into())
     }
-    fn resolve_predicate(&self, model: &ModelId, predicate: Predicate<Parsed>) -> Result<Predicate<Resolved>, String> {
+    fn resolve_predicate(&self, model: &ComponentId, predicate: Predicate<Parsed>) -> Result<Predicate<Resolved>, String> {
         resolve_selection(model, self, predicate.into()).map(|selection| selection.predicate).map_err(|error| error.to_string())
     }
 }
@@ -243,19 +251,19 @@ struct RegistrationCatalog<'a> {
 }
 
 impl ModelResolver for RegistrationCatalog<'_> {
-    fn resolve_model(&self, name: &str) -> Result<Option<ModelId>, ModelResolutionError> {
+    fn resolve_model(&self, name: &str) -> Result<Option<ComponentId>, ModelResolutionError> {
         Ok(self
             .plan
             .creates_models
             .iter()
             .find(|(_, row)| row.label == name)
-            .map(|(id, _)| ModelId::EntityId(*id))
+            .map(|(id, _)| ComponentId::EntityId(*id))
             .or(self.catalog.model_id_for(name)?))
     }
-    fn resolve_property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
-        if let ModelId::EntityId(model_id) = model {
+    fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+        if let ComponentId::EntityId(model_id) = model {
             for update in &self.plan.updates {
-                if update.collection == ModelId::System(ankurah::proto::SystemModel::Property)
+                if update.collection == ComponentId::System(ankurah::proto::SystemComponent::Property)
                     && update.field == "name"
                     && update.to.as_ref() == Some(&ankurah::value::Value::String(name.into()))
                     && self.catalog.membership(model_id, &update.entity)?.is_some()
@@ -266,7 +274,7 @@ impl ModelResolver for RegistrationCatalog<'_> {
             }
         }
         for membership in &self.plan.creates_memberships {
-            if *model != ModelId::EntityId(membership.model) {
+            if *model != ComponentId::EntityId(membership.model) {
                 continue;
             }
             let row = self
@@ -286,17 +294,17 @@ impl ModelResolver for RegistrationCatalog<'_> {
 }
 
 impl PolicyCatalog for RegistrationCatalog<'_> {
-    fn model_labels(&self) -> Vec<(ModelId, String)> { self.catalog.model_labels() }
-    fn property(&self, model: &ModelId, name: &str) -> Result<Option<ResolvedProperty>, String> {
+    fn model_labels(&self) -> Vec<(ComponentId, String)> { self.catalog.model_labels() }
+    fn property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, String> {
         self.resolve_property(model, name).map_err(|error| error.to_string())
     }
-    fn property_type(&self, model: &ModelId, property: &PropertyId) -> Result<ValueType, String> {
+    fn property_type(&self, model: &ComponentId, property: &PropertyId) -> Result<ValueType, String> {
         if let Some((_, row)) = self.plan.creates_properties.iter().find(|(id, _)| PropertyId::EntityId(*id) == *property) {
             return ValueType::from_property_str(&row.value_type).ok_or_else(|| "unknown registered value type".into());
         }
         self.catalog.property_type(model, property)
     }
-    fn resolve_predicate(&self, model: &ModelId, predicate: Predicate<Parsed>) -> Result<Predicate<Resolved>, String> {
+    fn resolve_predicate(&self, model: &ComponentId, predicate: Predicate<Parsed>) -> Result<Predicate<Resolved>, String> {
         resolve_selection(model, self, predicate.into()).map(|selection| selection.predicate).map_err(|error| error.to_string())
     }
 }
@@ -374,7 +382,7 @@ pub(crate) fn type_label(ty: ValueType) -> &'static str {
         ValueType::F64 => "f64",
         ValueType::Bool => "bool",
         ValueType::String => "string",
-        ValueType::EntityId => "entityid",
+        ValueType::Ref => "entityid",
         ValueType::Object => "object",
         ValueType::Binary => "binary",
         ValueType::Json => "json",

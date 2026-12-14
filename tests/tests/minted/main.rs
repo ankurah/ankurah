@@ -2,6 +2,8 @@
 //! that states its model's definitions, takes its label and its ids from that file, and
 //! installs them locally when first used, on durable and ephemeral nodes alike.
 
+use ankurah::core::schema::{ComponentDescriptorExt, StructPropertyExt};
+use ankurah::BaseComponent;
 use std::{sync::Arc, time::Duration};
 
 use ankurah::{
@@ -11,7 +13,7 @@ use ankurah::{
         storage::{StorageEngine, StorageTransaction},
     },
     policy::DEFAULT_CONTEXT,
-    Component, EntityId, ModelId, Node, PermissiveAgent,
+    Component, ComponentId, EntityId, Node, PermissiveAgent, PropertyId,
 };
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;
@@ -24,6 +26,15 @@ pub struct Album {
     pub title: String,
     #[active_type(LWW)]
     pub year: Option<i64>,
+}
+
+/// The same IDs as album.evpack, with no events to install.
+#[derive(Component, Debug)]
+#[component(id = "e3YTvbpquBXOU666kNgI7Pi7046IrwUAD6J_Vg0iv6E")]
+struct ExplicitAlbum {
+    #[active_type(LWW)]
+    #[property(id = "byCukwZmieht00N8okyxyYHi3EgOANci_YhIHHS1E70")]
+    title: String,
 }
 
 /// The album as a struct declared it before it had a year: its mint is the first three
@@ -56,9 +67,30 @@ async fn durable() -> anyhow::Result<TestNode> {
 }
 
 /// The model `album.evpack` defines: the entity its first header names.
-fn minted_album() -> ModelId {
+fn minted_album() -> ComponentId {
     let header = include_str!("album.evpack").lines().next().unwrap();
-    ModelId::EntityId(EntityId::from_base64(header.trim_matches(['[', ']'])).unwrap())
+    ComponentId::EntityId(EntityId::from_base64(header.trim_matches(['[', ']'])).unwrap())
+}
+
+#[tokio::test]
+async fn explicit_ids_work_without_catalog_rows_or_epoch_bindings() -> anyhow::Result<()> {
+    let node = durable().await?;
+    let context = node.context_async(DEFAULT_CONTEXT).await?;
+    let epoch = node.system.system_epoch().unwrap();
+    let descriptor = ExplicitAlbum::descriptor();
+    let title = &descriptor.properties[0];
+    assert_eq!(descriptor.bind_local(&node.catalog, epoch)?, minted_album());
+    assert_eq!(title.resolved_id(epoch)?, PropertyId::EntityId(Album::descriptor().properties[0].explicit_id.unwrap()));
+
+    let transaction = context.begin();
+    transaction.create(&ExplicitAlbum { title: "Blue".into() }).await?;
+    transaction.commit().await?;
+    let albums = context.fetch::<ExplicitAlbumView>("title = 'Blue'").await?;
+    assert_eq!(albums.iter().map(|a| a.title().unwrap()).collect::<Vec<_>>(), ["Blue"]);
+    assert_eq!(node.catalog.counts(), (0, 0, 0));
+    assert!(descriptor.resolved.get(epoch).is_err());
+    assert!(title.resolved.get(epoch).is_err());
+    Ok(())
 }
 
 #[tokio::test]
@@ -108,8 +140,9 @@ async fn a_struct_whose_field_is_another_type_than_its_mint_states_is_refused_at
     assert_eq!(node.catalog.counts(), (0, 0, 0), "a refused declaration must not install any catalog rows");
     let descriptor = AlbumWithATextYear::descriptor();
     let epoch = node.system.system_epoch().unwrap();
-    assert!(descriptor.model_id(epoch).is_err());
-    assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_err()));
+    assert_eq!(descriptor.component_id(epoch)?, minted_album());
+    assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_ok()));
+    assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
     let events: Vec<ankurah::proto::Event> = bincode::deserialize(descriptor.minted.unwrap())?;
     for event in events {
         assert!(matches!(node.storage.get_state(event.entity_id).await, Err(RetrievalError::EntityNotFound(_))));
@@ -175,8 +208,8 @@ async fn local_catalog_resolution_cannot_bypass_installing_a_minted_descriptor()
     let epoch = node.system.system_epoch().unwrap();
 
     assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
-    assert!(descriptor.model_id(epoch).is_err());
-    assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_err()));
+    assert_eq!(descriptor.component_id(epoch)?, minted_album());
+    assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_ok()));
 
     let context = node.context_async(DEFAULT_CONTEXT).await?;
     assert_eq!(context.resolve_model_id::<Album>().await?, minted_album());

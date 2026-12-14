@@ -7,10 +7,11 @@ use crate::{
         Entity,
     },
     error::{MutationError, RetrievalError, StateError},
-    property::{backend::PropertyBackend, PropertyError},
+    property::{backend::PropertyBackend, PropertyAccessError},
     schema::SystemEpoch,
+    transaction::Transaction,
 };
-use ankurah_proto::{Attested, AuthorId, Clock, EntityId, Event, Membership, ModelId, Operation, OperationSet, State};
+use ankurah_proto::{Attested, AuthorId, Clock, ComponentId, EntityId, Event, Membership, Operation, OperationSet, State};
 use std::{
     collections::BTreeSet,
     sync::{
@@ -21,7 +22,7 @@ use std::{
 
 /// Transaction-local property mutations, frozen into events before commit.
 #[derive(Debug, Clone)]
-pub struct LocalTrxEntity(Arc<LocalTrxEntityInner>);
+pub struct LocalTrxEntity(pub(in crate::entity) Arc<LocalTrxEntityInner>);
 
 #[derive(Debug)]
 pub(in crate::entity) struct LocalTrxEntityInner {
@@ -31,7 +32,7 @@ pub(in crate::entity) struct LocalTrxEntityInner {
     /// Cleared when the transaction commits or rolls back; local writes check it.
     alive: Arc<AtomicBool>,
     /// Memberships added to the working state but not yet written into an event.
-    staged_memberships: Mutex<BTreeSet<ModelId>>,
+    staged_memberships: Mutex<BTreeSet<ComponentId>>,
 }
 
 #[derive(Debug)]
@@ -67,7 +68,7 @@ impl LocalTrxEntity {
         }))
     }
 
-    pub(crate) fn edit(entity: &Entity, author: AuthorId, alive: Arc<AtomicBool>) -> Result<Self, PropertyError> {
+    pub(crate) fn edit(entity: &Entity, author: AuthorId, alive: Arc<AtomicBool>) -> Result<Self, PropertyAccessError> {
         let upstream = entity.resident()?;
         let data = TrxEntityData::new(upstream.state.fork(), upstream.system_epoch());
         Ok(Self(Arc::new(LocalTrxEntityInner {
@@ -89,26 +90,29 @@ impl LocalTrxEntity {
 
     pub fn head(&self) -> Clock { self.0.data.state.head() }
 
-    pub fn memberships(&self) -> BTreeSet<ModelId> { self.0.data.state.memberships() }
+    pub fn memberships(&self) -> BTreeSet<ComponentId> { self.0.data.state.memberships() }
 
-    pub fn has_membership(&self, model: &ModelId) -> bool { self.memberships().contains(model) }
+    pub fn has_membership(&self, model: &ComponentId) -> bool { self.memberships().contains(model) }
 
     /// Add a membership now; the next generated event records it.
-    pub fn add_membership(&self, model: ModelId) -> Result<(), PropertyError> {
-        self.check_open()?;
-        // Holding the staged set keeps event generation from seeing the addition in only one place.
-        let mut staged = self.0.staged_memberships.lock().unwrap();
-        if self.0.data.state.add_membership(model) {
-            staged.insert(model);
+    pub fn add_membership(&self, model: ComponentId) -> Result<(), PropertyAccessError> {
+        if self.stage_memberships(&[model])? {
+            self.notify_changed();
         }
         Ok(())
     }
 
-    pub(crate) fn check_open(&self) -> Result<(), PropertyError> {
+    pub(crate) fn stage_memberships(&self, models: &[ComponentId]) -> Result<bool, PropertyAccessError> {
+        self.check_open()?;
+        let mut staged = self.0.staged_memberships.lock().unwrap();
+        Ok(self.0.data.state.add_memberships(models, &mut staged))
+    }
+
+    pub(crate) fn check_open(&self) -> Result<(), PropertyAccessError> {
         if self.0.alive.load(Ordering::Acquire) {
             Ok(())
         } else {
-            Err(PropertyError::TransactionClosed)
+            Err(PropertyAccessError::TransactionClosed)
         }
     }
 
@@ -120,6 +124,9 @@ impl LocalTrxEntity {
     }
 
     pub fn to_state(&self) -> Result<State, StateError> { self.0.data.state.to_state() }
+
+    /// Each transaction shares a unique flag with its entities.
+    pub(crate) fn belongs_to(&self, transaction: &Transaction) -> bool { Arc::ptr_eq(&self.0.alive, &transaction.alive) }
 
     /// Read local mutations now, then follow the committed resident entity or rollback outcome.
     pub fn read(&self) -> Entity { self.0.data.read(ProxyTarget::Local(self.0.clone()), || RolledBackCreation::Local(self.0.clone())) }
@@ -146,7 +153,7 @@ impl LocalTrxEntity {
     pub(crate) fn rollback(&self) { self.0.data.rollback(self.0.upstream(), RolledBackCreation::Local(self.0.clone())); }
 
     /// Redirect views after the admitted events have been persisted and published.
-    pub(crate) fn committed(&self, entity: &Entity) -> Result<(), PropertyError> {
+    pub(crate) fn committed(&self, entity: &Entity) -> Result<(), PropertyAccessError> {
         self.0.data.committed(entity.resident()?);
         Ok(())
     }

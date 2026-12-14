@@ -8,13 +8,13 @@ use ankurah_core::{
     storage::{GetStateResult, StorageCommitOutcome, StorageEngine, StorageTransaction},
     value::Value,
 };
-use ankurah_proto::{Attested, Clock, EntityId, EntityState, EventId, ModelId, PropertyId, State, StateBuffers};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityId, EntityState, EventId, PropertyId, State, StateBuffers};
 
 struct Labels;
 
 #[async_trait::async_trait]
 impl CatalogResolver for Labels {
-    async fn get_model_label(&self, _: &ModelId) -> Option<String> { Some("membership".into()) }
+    async fn get_model_label(&self, _: &ComponentId) -> Option<String> { Some("membership".into()) }
     async fn get_property_label(&self, _: &PropertyId) -> Option<String> { Some("value".into()) }
 }
 
@@ -25,11 +25,11 @@ fn id(byte: u8) -> EntityId { EntityId::from_bytes([byte; 32]) }
 pub async fn check(engine: &impl StorageEngine) -> anyhow::Result<()> {
     let labels: Arc<dyn CatalogResolver> = Arc::new(Labels);
     engine.set_catalog_resolver(Arc::downgrade(&labels));
-    let unknown = Predicate::MemberOf(ModelId::EntityId(id(123)));
+    let unknown = Predicate::MemberOf(ComponentId::EntityId(id(123)));
     let empty = Predicate::And(Box::new(unknown), Box::new(Predicate::False));
     assert!(engine.fetch_states(&empty.into()).await?.is_empty());
     assert!(engine.list_materializations().await?.is_empty(), "a cold read must not create a materialization");
-    let [a, b, c] = [101, 102, 103].map(|byte| ModelId::EntityId(id(byte)));
+    let [a, b, c] = [101, 102, 103].map(|byte| ComponentId::EntityId(id(byte)));
     let [p, q] = [201, 202].map(|byte| PropertyId::EntityId(id(byte)));
     // Seed colliding physical labels in different orders in A and B.
     write(engine, 1, &[a], &[(p, "z")]).await?;
@@ -80,7 +80,7 @@ pub async fn check(engine: &impl StorageEngine) -> anyhow::Result<()> {
         "indexed retrieval must preserve the same missing-property semantics"
     );
     let before = engine.list_materializations().await?;
-    let unknown = member(ModelId::EntityId(id(123)));
+    let unknown = member(ComponentId::EntityId(id(123)));
     for (predicate, expected) in [
         (and(unknown.clone(), Predicate::False), vec![]),
         (or(member(a), unknown.clone()), vec![1, 3]),
@@ -130,7 +130,7 @@ pub async fn check(engine: &impl StorageEngine) -> anyhow::Result<()> {
 }
 
 pub async fn check_id_order(engine: &impl StorageEngine) -> anyhow::Result<()> {
-    let [a, b] = [101, 102].map(|byte| ModelId::EntityId(id(byte)));
+    let [a, b] = [101, 102].map(|byte| ComponentId::EntityId(id(byte)));
     for byte in [1, 208] {
         write(engine, byte, &[a, b], &[]).await?;
     }
@@ -158,7 +158,7 @@ fn equals(property: PropertyId, value: &str) -> Predicate<Resolved> {
 pub async fn check_indexed(engine: &impl StorageEngine) -> anyhow::Result<()> {
     let labels: Arc<dyn CatalogResolver> = Arc::new(Labels);
     engine.set_catalog_resolver(Arc::downgrade(&labels));
-    let [a, b] = [101, 102].map(|byte| ModelId::EntityId(id(byte)));
+    let [a, b] = [101, 102].map(|byte| ComponentId::EntityId(id(byte)));
     let p = PropertyId::EntityId(id(201));
     write(engine, 1, &[a], &[(p, "a")]).await?;
     write(engine, 2, &[b], &[(p, "b")]).await?;
@@ -191,7 +191,7 @@ pub async fn check_indexed(engine: &impl StorageEngine) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn write(engine: &impl StorageEngine, byte: u8, models: &[ModelId], values: &[(PropertyId, &str)]) -> anyhow::Result<()> {
+async fn write(engine: &impl StorageEngine, byte: u8, models: &[ComponentId], values: &[(PropertyId, &str)]) -> anyhow::Result<()> {
     let backend = LWWBackend::new();
     for (property, value) in values {
         backend.set(*property, Some(Value::String((*value).into())));

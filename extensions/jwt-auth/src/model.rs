@@ -1,6 +1,6 @@
 use ankql::ast::{Predicate, Resolved};
 use ankurah::{Component, Property, Ref};
-use ankurah_core_types::{ModelId, PropertyId};
+use ankurah_core_types::{ComponentId, PropertyId};
 use serde::{Deserialize, Serialize};
 
 use crate::ScopeRuleOp;
@@ -36,7 +36,7 @@ pub struct ModelPolicy {
     #[active_type(LWW)]
     pub label: String,
     #[active_type(LWW)]
-    pub model: Binding<ModelId>,
+    pub model: Binding<ComponentId>,
     pub read: Option<Ref<Privilege>>,
     pub retrieve: Option<Ref<Privilege>>,
     pub write: Option<Ref<Privilege>>,

@@ -25,7 +25,7 @@ struct EntityRow {
     entity_id: EntityId,
     expected_head: Clock,
     head: Clock,
-    memberships: BTreeSet<ModelId>,
+    memberships: BTreeSet<ComponentId>,
     object: Object,
     materializations: Vec<PreparedIndexedDbMaterialization>,
 }
@@ -190,7 +190,7 @@ impl StorageTransaction for IndexedDbTransaction<'_> {
                 return Ok::<_, MutationError>(StorageCommitOutcome::Conflict { observed });
             }
 
-            let mut prior_models = BTreeMap::<EntityId, BTreeSet<ModelId>>::new();
+            let mut prior_models = BTreeMap::<EntityId, BTreeSet<ComponentId>>::new();
             for (_, write) in &ordered {
                 let entity_id = write.entity_id;
                 let prior = associated_models_in_store(&associations, entity_id).await?;

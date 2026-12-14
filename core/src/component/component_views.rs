@@ -1,8 +1,9 @@
-use super::{Component, View};
-use crate::{entity::Entity, error::RetrievalError, schema::ComponentStructDescriptor};
+use super::View;
+use crate::BaseComponent;
+use crate::{entity::EntityAndContext, error::RetrievalError, schema::ComponentStructDescriptor};
 
-/// What a typed query returns for each matching entity: one view, or a tuple of views of that same entity,
-/// one per component. A match belongs to every component, and the query may name any of their properties.
+/// One view or a tuple of views of the same entity, used for casts and typed queries.
+/// Each entity must belong to every component. A query may name any of their properties.
 /// A tuple has up to twelve members, and a member may itself be a tuple.
 /// The wasm and UniFFI bindings query one view at a time; tuples are for Rust callers.
 ///
@@ -13,7 +14,7 @@ pub trait ComponentViews: sealed::Sealed + Sized {
     fn components() -> Vec<&'static ComponentStructDescriptor>;
 
     /// View `entity`, a member of every one of `components()`, through each of them.
-    fn views_of(entity: Entity) -> Result<Self, RetrievalError>;
+    fn views_of(entity: EntityAndContext) -> Result<Self, RetrievalError>;
 }
 
 // Seals `ComponentViews` to a view and to tuples built from views. Core relies on `components()` naming at
@@ -27,23 +28,23 @@ impl<V: View> sealed::Sealed for V {}
 impl<V: View> ComponentViews for V {
     fn components() -> Vec<&'static ComponentStructDescriptor> { vec![V::Component::descriptor()] }
 
-    fn views_of(entity: Entity) -> Result<Self, RetrievalError> { V::from_entity(entity) }
+    fn views_of(entity: EntityAndContext) -> Result<Self, RetrievalError> { V::from_entity(entity) }
 }
 
-/// Implements `ComponentViews` for the tuple of the given members, and for each shorter tuple down to a pair.
+/// Implement `ComponentViews` for nonempty tuples through twelve members.
 macro_rules! component_views_for_tuples {
-    ($first:ident, $($rest:ident),+) => {
-        impl<$first: ComponentViews, $($rest: ComponentViews),+> sealed::Sealed for ($first, $($rest),+) {}
+    ($first:ident $(, $rest:ident)*) => {
+        impl<$first: ComponentViews $(, $rest: ComponentViews)*> sealed::Sealed for ($first, $($rest,)*) {}
 
-        impl<$first: ComponentViews, $($rest: ComponentViews),+> ComponentViews for ($first, $($rest),+) {
-            fn components() -> Vec<&'static ComponentStructDescriptor> { [$first::components(), $($rest::components()),+].concat() }
+        impl<$first: ComponentViews $(, $rest: ComponentViews)*> ComponentViews for ($first, $($rest,)*) {
+            fn components() -> Vec<&'static ComponentStructDescriptor> { [$first::components() $(, $rest::components())*].concat() }
 
-            fn views_of(entity: Entity) -> Result<Self, RetrievalError> {
-                Ok(($first::views_of(entity.clone())?, $($rest::views_of(entity.clone())?),+))
+            fn views_of(entity: EntityAndContext) -> Result<Self, RetrievalError> {
+                Ok(($first::views_of(entity.clone())?, $($rest::views_of(entity.clone())?,)*))
             }
         }
-        component_views_for_tuples!($($rest),+);
+        component_views_for_tuples!($($rest),*);
     };
-    ($last:ident) => {};
+    () => {};
 }
 component_views_for_tuples!(A, B, C, D, E, F, G, H, I, J, K, L);

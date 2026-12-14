@@ -3,7 +3,7 @@ use std::{marker::PhantomData, sync::Arc};
 
 use crate::entity::LocalTrxEntity;
 use crate::property::backend::{PropertyBackend, YrsBackend};
-use crate::property::traits::{FromLocalTrxEntity, InitializeWith, PropertyError};
+use crate::property::traits::{FromLocalTrxEntity, InitializeWith, PropertyAccessError};
 use crate::property::PropertyId;
 
 use ankurah_signals::{
@@ -67,28 +67,34 @@ impl<Projected> crate::property::traits::ActiveType for YrsStringMut<Projected> 
 }
 
 impl<Projected> FromLocalTrxEntity for YrsStringMut<Projected> {
-    fn from_local_entity(property: PropertyId, entity: &LocalTrxEntity) -> Result<Self, PropertyError> {
+    fn from_local_entity(property: PropertyId, entity: &LocalTrxEntity) -> Result<Self, PropertyAccessError> {
         let backend = entity.get_backend::<YrsBackend>()?;
         Ok(Self::new(property, backend, entity.clone()))
     }
 }
 
 impl<Projected> InitializeWith<String> for YrsStringMut<Projected> {
-    fn initialize_with(entity: &LocalTrxEntity, property: PropertyId, value: &String) {
-        let backend = entity.get_backend::<YrsBackend>().expect("YrsBackend should exist");
-        backend.insert(&property, 0, value).unwrap();
+    type Prepared = String;
+    fn prepare(value: &String) -> Result<Self::Prepared, crate::property::PropertyError> { Ok(value.clone()) }
+    fn initialize_with(entity: &LocalTrxEntity, property: PropertyId, value: String) -> Result<(), PropertyAccessError> {
+        entity.check_open()?;
+        let backend = entity.get_backend::<YrsBackend>()?;
+        backend.insert(&property, 0, &value)?;
+        Ok(())
     }
 }
 
 impl<Projected> InitializeWith<Option<String>> for YrsStringMut<Projected> {
-    fn initialize_with(entity: &LocalTrxEntity, property: PropertyId, value: &Option<String>) {
-        // The backend is created even when there is no value: whether a
-        // model's yrs document exists at all is part of what the genesis
-        // preimage commits to.
-        let backend = entity.get_backend::<YrsBackend>().expect("YrsBackend should exist");
+    type Prepared = Option<String>;
+    fn prepare(value: &Option<String>) -> Result<Self::Prepared, crate::property::PropertyError> { Ok(value.clone()) }
+    fn initialize_with(entity: &LocalTrxEntity, property: PropertyId, value: Option<String>) -> Result<(), PropertyAccessError> {
+        entity.check_open()?;
+        // Even an absent value creates its backend, preserving the existing genesis preimage.
+        let backend = entity.get_backend::<YrsBackend>()?;
         if let Some(value) = value {
-            backend.insert(&property, 0, value).unwrap();
+            backend.insert(&property, 0, &value)?;
         }
+        Ok(())
     }
 }
 

@@ -1,6 +1,6 @@
 use ankurah_core::error::RetrievalError;
 use ankurah_core::indexing::IndexSpecMatch;
-use ankurah_proto::{EntityId, ModelId};
+use ankurah_proto::{ComponentId, EntityId};
 use serde::{Deserialize, Serialize};
 use sled::{Db, Tree};
 use std::collections::HashMap;
@@ -123,7 +123,7 @@ impl Index {
     pub fn build_key(
         &self,
         eid: &EntityId,
-        materialization: &ModelId,
+        materialization: &ComponentId,
         properties: &[(u32, ankurah_core::value::Value)],
     ) -> Result<Option<Vec<u8>>, IndexError> {
         use std::collections::BTreeMap;
@@ -136,7 +136,7 @@ impl Index {
     fn build_key_from_map(
         &self,
         eid: &EntityId,
-        materialization: &ModelId,
+        materialization: &ComponentId,
         property_map: &std::collections::BTreeMap<u32, ankurah_core::value::Value>,
     ) -> Result<Option<Vec<u8>>, IndexError> {
         // The planner's string key is only a transient encoding of sled's
@@ -150,7 +150,7 @@ impl Index {
                 continue;
             }
             if kp.key == "id" {
-                tuple_values.push(ankurah_core::value::Value::EntityId(*eid));
+                tuple_values.push(ankurah_core::value::Value::Ref(*eid));
                 continue;
             }
             let pid = slot_from_planner_column(&kp.key).ok_or_else(|| IndexError::PropertyNotFound(kp.key.clone()))?;

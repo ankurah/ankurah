@@ -218,7 +218,9 @@ impl SqlBuilder {
             Value::Bool(b) => self.push_param(rusqlite::types::Value::Integer(if *b { 1 } else { 0 })),
             Value::I16(i) => self.push_param(rusqlite::types::Value::Integer(*i as i64)),
             Value::I32(i) => self.push_param(rusqlite::types::Value::Integer(*i as i64)),
-            Value::EntityId(id) => self.push_param(rusqlite::types::Value::Text(id.to_base64())),
+            Value::Ref(_) | Value::LocalRef { .. } | Value::StreamRef { .. } => {
+                self.push_param(rusqlite::types::Value::Text(lit.to_string()))
+            }
             Value::Object(bytes) => self.push_param(rusqlite::types::Value::Blob(bytes.clone())),
             Value::Binary(bytes) => self.push_param(rusqlite::types::Value::Blob(bytes.clone())),
             // For JSON literals, extract the raw SQL value since json_extract() returns SQL types.
@@ -455,7 +457,7 @@ mod tests {
         let compare = |operator, id| Predicate::Comparison {
             left: Box::new(Expr::Path(ColumnPath::simple("id"))),
             operator,
-            right: Box::new(Expr::Literal(Value::EntityId(id))),
+            right: Box::new(Expr::Literal(Value::Ref(id))),
         };
         let predicate = Predicate::And(
             Box::new(compare(ComparisonOperator::GreaterThanOrEqual, low)),

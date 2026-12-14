@@ -424,13 +424,13 @@ fn generate_predicate_code_with_replacements(
         }
         ankql::ast::Predicate::MemberOf(model) => {
             let model = match model {
-                ankql::ast::ModelRef::Id(ankurah_core_types::ModelId::EntityId(id)) => {
+                ankql::ast::ModelRef::Id(ankurah_core_types::ComponentId::EntityId(id)) => {
                     let bytes = id.to_bytes();
-                    quote! { ::ankql::ast::ModelRef::Id(::ankql::ast::ModelId::EntityId(::ankql::ast::EntityId::from_bytes([#(#bytes),*]))) }
+                    quote! { ::ankql::ast::ModelRef::Id(::ankql::ast::ComponentId::EntityId(::ankql::ast::EntityId::from_bytes([#(#bytes),*]))) }
                 }
-                ankql::ast::ModelRef::Id(ankurah_core_types::ModelId::System(system)) => {
+                ankql::ast::ModelRef::Id(ankurah_core_types::ComponentId::System(system)) => {
                     let variant = syn::Ident::new((*system).into(), proc_macro2::Span::call_site());
-                    quote! { ::ankql::ast::ModelRef::Id(::ankql::ast::ModelId::System(::ankql::ast::SystemModel::#variant)) }
+                    quote! { ::ankql::ast::ModelRef::Id(::ankql::ast::ComponentId::System(::ankql::ast::SystemComponent::#variant)) }
                 }
                 ankql::ast::ModelRef::Label(label) => quote! { ::ankql::ast::ModelRef::Label(#label.to_string()) },
             };
@@ -507,15 +507,18 @@ fn generate_literal_code_with_replacements(
         Value::I32(i) => {
             quote! { ::ankql::ast::Expr::Literal(::ankql::ast::Value::I32(#i)) }
         }
-        Value::EntityId(id) => {
+        Value::Ref(id) => {
             // An entity id is 32 hash bytes with no narrower form to lift it
             // through, so the literal is emitted as its exact byte array.
             let bytes = id.to_bytes();
             quote! {
-                ::ankql::ast::Expr::Literal(::ankql::ast::Value::EntityId(
+                ::ankql::ast::Expr::Literal(::ankql::ast::Value::Ref(
                     ::ankql::ast::EntityId::from_bytes([#(#bytes),*])
                 ))
             }
+        }
+        Value::LocalRef { .. } | Value::StreamRef { .. } => {
+            unreachable!("scoped references only occur in bound parameters")
         }
         Value::Object(_items) => {
             todo!("Object literals");

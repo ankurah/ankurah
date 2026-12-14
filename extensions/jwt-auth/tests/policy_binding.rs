@@ -1,5 +1,7 @@
 mod common;
 
+use ankurah::core::schema::{ComponentDescriptorExt, StructPropertyExt};
+use ankurah::BaseComponent;
 use ankurah_core::{error::RetrievalError, policy::ContextPolicy, schema::registration::RegistrationError, storage::StorageEngine};
 
 use ankurah::signals::Wait;
@@ -94,8 +96,8 @@ async fn an_invalid_scope_rolls_back_the_mint_and_its_policy_bindings() -> anyho
     assert!(node.catalog.model_by_label("minted.document")?.is_none());
     let descriptor = MintedDocument::descriptor();
     let epoch = node.system.system_epoch().unwrap();
-    assert!(descriptor.model_id(epoch).is_err());
-    assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_err()));
+    // The mint fixes the IDs even when this node cannot install its definitions.
+    assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
     for header in include_str!("minted_document.evpack").lines().filter_map(|line| line.strip_prefix('[')?.strip_suffix(']')) {
         let id = EntityId::from_base64(header)?;
         assert!(matches!(node.storage.get_state(id).await, Err(RetrievalError::EntityNotFound(_))));
@@ -157,8 +159,8 @@ async fn an_offline_replica_installs_its_mint_without_binding_pending_policy() -
 
     let descriptor = MintedDocument::descriptor();
     let epoch = node.system.system_epoch().unwrap();
-    let model = descriptor.model_id(epoch)?;
-    assert_eq!(model, ankurah::ModelId::EntityId(EntityId::from_base64(descriptor.explicit_id.unwrap())?));
+    let model = descriptor.component_id(epoch)?;
+    assert_eq!(model, ankurah::ComponentId::EntityId(descriptor.explicit_id.unwrap()));
     assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_ok()));
     assert_eq!(node.catalog.counts(), (models + 1, property_rows + 2, memberships + 2));
     for header in include_str!("minted_document.evpack").lines().filter_map(|line| line.strip_prefix('[')?.strip_suffix(']')) {
@@ -219,7 +221,7 @@ async fn registration_fills_pending_bindings_and_restart_does_not_rebind() -> an
         .catalog
         .property_by_name(
             &match model {
-                ankurah::proto::ModelId::EntityId(id) => id,
+                ankurah::proto::ComponentId::EntityId(id) => id,
                 _ => unreachable!(),
             },
             "embargo"

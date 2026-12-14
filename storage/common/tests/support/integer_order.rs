@@ -6,7 +6,7 @@ use ankurah_core::{
     storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
     value::Value,
 };
-use ankurah_proto::{Attested, Clock, EntityId, EntityState, ModelId, PropertyId, State, StateBuffers};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityId, EntityState, PropertyId, State, StateBuffers};
 
 /// The stored integers in numeric order, spanning zero and both ends of `i64`.
 const ASCENDING: [i64; 9] = [i64::MIN, -1_000_000_000_000, -5, -1, 0, 3, 10, 1_000_000_000_000, i64::MAX];
@@ -47,7 +47,7 @@ pub async fn check_ordering(engine: &impl StorageEngine) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn model() -> ModelId { ModelId::EntityId(EntityId::from_bytes([101; 32])) }
+fn model() -> ComponentId { ComponentId::EntityId(EntityId::from_bytes([101; 32])) }
 
 fn property() -> PropertyId { PropertyId::EntityId(EntityId::from_bytes([201; 32])) }
 

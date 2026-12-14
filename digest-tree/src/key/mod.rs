@@ -90,7 +90,7 @@ fn encode_part<K>(part: &IndexKeyPart<K>, value: Option<&Value>, key: &mut Vec<u
             key.push(PRESENT);
 
             let bytes = Collatable::to_bytes(value);
-            match is_fixed_width(part.value_type) {
+            match is_self_delimiting(part.value_type) {
                 true => key.extend_from_slice(&bytes),
                 false => frame_into(key, &bytes),
             }
@@ -130,11 +130,11 @@ fn nulls_order<K>(part: &IndexKeyPart<K>) -> NullsOrder {
     })
 }
 
-/// Whether every value of `value_type` takes the same number of sortable
-/// bytes, so that they end themselves without framing.
-fn is_fixed_width(value_type: ValueType) -> bool {
+/// Fixed-width values need no framing. A reference's first byte determines
+/// the length of its target, so it also needs no framing.
+fn is_self_delimiting(value_type: ValueType) -> bool {
     match value_type {
-        ValueType::I16 | ValueType::I32 | ValueType::I64 | ValueType::F64 | ValueType::Bool | ValueType::EntityId => true,
+        ValueType::I16 | ValueType::I32 | ValueType::I64 | ValueType::F64 | ValueType::Bool | ValueType::Ref => true,
         ValueType::String | ValueType::Object | ValueType::Binary | ValueType::Json => false,
     }
 }

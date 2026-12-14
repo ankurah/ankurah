@@ -5,7 +5,7 @@
 use crate::internal::prelude::*;
 use ankurah_proto::EntityId;
 
-use crate::property::PropertyError;
+use crate::property::PropertyAccessError;
 use crate::schema::catalog::{SysModelRow, SysPropertyRow};
 
 /// A durable schema-registration request could not be completed.
@@ -137,8 +137,8 @@ impl From<RegistrationError> for crate::error::MutationError {
 }
 
 /// A typed accessor's failure is a failure to write the catalog row.
-impl From<PropertyError> for RegistrationError {
-    fn from(error: PropertyError) -> Self { RegistrationError::Mutation(error.into()) }
+impl From<PropertyAccessError> for RegistrationError {
+    fn from(error: PropertyAccessError) -> Self { RegistrationError::Mutation(error.into()) }
 }
 
 /// The concrete writes a policy agent evaluates before registration commits.
@@ -186,7 +186,7 @@ pub struct PlannedModelPropertyMembership {
 #[derive(Debug, Clone)]
 pub struct PlannedUpdate {
     /// Which catalog collection the entity lives in.
-    pub collection: crate::ModelId,
+    pub collection: crate::ComponentId,
     /// The durable catalog entity to update.
     pub entity: EntityId,
     /// The system field whose metadata value changes.

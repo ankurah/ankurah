@@ -3,7 +3,7 @@
 //! NORMATIVE (backend, value_type) mapping row-by-row, the renamed_from and
 //! explicit-id attributes, ephemeral exclusion, and the RegisterSchema
 //! descriptor conversion. Ends with an end-to-end registration built from a
-//! Component::descriptor() and driven through the durable/ephemeral harness, sourcing
+//! BaseComponent::descriptor() and driven through the durable/ephemeral harness, sourcing
 //! the allocated ids from the SchemaRegistered response.
 //!
 //! Excised with the read flip (write-only catalog phase): the bound-property
@@ -14,10 +14,11 @@
 //! propertyid-resolution PR (successor notes in core/src/schema/catalog.rs).
 
 mod common;
+use ankurah::core::schema::ComponentDescriptorExt;
 use ankurah::property::{Json, Ref};
 use ankurah::proto;
 use ankurah::value::Value;
-use ankurah::Component;
+use ankurah::{BaseComponent, Component};
 use common::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -53,8 +54,8 @@ async fn reference_get_binds_target_lazily_and_reuses_the_binding() -> anyhow::R
     assert!(server.catalog.model_by_label("schema_test_artist")?.is_none());
     assert!(DescArtist::descriptor().resolved.get(epoch).is_err());
 
-    assert!(matches!(artist_ref.get(&ctx).await, Err(ankurah::error::RetrievalError::EntityNotFound(id)) if id == missing));
-    let proto::ModelId::EntityId(model_id) = DescArtist::descriptor().resolved.get(epoch)? else {
+    assert!(matches!(artist_ref.await, Err(ankurah::error::RetrievalError::EntityNotFound(id)) if id == missing));
+    let proto::ComponentId::EntityId(model_id) = DescArtist::descriptor().resolved.get(epoch)? else {
         panic!("user model must have a registered identity");
     };
     assert!(DescArtist::descriptor().properties[0].resolved.get(epoch).is_ok());
@@ -76,10 +77,10 @@ async fn reference_get_binds_target_lazily_and_reuses_the_binding() -> anyhow::R
         proto::NodeResponseBody::SchemaRegistered { .. }
     ));
 
-    assert_eq!(artist_ref.get(&ctx).await?.name()?, "Muse");
+    assert_eq!(artist_ref.await?.name()?, "Muse");
     assert_eq!(ctx.get::<DescArtistView>(artist_id).await?.name()?, "Muse");
     assert_eq!(ctx.fetch::<DescArtistView>("true").await?.len(), 1);
-    assert_eq!(DescArtist::descriptor().bind_local(&server.catalog, epoch)?, proto::ModelId::EntityId(model_id));
+    assert_eq!(DescArtist::descriptor().bind_local(&server.catalog, epoch)?, proto::ComponentId::EntityId(model_id));
     assert_eq!(server.catalog.model_by_id(&model_id)?.unwrap().name, "Edited catalog name");
     Ok(())
 }
@@ -129,7 +130,7 @@ pub struct DescAllTypes {
 #[test]
 fn schema_covers_every_normative_row() {
     assert_eq!(DescArtist::descriptor().label, "schema_test_artist");
-    assert_eq!(DescArtist::descriptor().properties[0].model_label, "schema_test_artist");
+    assert_eq!(DescArtist::descriptor().properties[0].component_label, "schema_test_artist");
     assert_eq!(DescArtist::descriptor().name, "DescArtist");
     assert_eq!(proto::RegisterModel::from(DescArtist::descriptor()).label, "schema_test_artist");
     let schema = DescAllTypes::descriptor();
@@ -158,7 +159,7 @@ fn schema_covers_every_normative_row() {
     assert_eq!(schema.properties.len(), expected.len(), "ephemeral `scratch` must be excluded");
     for (i, (field, name, backend, value_type, optional)) in expected.iter().enumerate() {
         let f = &schema.properties[i];
-        assert_eq!(f.model_label, schema.label);
+        assert_eq!(f.component_label, schema.label);
         assert_eq!(f.field, *field, "field[{i}] name");
         assert_eq!(f.name, *name, "field[{i}] display name");
         assert_eq!(f.backend, *backend, "field[{i}] backend");
@@ -193,22 +194,20 @@ fn renamed_from_attribute_carries_the_hint() {
 
 // -- explicit id attributes --------------------------------------------------
 
-// 32 zero bytes as URL-safe base64 (no padding) = 43 'A's; a valid EntityId.
-const ZERO_ID_B64: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[component(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+#[component(id = "vZqKP_1tCR_MDdYFyRSxWbT50g9IIwdlx_x48MKg_7g")]
 pub struct DescBound {
-    #[property(id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    #[property(id = "zCJWxtnOAYDoDMIMN66hg5XXo5MLk5lbyJ7k3shBXuM")]
     pub label: String,
     pub other: String,
 }
 
 #[test]
 fn explicit_id_attributes_reflected() {
+    let catalog = ankurah_tests::catalog_forge::forge_catalog("descbound", "DescBound", &[("label", "yrs", "string")], b"explicit-id");
     let schema = DescBound::descriptor();
-    assert_eq!(schema.explicit_id, Some(ZERO_ID_B64), "model explicit id");
-    assert_eq!(schema.properties[0].explicit_id, Some(ZERO_ID_B64), "property explicit id");
+    assert_eq!(schema.explicit_id, Some(catalog.model), "model explicit id");
+    assert_eq!(schema.properties[0].explicit_id, Some(catalog.properties[0]), "property explicit id");
     assert_eq!(schema.properties[1].explicit_id, None, "unbound field has no explicit id");
 }
 
@@ -236,13 +235,14 @@ fn register_model_from_schema() {
 
 #[test]
 fn register_model_honors_explicit_ids() {
-    let model = proto::RegisterModel::from(DescBound::descriptor());
-    assert_eq!(model.explicit_id, Some(proto::EntityId::from_base64(ZERO_ID_B64).unwrap()), "model explicit id preserved");
+    let descriptor = DescBound::descriptor();
+    let model = proto::RegisterModel::from(descriptor);
+    assert_eq!(model.explicit_id, descriptor.explicit_id, "model explicit id preserved");
 
     // The bound field carries its explicit id; its nested position is the
     // membership assertion, so no separate reference exists to get wrong.
     let label = model.properties.iter().find(|p| p.name == "label").unwrap();
-    assert!(label.explicit_id.is_some(), "explicit-id binding preserved");
+    assert_eq!(label.explicit_id, descriptor.properties[0].explicit_id, "explicit-id binding preserved");
     let other = model.properties.iter().find(|p| p.name == "other").unwrap();
     assert_eq!(other.explicit_id, None, "unbound field looks up by name");
 }
@@ -263,7 +263,7 @@ async fn catalog_values(
     Ok(LWWBackend::from_state_buffer(&buffer)?.property_values().into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
-/// Build a RegisterSchema request from `Component::descriptor()` via
+/// Build a RegisterSchema request from `BaseComponent::descriptor()` via
 /// `RegisterModel::from`, send it to a schema-less durable node, and
 /// confirm the catalog holds each field at the allocator-assigned id (sourced
 /// from the SchemaRegistered response) with the normative (backend,
@@ -304,14 +304,14 @@ async fn register_from_model_schema_end_to_end() -> anyhow::Result<()> {
         assert_eq!(property.get("backend"), Some(&Some(Value::String(f.backend.into()))), "backend for {}", f.field);
         assert_eq!(property.get("value_type"), Some(&Some(Value::String(f.value_type.into()))), "value_type for {}", f.field);
         assert_eq!(property.get("name"), Some(&Some(Value::String(f.name.into()))), "name for {}", f.field);
-        assert_eq!(property.get("minted_for"), Some(&Some(Value::EntityId(model_id))), "minted_for for {}", f.field);
+        assert_eq!(property.get("minted_for"), Some(&Some(Value::Ref(model_id))), "minted_for for {}", f.field);
         let registered = registered.properties.iter().find(|p| p.id == property_id).expect("registered property returned");
         assert_eq!(registered.target_model, None, "registration does not bind reference targets");
 
         // And the (model, property) membership exists with the field's
         // optionality, at the membership id the nested response row carries.
         let membership = catalog_values(&server, MEMBERSHIP, registered.membership_id).await?;
-        assert_eq!(membership.get("property"), Some(&Some(Value::EntityId(property_id))), "membership property for {}", f.field);
+        assert_eq!(membership.get("property"), Some(&Some(Value::Ref(property_id))), "membership property for {}", f.field);
         assert_eq!(membership.get("optional"), Some(&Some(Value::Bool(f.optional))), "membership optional for {}", f.field);
     }
 

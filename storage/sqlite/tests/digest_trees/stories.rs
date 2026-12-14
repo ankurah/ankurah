@@ -15,7 +15,7 @@ use ankurah::core::sync::{CacheSettings, TreeChange, TreeId, TreeManager};
 use ankurah::core::test_helpers::map_conformance::fixtures::HANG;
 use ankurah::core::value::Value;
 use ankurah_digest_tree::Ristretto255;
-use ankurah_proto::{Attested, Clock, EntityId, EntityState, ModelId, PropertyId, State, StateBuffers};
+use ankurah_proto::{Attested, Clock, ComponentId, EntityId, EntityState, PropertyId, State, StateBuffers};
 use ankurah_storage_sqlite::SqliteStorageEngine;
 use futures_util::TryStreamExt;
 use tokio::sync::Notify;
@@ -131,7 +131,7 @@ async fn several_writers_on_one_node_wait_their_turn_and_none_meets_a_held_write
 async fn manager_maintenance_agrees_with_sql_for_a_nullable_conjunction_under_not() -> anyhow::Result<()> {
     let database = Database::start()?;
     let storage = database.node().await?;
-    let model = ModelId::EntityId(EntityId::from_bytes([80; 32]));
+    let model = ComponentId::EntityId(EntityId::from_bytes([80; 32]));
     let optional = PropertyId::EntityId(EntityId::from_bytes([90; 32]));
     let flag = PropertyId::EntityId(EntityId::from_bytes([91; 32]));
     let payload = PropertyId::EntityId(EntityId::from_bytes([92; 32]));
