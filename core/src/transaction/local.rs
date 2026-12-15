@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use ankurah_derive::cancel_on_halt;
 use ankurah_proto::{Attested, EntityId, EntityState, Event, PropertyId};
 
 use crate::component::{Component, Components, MutableBorrow};
@@ -105,8 +106,7 @@ impl Transaction {
         build: impl FnOnce(&LocalTrxEntity) -> Result<R, RetrievalError>,
     ) -> Result<R, MutationError> {
         let (models, _, epoch) = self.resolve_components::<C>().await?;
-        let system = self.dyncontext.system_id().ok_or(MutationError::SystemNotReady)?;
-        let entity = LocalTrxEntity::new(Some(system), proto::AuthorId::Unknown, epoch, self.alive.clone());
+        let entity = LocalTrxEntity::new(proto::AuthorId::Unknown, epoch, self.alive.clone());
         components.initialize_new(&entity, &models, epoch)?;
         self.dyncontext.check_write(&entity.read())?;
         let result = build(&entity)?;
@@ -116,7 +116,7 @@ impl Transaction {
 
     /// Register components as needed and resolve their component and property IDs for a single epoch.
     /// Reject duplicate component or property IDs before initializing any fields.
-    async fn resolve_components<T: Components>(&self) -> Result<(Vec<ComponentId>, BTreeSet<PropertyId>, SystemEpoch), MutationError> {
+    async fn resolve_components<T: Components>(&self) -> Result<(Vec<ComponentId>, BTreeSet<PropertyId>, NodeEpoch), MutationError> {
         use crate::schema::StructPropertyExt;
 
         let mut models = Vec::new();
@@ -147,7 +147,7 @@ impl Transaction {
             return Err(MutationError::ForeignEntity);
         }
         let (models, properties, epoch) = self.resolve_components::<C>().await?;
-        if entity.system_epoch() != epoch {
+        if entity.node_epoch() != epoch {
             return Err(MutationError::ForeignEntity);
         }
         let source = entity.read();
@@ -268,6 +268,7 @@ impl Transaction {
     /// Validate and commit the transaction, then publish its entity changes.
     /// Privileged contexts bypass policy, not epoch or event-validity checks.
     /// The public `commit` reaches this through the context, which supplies the typed node and its auth.
+    #[cancel_on_halt(node)]
     pub(crate) async fn commit_with<SE, PA>(
         &self,
         node: &Node<SE, PA>,
@@ -277,7 +278,7 @@ impl Transaction {
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
     {
-        let epoch = node.system.require_system_ready()?;
+        let epoch = node.entities.node_epoch();
 
         if self.alive.compare_exchange(true, false, Ordering::AcqRel, Ordering::Acquire).is_err() {
             return Err(MutationError::General("Transaction already committed or rolled back".into()));
@@ -288,7 +289,7 @@ impl Transaction {
         let mut entity_events = Vec::new();
         // Prepare once, outside the retry loop: every attempt re-applies and relays these exact events.
         for entity in self.entities.iter() {
-            if entity.system_epoch() != epoch {
+            if entity.node_epoch() != epoch {
                 return Err(MutationError::ForeignEntity);
             }
             let events = entity.prepare_events()?;

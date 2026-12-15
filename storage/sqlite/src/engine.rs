@@ -27,6 +27,8 @@ use crate::value::SqliteValue;
 mod maps;
 mod materialization;
 mod query;
+#[cfg(test)]
+mod reset_tests;
 mod transaction;
 use maps::Maps;
 pub use maps::SqliteMapSnapshot;
@@ -56,7 +58,6 @@ fn quote_identifier(identifier: &str) -> String { format!(r#""{}""#, identifier.
 
 fn system_label(model: SystemComponent) -> &'static str {
     match model {
-        SystemComponent::System => "_ankurah_system",
         SystemComponent::Model => "_ankurah_model",
         SystemComponent::Property => "_ankurah_property",
         SystemComponent::ModelProperty => "_ankurah_model_property",
@@ -64,7 +65,7 @@ fn system_label(model: SystemComponent) -> &'static str {
 }
 
 fn reserved_system_table_names() -> Vec<String> {
-    [SystemComponent::System, SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty]
+    [SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty]
         .into_iter()
         .map(|model| naming::sanitize(system_label(model)))
         .collect()
@@ -435,22 +436,17 @@ impl StorageEngine for SqliteStorageEngine {
         self.materializations.clear();
         let conn = self.pool.get().await.map_err(|e| MutationError::General(Box::new(SqliteError::Pool(e.to_string()))))?;
 
-        conn.with_connection(|c| {
-            // Emptying the maps waits, as every write does, for a map
-            // transaction that holds the database's write lock, as one does
-            // from its first map call to its end; past the busy timeout, the
-            // reset fails as busy. A transaction whose first map call is still
-            // queued on the writer turn holds no database lock yet; it and the
-            // reset run one after the other, in the order they take the write
-            // lock. Emptying comes first, so that what the reset drops
-            // includes the tables made by the commit of a transaction it
-            // waited for.
-            let emptied = maps::statements::empty(c)?;
+        // The manager waits for its own map transactions to finish before starting
+        // the wipe. SQLite's busy timeout only applies once we reach the database.
+        conn.reset(move |c| {
+            // Take the database write lock up front so the wipe is atomic across connections.
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let emptied = maps::statements::empty(&tx)?;
 
             // Dynamic materializations are engine-owned only when named by the
             // durable model map. Arbitrary tables may belong to the embedding
             // application and must survive an Ankurah reset.
-            let mut stmt = c.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")?;
+            let mut stmt = tx.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")?;
             let existing: BTreeSet<String> = stmt.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
             drop(stmt);
 
@@ -461,7 +457,7 @@ impl StorageEngine for SqliteStorageEngine {
                 .map(str::to_owned)
                 .collect();
             if existing.contains(MODEL_MAP_TABLE) {
-                let mut stmt = c.prepare(&format!(r#"SELECT "materialization_table_name" FROM "{MODEL_MAP_TABLE}""#))?;
+                let mut stmt = tx.prepare(&format!(r#"SELECT "materialization_table_name" FROM "{MODEL_MAP_TABLE}""#))?;
                 owned.extend(
                     stmt.query_map([], |row| row.get::<_, String>(0))?
                         .collect::<Result<Vec<_>, _>>()?
@@ -470,15 +466,12 @@ impl StorageEngine for SqliteStorageEngine {
                 );
             }
 
-            if owned.is_empty() {
-                return Ok(emptied);
+            for table in &owned {
+                tx.execute(&format!("DROP TABLE IF EXISTS {}", quote_identifier(table)), [])?;
             }
 
-            for table in owned {
-                c.execute(&format!("DROP TABLE IF EXISTS {}", quote_identifier(&table)), [])?;
-            }
-
-            Ok(true)
+            tx.commit()?;
+            Ok(emptied || !owned.is_empty())
         })
         .await
         .map_err(|e| MutationError::General(Box::new(e)))
@@ -851,7 +844,7 @@ mod tests {
     async fn test_open_in_memory() {
         let engine = SqliteStorageEngine::open_in_memory().await.unwrap();
         let all = ankql::ast::Selection::<Resolved> { predicate: ankql::ast::Predicate::True, order_by: None, limit: None };
-        assert!(engine.fetch_states(&all.clone().and_member_of(ComponentId::System(SystemComponent::System))).await.unwrap().is_empty());
+        assert!(engine.fetch_states(&all.and_member_of(ComponentId::System(SystemComponent::Model))).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -859,7 +852,7 @@ mod tests {
         let engine = SqliteStorageEngine::open_in_memory().await.unwrap();
         assert!(engine.list_materializations().await.unwrap().is_empty());
 
-        let expected = [SystemComponent::System, SystemComponent::Model, SystemComponent::Property].map(ComponentId::System);
+        let expected = [SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty].map(ComponentId::System);
         for model in &expected {
             engine.materialization(model).await.unwrap();
         }

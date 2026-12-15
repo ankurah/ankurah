@@ -127,7 +127,7 @@ mod tests {
     async fn dump_identifies_both_sides_of_an_event_key_mismatch() -> anyhow::Result<()> {
         let storage = SledStorageEngine::new_test()?;
         let event =
-            Attested { payload: Event::genesis(None, AuthorId::Unknown, OperationSet::default()), attestations: AttestationSet::default() };
+            Attested { payload: Event::genesis(AuthorId::Unknown, OperationSet::default()), attestations: AttestationSet::default() };
         let stored_key = vec![0xab; event.payload.id().as_bytes().len()];
         {
             let database = storage.database.lock().unwrap();
@@ -156,7 +156,7 @@ mod tests {
             let database = storage.database.lock().unwrap();
             for _ in 0..RECORDS {
                 let event = Attested {
-                    payload: Event::genesis(None, AuthorId::Unknown, OperationSet::default()),
+                    payload: Event::genesis(AuthorId::Unknown, OperationSet::default()),
                     attestations: AttestationSet::default(),
                 };
                 let entity_id = event.payload.entity_id;

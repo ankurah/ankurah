@@ -4,7 +4,6 @@ use ankql::ast::{ComponentId, EntityId, Predicate, Resolved, Selection, SystemCo
 fn membership_identities_round_trip() {
     for model in [
         ComponentId::EntityId(EntityId::from_bytes([0xff; 32])),
-        ComponentId::System(SystemComponent::System),
         ComponentId::System(SystemComponent::Model),
         ComponentId::System(SystemComponent::Property),
         ComponentId::System(SystemComponent::ModelProperty),

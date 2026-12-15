@@ -71,7 +71,7 @@ pub fn mutable_impl(model: &crate::component::description::ComponentDescription,
             }
 
             fn new(entity: #core::entity::EntityAndContext<#core::entity::LocalTrxEntity>) -> Result<Self, #core::error::RetrievalError> {
-                let model = __ANKURAH_COMPONENT_DESCRIPTOR.component_id(entity.system_epoch())?;
+                let model = __ANKURAH_COMPONENT_DESCRIPTOR.component_id(entity.node_epoch())?;
                 if !entity.has_membership(&model) {
                     return Err(#core::error::RetrievalError::MissingComponent { entity_id: entity.id(), model_id: model });
                 }

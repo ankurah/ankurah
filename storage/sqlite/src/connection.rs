@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rusqlite::Connection;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedRwLockReadGuard, RwLock};
 
 use crate::error::SqliteError;
 
@@ -21,12 +21,14 @@ pub enum SqliteConfig {
 ///
 /// Since rusqlite::Connection is not Send, we wrap it in a Mutex
 /// and use spawn_blocking for all operations.
+#[derive(Clone)]
 pub struct SqliteConnectionManager {
     config: SqliteConfig,
+    reset: Arc<RwLock<()>>,
 }
 
 impl SqliteConnectionManager {
-    pub fn new(config: SqliteConfig) -> Self { Self { config } }
+    pub fn new(config: SqliteConfig) -> Self { Self { config, reset: Arc::default() } }
 
     pub fn file(path: impl Into<PathBuf>) -> Self { Self::new(SqliteConfig::File(path.into())) }
 
@@ -59,10 +61,35 @@ impl SqliteConnectionManager {
 /// since rusqlite connections are not Send.
 pub struct PooledConnection {
     inner: Arc<Mutex<Connection>>,
+    reset: Arc<RwLock<()>>,
+    /// A map writer keeps this between calls, including cancellation cleanup.
+    reset_guard: Option<Arc<OwnedRwLockReadGuard<()>>>,
 }
 
 impl PooledConnection {
-    pub fn new(conn: Connection) -> Self { Self { inner: Arc::new(Mutex::new(conn)) } }
+    /// Wrap `conn` with its own reset gate.
+    pub fn new(conn: Connection) -> Self { Self::with_reset(conn, Arc::default()) }
+    fn with_reset(conn: Connection, reset: Arc<RwLock<()>>) -> Self { Self { inner: Arc::new(Mutex::new(conn)), reset, reset_guard: None } }
+
+    /// Keep reset protection across an entire native writer transaction.
+    pub(crate) async fn hold_reset(&mut self) { self.reset_guard = Some(Arc::new(self.reset.clone().read_owned().await)); }
+
+    pub(crate) fn release_reset(&mut self) { self.reset_guard = None; }
+
+    /// Drain native calls on all connections, then run the reset exclusively.
+    /// The blocking closure owns the guard even if its caller is cancelled.
+    pub(crate) async fn reset<F, T>(&self, f: F) -> Result<T, SqliteError>
+    where
+        F: FnOnce(&mut Connection) -> Result<T, SqliteError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let reset = self.reset.clone().write_owned().await;
+        self.run_protected(move |connection| {
+            let _reset = reset;
+            f(connection)
+        })
+        .await
+    }
 
     /// Execute a function with the connection, as [`run`](Self::run) runs it.
     pub async fn with_connection<F, T>(&self, f: F) -> Result<T, SqliteError>
@@ -95,13 +122,29 @@ impl PooledConnection {
         F: FnOnce(&mut Connection) -> Result<T, SqliteError> + Send + 'static,
         T: Send + 'static,
     {
+        let reset = match &self.reset_guard {
+            Some(held) => held.clone(),
+            None => Arc::new(self.reset.clone().read_owned().await),
+        };
+        self.run_protected(move |connection| {
+            let _reset = reset;
+            f(connection)
+        })
+        .await
+    }
+
+    async fn run_protected<F, T>(&self, f: F) -> Result<T, SqliteError>
+    where
+        F: FnOnce(&mut Connection) -> Result<T, SqliteError> + Send + 'static,
+        T: Send + 'static,
+    {
         let mut guard = self.inner.clone().lock_owned().await;
         tokio::task::spawn_blocking(move || f(&mut guard)).await.map_err(|e| SqliteError::TaskJoin(e.to_string()))?
     }
 }
 
 impl Clone for PooledConnection {
-    fn clone(&self) -> Self { Self { inner: self.inner.clone() } }
+    fn clone(&self) -> Self { Self { inner: self.inner.clone(), reset: self.reset.clone(), reset_guard: self.reset_guard.clone() } }
 }
 
 impl bb8::ManageConnection for SqliteConnectionManager {
@@ -109,12 +152,15 @@ impl bb8::ManageConnection for SqliteConnectionManager {
     type Error = SqliteError;
 
     fn connect(&self) -> impl std::future::Future<Output = Result<Self::Connection, Self::Error>> + Send {
-        let config = self.config.clone();
+        let manager = self.clone();
         async move {
-            let manager = SqliteConnectionManager::new(config);
-            tokio::task::spawn_blocking(move || manager.create_connection().map(PooledConnection::new))
-                .await
-                .map_err(|e| SqliteError::TaskJoin(e.to_string()))?
+            let reset = manager.reset.clone().read_owned().await;
+            tokio::task::spawn_blocking(move || {
+                let _reset = reset;
+                manager.create_connection().map(|c| PooledConnection::with_reset(c, manager.reset.clone()))
+            })
+            .await
+            .map_err(|e| SqliteError::TaskJoin(e.to_string()))?
         }
     }
 

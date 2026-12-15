@@ -86,6 +86,7 @@ pub(super) struct Inner<E: AbstractEntity + Filterable + Send + 'static, Ev> {
     watcher_set: Arc<std::sync::Mutex<crate::reactor::watcherset::WatcherSet>>,
 }
 struct State<E: AbstractEntity + Filterable + Send + 'static, Ev> {
+    closed: bool,
     pub(crate) queries: HashMap<proto::QueryId, QueryState<E>>,
     /// Explicit entity subscriptions, independent of the matches in `queries`.
     pub(crate) entity_subscriptions: HashSet<proto::EntityId>,
@@ -102,6 +103,7 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         Self(Arc::new(Inner {
             id: ReactorSubscriptionId::new(),
             state: std::sync::Mutex::new(State {
+                closed: false,
                 queries: HashMap::new(),
                 entity_subscriptions: HashSet::new(),
                 entities: HashMap::new(),
@@ -114,7 +116,9 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
     /// Add entity subscription
     pub fn add_entity_subscription(&self, entity_id: proto::EntityId) {
         let mut state = self.state.lock().unwrap();
-        state.entity_subscriptions.insert(entity_id);
+        if !state.closed {
+            state.entity_subscriptions.insert(entity_id);
+        }
     }
 
     /// Remove entity subscription
@@ -131,26 +135,29 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
 
     /// Clear current results when the reactor closes.
     pub fn close(&self) {
-        let (update_items, broadcast) = {
-            let state = &mut *self.state.lock().unwrap();
-            let mut update_items = Vec::new();
-            for (query_id, query_state) in std::mem::take(&mut state.queries) {
-                for entity_id in query_state.resultset.keys() {
-                    if let Some(entity) = state.entities.get(&entity_id).filter(|entity| query_state.source.can_read(entity)) {
-                        update_items.push(ReactorUpdateItem {
-                            entity: entity.clone(),
-                            events: vec![],
-                            predicate_relevance: vec![(query_id, MembershipChange::Remove)],
-                        });
-                    }
-                }
-                query_state.resultset.set_loaded(false);
-                query_state.resultset.clear();
-            }
+        let (queries, entities, broadcast) = {
+            let mut state = self.state.lock().unwrap();
+            state.closed = true;
             state.entity_subscriptions.clear();
-            state.entities.clear();
-            (update_items, state.broadcast.clone())
+            (std::mem::take(&mut state.queries), std::mem::take(&mut state.entities), state.broadcast.clone())
         };
+
+        // Resultset listeners can drop subscription handles and reenter cleanup.
+        // Detach the state before notifying them or dropping query-owned values.
+        let mut update_items = Vec::new();
+        for (query_id, query_state) in queries {
+            for entity_id in query_state.resultset.keys() {
+                if let Some(entity) = entities.get(&entity_id).filter(|entity| query_state.source.can_read(entity)) {
+                    update_items.push(ReactorUpdateItem {
+                        entity: entity.clone(),
+                        events: vec![],
+                        predicate_relevance: vec![(query_id, MembershipChange::Remove)],
+                    });
+                }
+            }
+            query_state.resultset.set_loaded(false);
+            query_state.resultset.clear();
+        }
 
         if !update_items.is_empty() {
             broadcast.send(ReactorUpdate { items: update_items });
@@ -163,18 +170,35 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         state.queries.len()
     }
 
-    /// Register a local query if absent, preserving an existing resultset. Returns whether it was inserted.
+    /// Mark the resultset as loaded if the query is still registered at `version`.
+    /// Otherwise return `false` so the caller skips publishing stale results.
+    pub(super) fn mark_loaded_if_current(&self, query_id: proto::QueryId, version: u32) -> bool {
+        let state = self.state.lock().unwrap();
+        let Some(query) = state.queries.get(&query_id).filter(|query| query.version == version) else {
+            return false;
+        };
+
+        // Mark loaded before close can detach the query, then notify outside the state lock.
+        let resultset = query.resultset.clone();
+        let mut write = resultset.write();
+        write.set_loaded(true);
+        drop(state);
+        true
+    }
+
+    /// Register a query if absent, preserving an existing resultset. Returns whether it was inserted.
     pub fn ensure_query_registered(
         &self,
         query_id: proto::QueryId,
-        resultset: EntityResultSet<E>,
+        new_resultset: impl FnOnce() -> EntityResultSet<E>,
         gap_fetcher: std::sync::Arc<dyn crate::reactor::fetch_gap::GapFetcher<E>>,
         source: Arc<dyn LocalEntitySource<E>>,
     ) -> bool {
         let mut state = self.state.lock().unwrap();
-        if state.queries.contains_key(&query_id) {
+        if state.closed || state.queries.contains_key(&query_id) {
             return false;
         }
+        let resultset = new_resultset();
         state.queries.insert(query_id, QueryState { selection: None, gap_fetcher, source, paused: false, resultset, version: 0 });
         true
     }
@@ -615,31 +639,5 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         };
 
         (query_id, gap_items)
-    }
-}
-
-// Entity-specific methods for remote subscriptions
-impl Subscription<crate::entity::Entity, ankurah_proto::Attested<ankurah_proto::Event>> {
-    /// Register a query if absent, installing the caller's gap fetcher,
-    /// or return the already-registered query's resultset. Idempotent
-    /// per query id: for an existing query every argument except the id
-    /// is ignored and the provided fetcher is dropped.
-    pub fn register_or_get_query(
-        &self,
-        query_id: proto::QueryId,
-        gap_fetcher: std::sync::Arc<dyn crate::reactor::fetch_gap::GapFetcher<crate::entity::Entity>>,
-        source: Arc<dyn LocalEntitySource>,
-    ) -> EntityResultSet<crate::entity::Entity> {
-        let mut state = self.state.lock().unwrap();
-
-        use std::collections::hash_map::Entry;
-        match state.queries.entry(query_id) {
-            Entry::Vacant(v) => {
-                let resultset = EntityResultSet::empty();
-                v.insert(QueryState { selection: None, gap_fetcher, source, paused: false, resultset: resultset.clone(), version: 0 });
-                resultset
-            }
-            Entry::Occupied(o) => o.get().resultset.clone(),
-        }
     }
 }

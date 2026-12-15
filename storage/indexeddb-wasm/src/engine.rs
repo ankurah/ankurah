@@ -36,7 +36,6 @@ const MODEL_REGISTRATIONS_STORE: &str = "model_registrations";
 
 fn system_label(model: SystemComponent) -> &'static str {
     match model {
-        SystemComponent::System => "_ankurah_system",
         SystemComponent::Model => "_ankurah_model",
         SystemComponent::Property => "_ankurah_property",
         SystemComponent::ModelProperty => "_ankurah_model_property",
@@ -193,7 +192,7 @@ impl IndexedDBStorageEngine {
                 }
                 cursor.continue_().require("advance model-name registration cursor")?;
             }
-            for system in [SystemComponent::System, SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty] {
+            for system in [SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty] {
                 taken.insert(naming::sanitize(system_label(system)));
             }
 
@@ -359,6 +358,7 @@ impl StorageEngine for IndexedDBStorageEngine {
     fn set_catalog_resolver(&self, resolver: std::sync::Weak<dyn CatalogResolver>) { *self.resolver.write().unwrap() = Some(resolver); }
 
     async fn delete_all(&self) -> Result<bool, MutationError> {
+        let _reset = self.db.hold_reset().await;
         self.materializations.clear();
         let db_connection = self.db.get_connection().await;
         SendWrapper::new(async move {

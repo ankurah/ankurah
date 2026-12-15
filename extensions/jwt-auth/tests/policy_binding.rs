@@ -55,7 +55,6 @@ async fn installing_a_minted_component_fills_the_pending_bindings_of_its_rules()
     let agent = JwtAgent::new_ephemeral();
     agent.set_keys(JwtKeys::Signing(common::test_keys()));
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
-    node.system.create().await?;
     let config = serde_json::from_value(serde_json::json!({
         "roles": {"reader": ["read"]},
         "collections": {"minted.document": {"read": "read", "scope": [{"filter": "owner = $jwt.sub AND embargo = false"}]}}
@@ -81,7 +80,6 @@ async fn an_invalid_scope_rolls_back_the_mint_and_its_policy_bindings() -> anyho
     let agent = JwtAgent::new_ephemeral();
     agent.set_keys(JwtKeys::Signing(common::test_keys()));
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
-    node.system.create().await?;
     let config = serde_json::from_value(serde_json::json!({
         "roles": {"reader": ["read"]},
         "collections": {"minted.document": {"read": "read", "scope": [{"filter": "owner = $jwt.sub AND embargo = 'not-a-bool'"}]}}
@@ -95,7 +93,7 @@ async fn an_invalid_scope_rolls_back_the_mint_and_its_policy_bindings() -> anyho
     assert_eq!(node.catalog.counts(), counts);
     assert!(node.catalog.model_by_label("minted.document")?.is_none());
     let descriptor = MintedDocument::descriptor();
-    let epoch = node.system.system_epoch().unwrap();
+    let epoch = node.epoch();
     // The mint fixes the IDs even when this node cannot install its definitions.
     assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
     for header in include_str!("minted_document.evpack").lines().filter_map(|line| line.strip_prefix('[')?.strip_suffix(']')) {
@@ -121,7 +119,6 @@ async fn an_offline_replica_installs_its_mint_without_binding_pending_policy() -
     let durable_agent = JwtAgent::new_ephemeral();
     durable_agent.set_keys(JwtKeys::Signing(common::test_keys()));
     let peer = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), durable_agent.clone());
-    peer.system.create().await?;
     let config = serde_json::from_value(serde_json::json!({
         "roles": {"reader": ["read"]},
         "collections": {"minted.document": {"read": "read", "scope": [{"filter": "owner = $jwt.sub AND embargo = false"}]}}
@@ -158,7 +155,7 @@ async fn an_offline_replica_installs_its_mint_without_binding_pending_policy() -
     );
 
     let descriptor = MintedDocument::descriptor();
-    let epoch = node.system.system_epoch().unwrap();
+    let epoch = node.epoch();
     let model = descriptor.component_id(epoch)?;
     assert_eq!(model, ankurah::ComponentId::EntityId(descriptor.explicit_id.unwrap()));
     assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_ok()));
@@ -183,7 +180,6 @@ async fn registration_fills_pending_bindings_and_restart_does_not_rebind() -> an
     let keys = common::test_keys();
     agent.set_keys(JwtKeys::Signing(keys.clone()));
     let node = Node::new_durable(storage.clone(), agent.clone());
-    node.system.create().await?;
     let config = serde_json::from_value(serde_json::json!({
         "roles": {"reader": ["read"]},
         "collections": {"document": {"read": "read", "scope": [{"filter": "owner = $jwt.sub AND embargo = false"}]}}

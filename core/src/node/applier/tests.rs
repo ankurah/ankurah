@@ -35,10 +35,8 @@ impl Fixture {
     async fn new() -> anyhow::Result<Self> {
         let storage = Arc::new(TestStorage::default());
         let node = Node::new(storage.clone(), PermissiveAgent::new());
-        node.system.wait_loaded().await?;
         let events = LocalEventGetter::new(storage.clone(), false);
         let genesis = Event::genesis(
-            Some(EntityId::from_bytes([4; 32])),
             AuthorId::Unknown,
             OperationSet(vec![Operation::Membership(Membership::Add(model_a())), value_operation("initial")?]),
         );
@@ -119,7 +117,6 @@ async fn first_snapshot_initializes_an_entity_without_its_events() -> anyhow::Re
     let source = Fixture::new().await?;
     let storage = Arc::new(TestStorage::default());
     let node = Node::new(storage.clone(), PermissiveAgent::new());
-    node.system.wait_loaded().await?;
     let state = source.storage.get_state(source.entity.id()).await?.payload.state;
     assert!(!state.head.is_empty());
     let delta = proto::EntityDelta {
@@ -209,7 +206,6 @@ async fn first_snapshot_checks_cargo_against_local_or_carried_parents_but_allows
     for parent_source in ["local", "carried", "missing"] {
         let storage = Arc::new(TestStorage::default());
         let node = Node::new(storage.clone(), PermissiveAgent::new());
-        node.system.wait_loaded().await?;
         if parent_source == "local" {
             cache(&storage, &[&source.genesis]).await?;
         }
@@ -270,7 +266,6 @@ async fn snapshot_event_consistency_is_checked_before_persistence_and_publicatio
     for existing in [false, true] {
         let storage = Arc::new(TestStorage::default());
         let node = Node::new(storage.clone(), PermissiveAgent::new());
-        node.system.wait_loaded().await?;
         let events = LocalEventGetter::new(storage.clone(), false);
         events.stage_event(source.genesis.clone());
         let states = LocalStateGetter::new(storage.clone());
@@ -629,7 +624,7 @@ async fn state_and_event_persists_payloads_for_an_already_adopted_snapshot() -> 
 async fn event_ingresses_reject_a_disjoint_input_in_a_connected_batch() -> anyhow::Result<()> {
     for ingress in [EventIngress::EventOnly, EventIngress::StateAndEvent, EventIngress::EventBridge] {
         let fixture = Fixture::new().await?;
-        let foreign = Event::genesis(None, AuthorId::Unknown, OperationSet(vec![Operation::Membership(Membership::Add(model_b()))]));
+        let foreign = Event::genesis(AuthorId::Unknown, OperationSet(vec![Operation::Membership(Membership::Add(model_b()))]));
         cache(&fixture.storage, &[&foreign]).await?;
         let valid =
             Event::update(fixture.entity.id(), fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("valid")?]));
@@ -810,12 +805,7 @@ async fn an_update_naming_an_unreadable_parent_is_stopped_before_its_generation_
 async fn an_update_over_one_tip_of_a_snapshot_head_is_checked_without_that_tips_payload() -> anyhow::Result<()> {
     let storage = Arc::new(TestStorage::default());
     let node = Node::new(storage.clone(), PermissiveAgent::new());
-    node.system.wait_loaded().await?;
-    let genesis = Event::genesis(
-        Some(EntityId::from_bytes([4; 32])),
-        AuthorId::Unknown,
-        OperationSet(vec![Operation::Membership(Membership::Add(model_a()))]),
-    );
+    let genesis = Event::genesis(AuthorId::Unknown, OperationSet(vec![Operation::Membership(Membership::Add(model_a()))]));
     let over = |parent: &Event| Event::update(genesis.entity_id, Clock::singleton(parent), AuthorId::Unknown, OperationSet::default());
     let mut newer = genesis.clone();
     let mut newer_history = Vec::new();
@@ -962,12 +952,7 @@ async fn publication_keeps_a_resident_advanced_by_a_reader() -> anyhow::Result<(
 async fn a_parent_arriving_before_persistence_causes_generation_to_be_rechecked() -> anyhow::Result<()> {
     let storage = Arc::new(TestStorage::default());
     let node = Node::new(storage.clone(), PermissiveAgent::new());
-    node.system.wait_loaded().await?;
-    let genesis = Event::genesis(
-        Some(EntityId::from_bytes([4; 32])),
-        AuthorId::Unknown,
-        OperationSet(vec![Operation::Membership(Membership::Add(model_a()))]),
-    );
+    let genesis = Event::genesis(AuthorId::Unknown, OperationSet(vec![Operation::Membership(Membership::Add(model_a()))]));
     let over = |parent: &Event, parent_generation| {
         Event::update(
             genesis.entity_id,
@@ -1018,12 +1003,7 @@ async fn a_parent_arriving_after_storage_commit_does_not_prevent_publication() -
     for reader_loads_snapshot in [false, true] {
         let storage = Arc::new(TestStorage::default());
         let node = Node::new(storage.clone(), PermissiveAgent::new());
-        node.system.wait_loaded().await?;
-        let genesis = Event::genesis(
-            Some(EntityId::from_bytes([4; 32])),
-            AuthorId::Unknown,
-            OperationSet(vec![Operation::Membership(Membership::Add(model_a()))]),
-        );
+        let genesis = Event::genesis(AuthorId::Unknown, OperationSet(vec![Operation::Membership(Membership::Add(model_a()))]));
         let over = |parent: &Event, parent_generation| {
             Event::update(
                 genesis.entity_id,

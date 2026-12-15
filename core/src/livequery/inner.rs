@@ -3,7 +3,7 @@ use crate::internal::prelude::*;
 use crate::reactor::fetch_gap::{GapFetcher, QueryGapFetcher};
 use crate::reactor::{PreNotifyHook, ReactorSubscription};
 use ankql::ast::Resolved;
-use ankurah_signals::Mut;
+use ankurah_signals::{Mut, Wait};
 use futures::future::RemoteHandle;
 use std::sync::{
     atomic::{AtomicU32, Ordering},
@@ -11,7 +11,7 @@ use std::sync::{
 };
 use tracing::{debug, warn};
 
-/// Shared query state; versions identify selection attempts, not system epochs.
+/// Shared query state; versions identify selection attempts, not node epochs.
 pub(super) struct LiveQueryInner {
     pub(super) query_id: proto::QueryId,
     // Must drop before context, which may hold the node's last strong reference.
@@ -69,30 +69,18 @@ impl LiveQueryInner {
 
     /// Wait for local results or an initialization error, following the current query version.
     pub(super) async fn wait_initialized(&self) -> Result<(), RetrievalError> {
-        loop {
-            let notified = self.initialized_notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-
-            if let Some(error) = self.initialization_error() {
-                return Err(error);
-            }
-
-            if self.initialized_version.load(Ordering::Acquire) >= self.current_version.load(Ordering::Acquire) {
-                return Ok(());
-            }
-
-            #[cfg(test)]
-            self.before_wait();
-            notified.await;
-        }
+        self.wait_for_version(&self.initialized_version, &self.initialized_notify).await
     }
 
     /// Wait for initialization and a durable answer; cached local results alone are insufficient.
     pub(super) async fn wait_durable_answered(&self) -> Result<(), RetrievalError> {
         self.wait_initialized().await?;
+        self.wait_for_version(&self.durable_version, &self.durable_notify).await
+    }
+
+    async fn wait_for_version(&self, completed: &AtomicU32, notify: &tokio::sync::Notify) -> Result<(), RetrievalError> {
         loop {
-            let notified = self.durable_notify.notified();
+            let notified = notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
 
@@ -100,12 +88,20 @@ impl LiveQueryInner {
                 return Err(error);
             }
 
-            if self.durable_version.load(Ordering::Acquire) >= self.current_version.load(Ordering::Acquire) {
+            if completed.load(Ordering::Acquire) >= self.current_version.load(Ordering::Acquire) {
                 return Ok(());
             }
+            // A disconnected peer may never answer. Keep only the signal across the wait.
+            let run = self.context.node()?.run();
             #[cfg(test)]
             self.before_wait();
-            notified.await;
+            tokio::select! {
+                _ = notified => {}
+                _ = run.wait_value(false) => {
+                    self.context.node()?.check_not_halted()?;
+                    return Err(crate::error::NodeDropped.into());
+                }
+            }
         }
     }
 

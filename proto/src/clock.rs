@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn event_constructors_preserve_generations() {
-        let a = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+        let a = Event::genesis(AuthorId::Unknown, OperationSet::default());
         let b = Event::update(a.entity_id, Clock::singleton(&a), AuthorId::Unknown, OperationSet::default());
         let c = Event::update(a.entity_id, Clock::singleton(&b), AuthorId::Unknown, OperationSet::default());
         let d = Event::update(a.entity_id, Clock::singleton(&a), AuthorId::Unknown, OperationSet::default());

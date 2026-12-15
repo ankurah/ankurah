@@ -9,7 +9,7 @@ use ankurah_storage_sqlite::SqliteStorageEngine;
 
 async fn touch_system_materialization(engine: &SqliteStorageEngine) -> anyhow::Result<()> {
     let selection = ankql::ast::Selection { predicate: ankql::ast::Predicate::True, order_by: None, limit: None };
-    engine.fetch_states(&selection.clone().and_member_of(ComponentId::System(SystemComponent::System))).await?;
+    engine.fetch_states(&selection.and_member_of(ComponentId::System(SystemComponent::Model))).await?;
     Ok(())
 }
 

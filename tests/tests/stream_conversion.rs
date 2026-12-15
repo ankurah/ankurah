@@ -47,7 +47,7 @@ struct LocalAlbum {
 
 async fn node() -> anyhow::Result<Node<SledStorageEngine, AccessAgent>> {
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), AccessAgent::default());
-    node.system.create().await?;
+    node.wait_ready().await?;
     Ok(node)
 }
 
@@ -423,7 +423,7 @@ async fn inserting_a_view_uses_the_source_nodes_ids_even_after_registration_else
     let id = trx.create(&LocalArtist { name: "Muse".into() }).await?.id();
     trx.commit().await?;
     let artist = ctx.get::<LocalArtistView>(id).await?;
-    let epoch = artist.system_epoch();
+    let epoch = artist.node_epoch();
     let descriptor = LocalArtist::descriptor();
     let model = descriptor.component_id(epoch)?;
     let field = descriptor.properties[0].resolved_id(epoch)?;

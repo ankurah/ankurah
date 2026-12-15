@@ -26,11 +26,11 @@ pub struct Album {
 
 /// Use the IDs from artist.evpack but misread the name and require Album's title.
 #[derive(Component)]
-#[component(id = "oQ148MHiim0_W9OzR6e7VRfxXpzO-UDGeCSjdTGMjDw")]
+#[component(id = "jdeKEFFCFGNMHj_yRpsZDTNAV3o2PLuWK1hTK3PvTbw")]
 struct DisagreeingArtist {
-    #[property(id = "U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w")]
+    #[property(id = "z8B3SGxSvI_arHVORRIuKDn7d6NR6euUXpaYrzyobNk")]
     pub name: i64,
-    #[property(id = "lpU73iivjmOdZ36zr07tSqwXKlcDZ0542V-XTqMGWOE")]
+    #[property(id = "2oOu3HKo6zA10BQsXm25i0GO19PequKZDTwj32JrXa0")]
     pub title: String,
 }
 
@@ -328,9 +328,9 @@ async fn default_retention_allows_reopening_views_and_waits_stop_at_the_boundary
 
 /// The model from minted/credit.evpack reuses the name property from examples/artist.evpack.
 #[derive(Component)]
-#[component(id = "sUg-Jhnc0eS3MRS9L_bDTWZGYsst2ecR3jrR643o36c")]
+#[component(id = "wLH7yJaHUKSVQTuffWoEeN6CbNdWF2vF9-0wF4P6FkQ")]
 struct Credit {
-    #[property(id = "U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w")]
+    #[property(id = "z8B3SGxSvI_arHVORRIuKDn7d6NR6euUXpaYrzyobNk")]
     credited_as: String,
 }
 

@@ -95,13 +95,13 @@ impl ReactorSubscription<crate::entity::Entity, ankurah_proto::Attested<ankurah_
             .subscription(self.0.subscription_id)
             .ok_or_else(|| anyhow::anyhow!("Subscription {:?} not found", self.0.subscription_id))?;
 
-        let resultset = subscription.register_or_get_query(query_id, gap_fetcher, source);
+        subscription.ensure_query_registered(query_id, crate::resultset::EntityResultSet::empty, gap_fetcher, source);
 
         let mut all_entities = subscription.update_query(query_id, selection.clone(), included_entities, version, &mut ())?;
 
         subscription.fill_gaps_for_query_entities(query_id, &mut all_entities).await;
 
-        resultset.set_loaded(true);
+        anyhow::ensure!(subscription.mark_loaded_if_current(query_id, version), "query was closed or replaced");
 
         Ok(all_entities)
     }

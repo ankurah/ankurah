@@ -66,7 +66,7 @@ fn fixture_body(nonce_seed: &[u8], parent: &Clock, operations: OperationSet) -> 
     nonce[..nonce_seed.len()].copy_from_slice(nonce_seed);
     let author = ankurah_proto::AuthorId::Unknown;
     if parent.is_empty() {
-        ankurah_proto::EventBody::Genesis { system: None, nonce, timestamp: 0, author, operations }
+        ankurah_proto::EventBody::Genesis { nonce, timestamp: 0, author, operations }
     } else {
         ankurah_proto::EventBody::Update { nonce, timestamp: 0, author, operations }
     }
@@ -1760,17 +1760,14 @@ mod edge_case_tests {
 // PHASE 4 TESTS
 // ============================================================================
 
-/// Phase 4 Test 1: Stored event_id below meet loses to layer candidate.
-///
-/// When the LWW backend has a stored value whose event_id is NOT in the accumulated
-/// DAG (i.e., it is below the meet), any layer candidate should win regardless of
-/// event_id ordering. This tests the `older_than_meet` rule.
+/// Phase 4 Test 1.
+/// A descendant wins by generation even when its parent's entry is outside the layer.
 #[cfg(test)]
-mod phase4_stored_below_meet {
+mod phase4_stored_parent {
     use super::*;
 
     #[test]
-    fn test_stored_event_id_below_meet_loses_to_layer_candidate() {
+    fn a_descendant_replaces_its_stored_parent() {
         let backend = LWWBackend::new();
 
         // Step 1: Apply an initial event so the backend has a stored value with an event_id.
@@ -1788,25 +1785,17 @@ mod phase4_stored_below_meet {
         assert_eq!(backend.get(&prop("x")), Some(Value::String("old_value".into())));
         assert_eq!(backend.get_event_id(&prop("x")), Some(old_event_id.clone()));
 
-        // Step 2: Create a new layer candidate event. Build the DAG WITHOUT the
-        // old_event_id. This simulates the case where the stored value's event_id
-        // is below the meet (not in the accumulated DAG).
-        let new_event = make_lww_event(2, vec![("x", "new_value")]);
+        // The update names its parent, but only the update is in the incoming layer.
+        let mut retriever = MockRetriever::new();
+        retriever.add_event(old_event);
+        let new_event = make_lww_event_with_parent(&retriever, 1, vec![("x", "new_value")], &[old_event_id]);
         let new_event_id = new_event.id();
+        backend.apply_layer(&layer_from_refs(&[], &[&new_event])).unwrap();
 
-        // DAG only contains the new event, NOT the old event.
-        // This means dag_contains(old_event_id) returns false => older_than_meet.
-        let dag = BTreeMap::from([(new_event_id.clone(), new_event.parent.clone())]);
-        let layer = EventLayer::new(vec![], vec![new_event.clone()], Arc::new(dag));
-
-        backend.apply_layer(&layer).unwrap();
-
-        // The new event should always win because the stored value is older_than_meet,
-        // regardless of event_id ordering.
         assert_eq!(
             backend.get(&prop("x")),
             Some(Value::String("new_value".into())),
-            "Layer candidate must beat stored value whose event_id is below the meet"
+            "the descendant must replace the value from its parent"
         );
         assert_eq!(backend.get_event_id(&prop("x")), Some(new_event_id), "Winning event_id must be the new event");
     }

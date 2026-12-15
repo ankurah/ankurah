@@ -1,6 +1,6 @@
 //! Component descriptors and property values shared by Core and streams.
 
-use crate::{ComponentId, EntityId, PerEpochOnceCell, Property, PropertyError, PropertyId, SystemComponent, Value};
+use crate::{ComponentId, EntityId, NodeEpoch, PerEpochOnceCell, Property, PropertyError, PropertyId, SystemComponent, Value};
 
 /// Read and write a component's properties and inspect its descriptor.
 /// Every derived component implements this trait, even when neither kind of view is enabled.
@@ -62,11 +62,21 @@ pub struct ComponentStructDescriptor {
     pub build_id: [u8; 16],
     /// Whether a reader must understand this component before acting on its representation.
     pub must_understand: bool,
-    /// Catalog component ID for each epoch, or a fixed system component.
+    /// A fixed component ID or a catalog binding per node epoch.
+    /// Pin built-in and explicit IDs here. For per-epoch bindings, set all property IDs first.
     pub resolved: PerEpochOnceCell<ComponentId>,
 }
 
 impl ComponentStructDescriptor {
+    /// Whether the catalog still needs to supply a component or property ID for this epoch.
+    pub fn needs_resolution(&self, epoch: NodeEpoch) -> bool {
+        match self.resolved {
+            // Registration binds every property before publishing the component ID.
+            PerEpochOnceCell::PerEpoch(_) => self.resolved.get(epoch).is_err(),
+            PerEpochOnceCell::Pinned(_) => self.properties.iter().any(|field| field.resolved.get(epoch).is_err()),
+        }
+    }
+
     /// The active field whose display name is `name`, if any.
     pub fn field_by_name(&self, name: &str) -> Option<&'static StructProperty> { self.properties.iter().find(|f| f.name == name) }
 }
@@ -92,7 +102,8 @@ pub struct StructProperty {
     pub explicit_id: Option<EntityId>,
     /// Per-build correlation, never a portable property identity.
     pub build_id: [u8; 16],
-    /// Catalog property ID for each epoch, or a fixed system property.
+    /// A fixed property ID or a catalog binding per node epoch.
+    /// Pin built-in and explicit IDs here, including IDs from a mint file.
     pub resolved: PerEpochOnceCell<PropertyId>,
 }
 

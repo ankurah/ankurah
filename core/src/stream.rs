@@ -6,7 +6,7 @@ use crate::{
     entity::Entity,
     error::{MutationError, RetrievalError},
     property::PropertyAccessError,
-    schema::{ComponentDescriptorExt, ComponentStructDescriptor, StructPropertyExt, SystemEpoch},
+    schema::{ComponentDescriptorExt, ComponentStructDescriptor, NodeEpoch, StructPropertyExt},
     transaction::Transaction,
     BaseComponent,
 };
@@ -49,7 +49,7 @@ fn bind_descriptor(
     bindings: &mut Bindings,
     descriptor: &ComponentStructDescriptor,
     model: ComponentId,
-    epoch: SystemEpoch,
+    epoch: NodeEpoch,
 ) -> Result<(), ConversionError> {
     let id = model.as_entity_id().ok_or(ankurah_stream::Error::Unbound(descriptor.name))?;
     bindings.bind_component(descriptor, *id)?;
@@ -63,7 +63,7 @@ fn bind_descriptor(
 }
 
 struct ExportFields {
-    epoch: SystemEpoch,
+    epoch: NodeEpoch,
     values: BTreeMap<(&'static str, PropertyId), Option<Value>>,
 }
 
@@ -79,7 +79,7 @@ fn entity_insert<C: ComponentTuple>(
     descriptors: impl IntoIterator<Item = &'static ComponentStructDescriptor>,
     decode: impl FnOnce(&ExportFields) -> Result<C, PropertyError>,
 ) -> Result<Insert<C>, ConversionError> {
-    let epoch = entity.system_epoch();
+    let epoch = entity.node_epoch();
     let mut bindings = Bindings::default();
     let mut components = Vec::new();
     let mut fields = ExportFields { epoch, values: BTreeMap::new() };
@@ -218,7 +218,7 @@ mod tests {
     async fn export_freezes_all_fields_before_decoding_the_first_component() -> anyhow::Result<()> {
         use crate::component::Mutable;
         let node = Node::new_durable(Arc::new(TestStorage::default()), PermissiveAgent::new());
-        node.system.create().await?;
+        node.wait_ready().await?;
         let ctx = node.privileged_context();
         let trx = ctx.begin();
         let original = Price { amount: 100, currency: "USD".into() };
@@ -252,7 +252,7 @@ mod tests {
         fn from_entity(entity: &Entity) -> Result<Self, RetrievalError> { SysModelRow::from_entity(entity).map(Self) }
         fn prepare_fields(
             &self,
-            epoch: SystemEpoch,
+            epoch: NodeEpoch,
         ) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError> {
             self.0.prepare_fields(epoch)
         }
@@ -270,7 +270,7 @@ mod tests {
     #[tokio::test]
     async fn tuple_creation_rejects_shared_properties_and_failed_views_before_attachment() {
         let node = Node::new_durable(Arc::new(TestStorage::default()), PermissiveAgent::new());
-        node.system.create().await.unwrap();
+        node.wait_ready().await.unwrap();
         let ctx = node.privileged_context();
         let trx = ctx.begin();
         let model = SysModelRow { label: "test.shared".into(), name: "Shared name".into() };

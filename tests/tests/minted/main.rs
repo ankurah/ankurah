@@ -2,7 +2,7 @@
 //! that states its model's definitions, takes its label and its ids from that file, and
 //! installs them locally when first used, on durable and ephemeral nodes alike.
 
-use ankurah::core::schema::{ComponentDescriptorExt, StructPropertyExt};
+use ankurah::core::schema::{ComponentDescriptorExt, NodeEpoch, StructPropertyExt};
 use ankurah::BaseComponent;
 use std::{sync::Arc, time::Duration};
 
@@ -13,7 +13,8 @@ use ankurah::{
         storage::{StorageEngine, StorageTransaction},
     },
     policy::DEFAULT_CONTEXT,
-    Component, ComponentId, EntityId, Node, PermissiveAgent, PropertyId,
+    signals::Peek,
+    Component, ComponentId, Context, EntityId, Node, PermissiveAgent, PropertyId,
 };
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;
@@ -30,10 +31,10 @@ pub struct Album {
 
 /// The same IDs as album.evpack, with no events to install.
 #[derive(Component, Debug)]
-#[component(id = "e3YTvbpquBXOU666kNgI7Pi7046IrwUAD6J_Vg0iv6E")]
+#[component(id = "Pl9-G6fDaYLSP-2tmVyv6nytq6zKTppFqIqVTdBsH8U")]
 struct ExplicitAlbum {
     #[active_type(LWW)]
-    #[property(id = "byCukwZmieht00N8okyxyYHi3EgOANci_YhIHHS1E70")]
+    #[property(id = "Z_BdfJV0s3r7RSyUulGg1LrCqWP-tqwLMBklkaXsxvk")]
     title: String,
 }
 
@@ -58,10 +59,9 @@ pub struct AlbumWithATextYear {
 
 type TestNode = Node<SledStorageEngine, PermissiveAgent>;
 
-/// A durable node with its system root, whose catalog holds no definition.
+/// A durable node whose catalog holds no definition.
 async fn durable() -> anyhow::Result<TestNode> {
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
-    node.system.create().await?;
     node.wait_ready().await?;
     Ok(node)
 }
@@ -73,10 +73,24 @@ fn minted_album() -> ComponentId {
 }
 
 #[tokio::test]
+async fn queries_with_known_ids_resolve_before_catalog_sync() -> anyhow::Result<()> {
+    let node = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
+    let context = Context::new(node.clone(), DEFAULT_CONTEXT);
+
+    let query = context.query::<ExplicitAlbumView>("title = 'Blue'")?;
+    assert!(query.selection().peek().is_some(), "explicit IDs resolve synchronously");
+
+    // The same IDs supplied by a mint require local installation, even without a peer.
+    tokio::time::timeout(Duration::from_secs(5), context.query_wait::<AlbumView>("title = 'Blue'")).await??;
+    assert_eq!(node.catalog.counts(), (1, 2, 2));
+    Ok(())
+}
+
+#[tokio::test]
 async fn explicit_ids_work_without_catalog_rows_or_epoch_bindings() -> anyhow::Result<()> {
     let node = durable().await?;
     let context = node.context_async(DEFAULT_CONTEXT).await?;
-    let epoch = node.system.system_epoch().unwrap();
+    let epoch = node.epoch();
     let descriptor = ExplicitAlbum::descriptor();
     let title = &descriptor.properties[0];
     assert_eq!(descriptor.bind_local(&node.catalog, epoch)?, minted_album());
@@ -88,9 +102,20 @@ async fn explicit_ids_work_without_catalog_rows_or_epoch_bindings() -> anyhow::R
     let albums = context.fetch::<ExplicitAlbumView>("title = 'Blue'").await?;
     assert_eq!(albums.iter().map(|a| a.title().unwrap()).collect::<Vec<_>>(), ["Blue"]);
     assert_eq!(node.catalog.counts(), (0, 0, 0));
-    assert!(descriptor.resolved.get(epoch).is_err());
-    assert!(title.resolved.get(epoch).is_err());
     Ok(())
+}
+
+#[test]
+fn explicit_and_minted_ids_are_fixed_across_epochs() {
+    for descriptor in [ExplicitAlbum::descriptor(), Album::descriptor()] {
+        for epoch in [NodeEpoch::BOOTSTRAP, NodeEpoch::allocate()] {
+            assert_eq!(descriptor.resolved.get(epoch), Ok(minted_album()));
+            for field in descriptor.properties {
+                assert_eq!(field.resolved.get(epoch), Ok(PropertyId::EntityId(field.explicit_id.unwrap())));
+            }
+            assert!(!descriptor.needs_resolution(epoch));
+        }
+    }
 }
 
 #[tokio::test]
@@ -139,7 +164,7 @@ async fn a_struct_whose_field_is_another_type_than_its_mint_states_is_refused_at
     );
     assert_eq!(node.catalog.counts(), (0, 0, 0), "a refused declaration must not install any catalog rows");
     let descriptor = AlbumWithATextYear::descriptor();
-    let epoch = node.system.system_epoch().unwrap();
+    let epoch = node.epoch();
     assert_eq!(descriptor.component_id(epoch)?, minted_album());
     assert!(descriptor.properties.iter().all(|property| property.resolved_id(epoch).is_ok()));
     assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
@@ -205,7 +230,7 @@ async fn local_catalog_resolution_cannot_bypass_installing_a_minted_descriptor()
     let events: Vec<_> = events.into_iter().map(ankurah::proto::Attested::from).collect();
     node.import_events(&events).await?;
     assert_eq!(node.catalog.counts(), (1, 2, 2));
-    let epoch = node.system.system_epoch().unwrap();
+    let epoch = node.epoch();
 
     assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
     assert_eq!(descriptor.component_id(epoch)?, minted_album());
@@ -225,7 +250,6 @@ async fn an_ephemeral_node_installs_and_extends_its_mint_locally_without_replica
     let peer = durable().await?;
     let node = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
     let connection = LocalProcessConnection::new(&node, &peer).await?;
-    node.system.wait_system_ready().await?;
     let context = node.context_async(DEFAULT_CONTEXT).await?;
 
     assert_eq!(tokio::time::timeout(Duration::from_secs(5), context.resolve_model_id::<AlbumBeforeYear>()).await??, minted_album());

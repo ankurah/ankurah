@@ -4,6 +4,7 @@ use ankurah_proto as proto;
 use ankurah_signals::{Peek, Subscribe, SubscriptionGuard};
 use anyhow::anyhow;
 use async_trait::async_trait;
+use futures::TryFutureExt;
 use proto::EntityId;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
@@ -495,7 +496,6 @@ impl<CD: ContextData, Q: RemoteQuerySubscriber> SubscriptionRelay<CD, Q> {
             RetrievalError::RequestError(req_err) => match req_err {
                 RequestError::PeerNotConnected => true,
                 RequestError::ConnectionLost => true,
-                RequestError::SystemNotReady => true,
                 RequestError::SendError(_) => true,
                 RequestError::InternalChannelClosed => true,
                 RequestError::ServerError(_) => false,
@@ -566,7 +566,6 @@ where
         version: u32,
     ) -> Result<(), RetrievalError> {
         let node = self.upgrade().ok_or(NodeDropped)?;
-        node.system.system_epoch().ok_or(RequestError::SystemNotReady)?;
 
         // 1. Pre-fetch known_matches from local storage
         let known_matches: Vec<ankurah_proto::KnownEntity> = node
@@ -591,12 +590,11 @@ where
         };
 
         tracing::debug!("Node.remote_subscribe: query_id: {}, received deltas: {}", query_id, deltas.len());
-        // 3. Apply deltas to local node using NodeApplier
         let event_getter = crate::retrieval::CachedEventGetter::new(&node, &context_data);
         let state_getter = crate::retrieval::LocalStateGetter::new(node.storage.clone());
-        crate::node::applier::NodeApplier::apply_deltas(&node, &peer_id, deltas, &event_getter, &state_getter).await?;
-
-        Ok(())
+        let apply = crate::node::applier::NodeApplier::apply_deltas(&node, &peer_id, deltas, &event_getter, &state_getter);
+        // The request guard ends at the reply, so guard the local writes separately against reset.
+        node.lifecycle.cancel_on_halt(apply.map_err(RetrievalError::from)).await
     }
 
     async fn peer_unsubscribe(&self, peer_id: proto::EntityId, query_id: proto::QueryId) -> Result<(), anyhow::Error> {

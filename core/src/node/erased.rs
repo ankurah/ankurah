@@ -5,6 +5,7 @@ use ankurah_proto::QueryId;
 pub(crate) trait NodeErased: Send + Sync {
     /// Reject operations after halt; startup is allowed.
     fn check_not_halted(&self) -> Result<(), NodeHaltReason>;
+    fn run(&self) -> ankurah_signals::Calculated<bool>;
 
     fn reactor(&self) -> &Reactor;
     fn live_queries(&self) -> &LiveQueryRegistry;

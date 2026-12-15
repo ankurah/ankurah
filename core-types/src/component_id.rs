@@ -7,8 +7,6 @@ use crate::EntityId;
 /// contract; append variants, never reorder them without a protocol bump.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, strum::IntoStaticStr)]
 pub enum SystemComponent {
-    /// The singleton system-configuration component.
-    System,
     /// Catalog entities that define registered components.
     Model,
     /// Catalog entities that define registered properties.
@@ -21,7 +19,6 @@ impl SystemComponent {
     /// Parse a Rust variant identifier.
     pub fn from_variant_name(name: &str) -> Option<Self> {
         Some(match name {
-            "System" => Self::System,
             "Model" => Self::Model,
             "Property" => Self::Property,
             "ModelProperty" => Self::ModelProperty,
@@ -33,7 +30,6 @@ impl SystemComponent {
 impl fmt::Display for SystemComponent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::System => "system",
             Self::Model => "model",
             Self::Property => "property",
             Self::ModelProperty => "model-property",
@@ -138,7 +134,6 @@ impl std::str::FromStr for ComponentId {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Ok(match value {
-            "system:system" => Self::System(SystemComponent::System),
             "system:model" => Self::System(SystemComponent::Model),
             "system:property" => Self::System(SystemComponent::Property),
             "system:model-property" => Self::System(SystemComponent::ModelProperty),
@@ -156,7 +151,6 @@ mod tests {
         let id = EntityId::from_bytes([0; 32]);
         for (model, text) in [
             (ComponentId::EntityId(id), "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
-            (ComponentId::System(SystemComponent::System), "system:system"),
             (ComponentId::System(SystemComponent::Model), "system:model"),
             (ComponentId::System(SystemComponent::Property), "system:property"),
             (ComponentId::System(SystemComponent::ModelProperty), "system:model-property"),
@@ -181,7 +175,7 @@ mod tests {
 
     #[test]
     fn json_rejects_invalid_model_ids() {
-        for json in [r#""system:unknown""#, r#""not-an-entity-id""#, r#""""#, "null", "42"] {
+        for json in [r#""system:system""#, r#""system:unknown""#, r#""not-an-entity-id""#, r#""""#, "null", "42"] {
             assert!(serde_json::from_str::<ComponentId>(json).is_err(), "{json}");
         }
     }
@@ -193,17 +187,11 @@ mod tests {
         ]);
         assert_eq!(bincode::serialize(&ComponentId::EntityId(id)).unwrap(), [0u32.to_le_bytes().to_vec(), id.to_bytes().to_vec()].concat());
 
-        let variants = [SystemComponent::System, SystemComponent::Model, SystemComponent::Property, SystemComponent::ModelProperty];
-        for (ordinal, variant) in variants.into_iter().enumerate() {
-            assert_eq!(bincode::serialize(&variant).unwrap(), (ordinal as u32).to_le_bytes());
-            assert_eq!(
-                bincode::serialize(&ComponentId::System(variant)).unwrap(),
-                [1u32.to_le_bytes(), (ordinal as u32).to_le_bytes()].concat()
-            );
-            assert_eq!(
-                bincode::deserialize::<ComponentId>(&[1u32.to_le_bytes(), (ordinal as u32).to_le_bytes()].concat()).unwrap(),
-                ComponentId::System(variant)
-            );
+        for (tag, variant) in [(0u32, SystemComponent::Model), (1, SystemComponent::Property), (2, SystemComponent::ModelProperty)] {
+            let bytes = [1u32.to_le_bytes(), tag.to_le_bytes()].concat();
+            assert_eq!(bincode::serialize(&variant).unwrap(), tag.to_le_bytes());
+            assert_eq!(bincode::serialize(&ComponentId::System(variant)).unwrap(), bytes);
+            assert_eq!(bincode::deserialize::<ComponentId>(&bytes).unwrap(), ComponentId::System(variant));
         }
     }
 

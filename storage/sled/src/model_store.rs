@@ -63,9 +63,14 @@ impl SledModelStore {
         &self,
         selection: ankql::ast::Selection<Resolved>,
         sort_in_rust: bool,
+        reset: tokio::sync::OwnedRwLockReadGuard<()>,
     ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
         let inner = self.0.clone();
-        Ok(task::spawn_blocking(move || inner.fetch_states_blocking(selection, sort_in_rust)).await??)
+        Ok(task::spawn_blocking(move || {
+            let _reset = reset;
+            inner.fetch_states_blocking(selection, sort_in_rust)
+        })
+        .await??)
     }
 }
 

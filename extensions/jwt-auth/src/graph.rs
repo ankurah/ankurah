@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ankql::ast::{Parsed, Predicate};
-use ankurah::core::schema::{catalog::CatalogManager, SystemEpoch};
+use ankurah::core::schema::{catalog::CatalogManager, NodeEpoch};
 use ankurah::core::{component::View, schema::ComponentDescriptorExt, BaseComponent};
 use ankurah::proto::{ComponentId, EntityId};
 use ankurah::signals::{Get, Subscribe, SubscriptionGuard};
@@ -144,7 +144,7 @@ fn decode<V: View>(views: Vec<V>) -> anyhow::Result<BTreeMap<EntityId, V::Compon
 }
 
 /// Bind every policy model from the local catalog without registering; fails while any cannot bind yet.
-pub(crate) fn bind_models(catalog: &CatalogManager, epoch: SystemEpoch) -> anyhow::Result<BTreeSet<ComponentId>> {
+pub(crate) fn bind_models(catalog: &CatalogManager, epoch: NodeEpoch) -> anyhow::Result<BTreeSet<ComponentId>> {
     Ok([
         Role::descriptor().bind_local(catalog, epoch)?,
         Privilege::descriptor().bind_local(catalog, epoch)?,

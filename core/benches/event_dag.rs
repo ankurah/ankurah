@@ -76,7 +76,7 @@ fn event(seed: u32, parent: Clock) -> Event {
     nonce[0..4].copy_from_slice(&seed.to_be_bytes());
     let operations = OperationSet::from_backends(BTreeMap::new());
     let body = if parent.is_empty() {
-        EventBody::Genesis { system: None, nonce, timestamp: 0, author: AuthorId::Unknown, operations }
+        EventBody::Genesis { nonce, timestamp: 0, author: AuthorId::Unknown, operations }
     } else {
         EventBody::Update { nonce, timestamp: 0, author: AuthorId::Unknown, operations }
     };

@@ -29,11 +29,8 @@ impl<R: ComponentViews> LiveQuery<R> {
         &self,
         selection: impl TryInto<ankql::ast::Selection<ankql::ast::Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<(), RetrievalError> {
-        let resolution = super::QueryResolution::prepare(
-            self.0 .0.context.schema_resolver(),
-            R::components(),
-            selection.try_into().map_err(Into::into)?,
-        )?;
+        let resolver = self.0 .0.context.schema_resolver();
+        let resolution = resolver.resolve_query_selection(R::components(), selection.try_into().map_err(Into::into)?)?;
         self.0.update_resolution(resolution)
     }
 
