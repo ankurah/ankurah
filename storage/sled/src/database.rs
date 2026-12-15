@@ -33,7 +33,6 @@ pub(crate) fn model_from_tree_name(name: &[u8]) -> Option<ComponentId> {
         return EntityId::from_base64(encoded).ok().map(ComponentId::EntityId);
     }
     let system = match name.strip_prefix(SYSTEM_MODEL_TREE_PREFIX)? {
-        "system" => SystemComponent::System,
         "model" => SystemComponent::Model,
         "property" => SystemComponent::Property,
         "model-property" => SystemComponent::ModelProperty,
@@ -90,6 +89,7 @@ impl Database {
     }
 
     /// Open an existing materialization without creating a tree for an unknown model.
+    /// Callers hold the engine's reset permit across the existence check and open.
     pub(crate) fn materialization(&self, model: &ComponentId) -> Result<Option<sled::Tree>, RetrievalError> {
         let name = model_tree_name(model);
         if !self.db.tree_names().iter().any(|existing| existing.as_ref() == name.as_bytes()) {

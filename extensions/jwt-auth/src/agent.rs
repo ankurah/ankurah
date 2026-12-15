@@ -282,7 +282,7 @@ impl PolicyAgent for JwtAgent {
             return Ok(None);
         }
         let context = ankurah::Context::new_weak(node, JwtContext::system());
-        let Some(epoch) = node.system.system_epoch() else { return Ok(None) };
+        let epoch = node.epoch();
         if crate::graph::bind_models(&node.catalog, epoch).is_err() {
             return Ok(None);
         }

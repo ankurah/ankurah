@@ -164,8 +164,8 @@ fn fixture_body(
     nonce[..nonce_seed.len()].copy_from_slice(nonce_seed);
     let author = ankurah_proto::AuthorId::Unknown;
     if parent.is_empty() {
-        let entity_id = EntityId::from(ankurah_proto::EventId::from_genesis_parts(&None, &nonce, 0, &author, &operations));
-        (entity_id, ankurah_proto::EventBody::Genesis { system: None, nonce, timestamp: 0, author, operations })
+        let event = ankurah_proto::Event::genesis_from_parts(nonce, 0, author, operations);
+        (event.entity_id, event.body)
     } else {
         (seeded_entity_id, ankurah_proto::EventBody::Update { nonce, timestamp: 0, author, operations })
     }

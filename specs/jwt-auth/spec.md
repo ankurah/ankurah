@@ -162,7 +162,6 @@ Example: with `claims.sub = "user123"`, the filter `"assigned_to = $jwt.sub"` is
 let keys = SigningKeys::generate()?;  // or SigningKeys::from_pem(pem)
 let agent = JwtAgent::new_durable(keys, "path/to/policy.json")?;
 let node = Node::new_durable(storage, agent.clone());
-node.system.create().await?;
 agent.set_policy(&node, &agent.config()).await?;  // or agent.set_policy_from_file(&node, path)
 node.wait_ready().await?;
 ```
@@ -207,7 +206,7 @@ let node = Node::new(storage, agent.clone());
 
 #### `start`
 
-Core calls `start` after the system and catalog have loaded, and the node does not report ready (`Node::wait_ready`, `context_async`) until it returns; an error halts the node. `JwtAgent::start` spawns `start_policy_sync` (see Loading under Stored Policy) and returns once the first policy load completes. The livequeries live as long as the agent; dropping the last `JwtAgent` clone cancels the task.
+Core calls `start` after the catalog loads. The node reports ready through `Node::wait_ready` and `context_async` once `start` succeeds. An error halts the node. `JwtAgent::start` spawns `start_policy_sync` (see Loading under Stored Policy) and returns once the first policy load completes. Dropping the last `JwtAgent` clone cancels the task and releases its live queries.
 
 #### `preflight`
 
@@ -335,7 +334,7 @@ A policy may name a collection or property before its model is registered. `sche
 
 - Core calls the hook on the registering durable node after `check_schema_registration` passes and before the transaction commits; replicas apply the committed records and do not run it.
 - A durable node that installs a component's minted definitions at the component's first use calls the hook in the transaction that installs them, with a plan of the rows they create, and does not call `check_schema_registration`.
-- `JwtAgent` returns early when the system epoch is not available or the nine policy models do not bind locally (no policy installed yet). Otherwise it takes the authoring lock and calls `authoring::schema_registered` under a weak `Root` context.
+- `JwtAgent` returns early if the nine policy models do not bind in the node's catalog. Otherwise it takes the authoring lock and calls `authoring::schema_registered` under a weak `Root` context.
 - For each active `ModelPolicy` whose `model` is `Pending` and whose label matches a model the plan creates, it sets `Binding::AtRegistration(model)` and logs a warning, because the first registration with that label wins.
 - It then binds pending properties and scopes exactly as `set_policy` does, resolving names against the plan's new rows overlaid on the committed catalog (`RegistrationCatalog`), and records those bindings as `AtRegistration`.
 - A scope that cannot be bound against the new schema aborts the registration transaction; the catalog stays unchanged.

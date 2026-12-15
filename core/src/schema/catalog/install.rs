@@ -15,7 +15,7 @@ use crate::node::Node;
 use crate::policy::{ContextPolicy, PolicyAgent};
 use crate::schema::registration::{PlannedModelPropertyMembership, RegistrationError, RegistrationPlan};
 use crate::schema::ComponentStructDescriptor;
-use crate::schema::SystemEpoch;
+use crate::schema::NodeEpoch;
 use crate::storage::StorageEngine;
 use crate::transaction::remote::RemoteTransaction;
 
@@ -29,7 +29,7 @@ impl CatalogManager {
         &self,
         node: &Node<SE, PA>,
         schema: &'static ComponentStructDescriptor,
-        epoch: SystemEpoch,
+        epoch: NodeEpoch,
         minted: &[u8],
     ) -> Result<(), RegistrationError>
     where
@@ -41,10 +41,10 @@ impl CatalogManager {
         }
         tokio::select! {
             () = self.local_ready.wait_value(true) => {}
-            reason = node.system.wait_halted() => return Err(reason.into()),
+            reason = node.lifecycle.wait_halted() => return Err(reason.into()),
         }
         let _allocator = self.allocator.lock().await;
-        node.system.check_not_halted()?;
+        node.lifecycle.check_not_halted()?;
         if self.mint_installed(schema) {
             return Ok(());
         }
@@ -74,7 +74,7 @@ impl CatalogManager {
         transaction.alive.store(false, Ordering::Release);
         let mut authored = Vec::new();
         for entity in transaction.entities.iter() {
-            if entity.system_epoch() != epoch {
+            if entity.node_epoch() != epoch {
                 return Err(MutationError::ForeignEntity.into());
             }
             let events = entity.prepare_events()?;

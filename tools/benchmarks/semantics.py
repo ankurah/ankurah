@@ -22,13 +22,17 @@ AUDITED = {
 }
 
 
-# Same fixtures with a borrowed retriever and assertions enabled.
-BORROWED = "9560d42cdcb30f3cf33546574bfce435d0423da2310b2b6b9c8c0a7dd008ecd4"
+# Same borrowed retriever and assertions before and after removing System
+# from the genesis constructor, which runs outside the timed loop.
+BORROWED = {
+    "9560d42cdcb30f3cf33546574bfce435d0423da2310b2b6b9c8c0a7dd008ecd4",
+    "525fc503bda3f4a37cc74a0cc627f325717a8d0d1c0663cbcf6de4e6e60f2698",
+}
 
 
 def audited_workloads(benchmark, names):
     fingerprint = hashlib.sha256(benchmark).hexdigest()
-    fixture = "borrowed" if fingerprint == BORROWED else "cloned"
+    fixture = "borrowed" if fingerprint in BORROWED else "cloned"
     assertions = "assert" if fixture == "borrowed" else AUDITED.get(fingerprint)
     if assertions is None:
         return {}

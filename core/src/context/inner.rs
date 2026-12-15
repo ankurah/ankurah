@@ -4,6 +4,7 @@ use crate::reactor::LocalEntitySource;
 use crate::retrieval::CachedEventGetter;
 use crate::{error::NodeDropped, node::NodeErased};
 use ankql::ast::{Parsed, Resolved};
+use ankurah_derive::cancel_on_halt;
 use ankurah_proto::Event;
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use super::{DynContextInner, SchemaResolver};
 #[derive(Clone)]
 pub(crate) enum ContextAuth<C> {
     Sessions(C),
-    /// Local authority for system/catalog writes; never user-constructible.
+    /// Local authority for catalog writes; never user-constructible.
     Privileged,
 }
 
@@ -27,51 +28,13 @@ where
     pub auth: ContextAuth<SessionSet<PA::ContextData>>,
 }
 
-#[async_trait]
-impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 'static> DynContextInner for ContextInner<SE, PA> {
-    /// Access the node, retaining it for the caller; fail if a weak handle has expired.
-    fn node(&self) -> Result<Arc<dyn NodeErased>, NodeDropped> { Ok(self.node.upgrade()?.0.clone()) }
-
-    /// Subscribe or update a resolved livequery using this context's sessions.
-    /// Return `false` if the node has no relay.
-    fn subscribe_remote_query(
-        &self,
-        query: &EntityLiveQuery,
-        selection: ankql::ast::Selection<Resolved>,
-        version: u32,
-    ) -> Result<bool, RetrievalError> {
-        let node = self.node.upgrade()?;
-        if node.subscription_relay.is_none() {
-            return Ok(false);
-        }
-        let sessions = match &self.auth {
-            ContextAuth::Sessions(sessions) => sessions.clone(),
-            ContextAuth::Privileged => return Err(RetrievalError::Other("the privileged context does not query".into())),
-        };
-        node.subscribe_remote_query(query.query_id(), selection, sessions, version, query.weak());
-        Ok(true)
-    }
-
-    /// Access this context's descriptor binding and selection resolution.
-    fn schema_resolver(&self) -> &dyn SchemaResolver { self }
-
-    /// Return the node's identity, even if its weak handle can no longer upgrade.
-    fn node_id(&self) -> proto::EntityId { self.node.node_id() }
-
-    /// This node's system root entity id, which every non-root genesis binds
-    /// into its own id. `None` before the node has created or adopted a system.
-    fn system_id(&self) -> Option<proto::EntityId> { self.node.upgrade().ok().and_then(|node| node.system.root_id()) }
-
-    /// Check whether this context may write the entity.
-    fn check_write(&self, entity: &Entity) -> Result<(), AccessDenied> {
-        let node = self.node.upgrade()?;
-        ContextPolicy::new(&node.policy_agent, self.auth.clone()).check_write(entity)
-    }
-
-    /// Retrieve an entity and enforce this context's read policy.
-    async fn get_entity(&self, id: proto::EntityId, cached: bool) -> Result<Entity, RetrievalError> {
-        let node = self.node.upgrade()?;
-        node.system.check_not_halted()?;
+impl<SE, PA> ContextInner<SE, PA>
+where
+    SE: StorageEngine + Send + Sync + 'static,
+    PA: PolicyAgent + Send + Sync + 'static,
+{
+    #[cancel_on_halt(node)]
+    async fn get_entity_with_node(&self, node: NodeRef<'_, SE, PA>, id: proto::EntityId, cached: bool) -> Result<Entity, RetrievalError> {
         debug!("Node({}).get_entity {:?}", node.id, id);
         let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
         let cdata = policy.credentials();
@@ -111,11 +74,12 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
         Ok(entity)
     }
 
-    /// Fetch a resolved selection with this context's read restrictions.
-    /// Shared by `Context::fetch` and livequery gap filling.
-    async fn fetch_entities(&self, mut args: MatchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
-        let node = self.node.upgrade()?;
-        node.system.check_not_halted()?;
+    #[cancel_on_halt(node)]
+    async fn fetch_entities_with_node(
+        &self,
+        node: NodeRef<'_, SE, PA>,
+        mut args: MatchArgs<Resolved>,
+    ) -> Result<Vec<Entity>, RetrievalError> {
         let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
         let cdata = policy.credentials();
         args.selection.predicate = policy.filter_predicate(args.selection.predicate)?;
@@ -138,6 +102,57 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
         }?;
         Ok(entities.into_iter().filter(|entity| policy.can_read(entity)).collect())
     }
+}
+
+#[async_trait]
+impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 'static> DynContextInner for ContextInner<SE, PA> {
+    /// Access the node, retaining it for the caller; fail if a weak handle has expired.
+    fn node(&self) -> Result<Arc<dyn NodeErased>, NodeDropped> { Ok(self.node.upgrade()?.0.clone()) }
+
+    /// Subscribe or update a resolved livequery using this context's sessions.
+    /// Return `false` if the node has no relay.
+    fn subscribe_remote_query(
+        &self,
+        query: &EntityLiveQuery,
+        selection: ankql::ast::Selection<Resolved>,
+        version: u32,
+    ) -> Result<bool, RetrievalError> {
+        let node = self.node.upgrade()?;
+        if node.subscription_relay.is_none() {
+            return Ok(false);
+        }
+        let sessions = match &self.auth {
+            ContextAuth::Sessions(sessions) => sessions.clone(),
+            ContextAuth::Privileged => return Err(RetrievalError::Other("the privileged context does not query".into())),
+        };
+        node.subscribe_remote_query(query.query_id(), selection, sessions, version, query.weak());
+        Ok(true)
+    }
+
+    /// Access this context's descriptor binding and selection resolution.
+    fn schema_resolver(&self) -> &dyn SchemaResolver { self }
+
+    /// Return the node's identity, even if its weak handle can no longer upgrade.
+    fn node_id(&self) -> proto::EntityId { self.node.node_id() }
+
+    /// Check whether this context may write the entity.
+    fn check_write(&self, entity: &Entity) -> Result<(), AccessDenied> {
+        let node = self.node.upgrade()?;
+        ContextPolicy::new(&node.policy_agent, self.auth.clone()).check_write(entity)
+    }
+
+    /// Retrieve an entity and enforce this context's read policy.
+    async fn get_entity(&self, id: proto::EntityId, cached: bool) -> Result<Entity, RetrievalError> {
+        let node = self.node.upgrade()?;
+        self.get_entity_with_node(node, id, cached).await
+    }
+
+    /// Fetch a resolved selection with this context's read restrictions.
+    /// Shared by `Context::fetch` and livequery gap filling.
+    async fn fetch_entities(&self, args: MatchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
+        let node = self.node.upgrade()?;
+        self.fetch_entities_with_node(node, args).await
+    }
 
     /// Validate and commit the transaction, then publish its entity changes.
     /// Privileged contexts bypass policy, not epoch or event-validity checks.
@@ -152,10 +167,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
         components: Vec<&'static ComponentStructDescriptor>,
         args: MatchArgs<Parsed>,
     ) -> Result<EntityLiveQuery, RetrievalError> {
-        if matches!(&self.auth, ContextAuth::Privileged) {
-            return Err(RetrievalError::Other("the privileged context does not query".into()));
-        }
-        let resolution = crate::livequery::QueryResolution::prepare(self.schema_resolver(), components, args.selection)?;
+        let resolution = self.resolve_query_selection(components, args.selection)?;
         EntityLiveQuery::new(self, args.cache_policy, resolution)
     }
 }

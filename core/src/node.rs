@@ -1,9 +1,9 @@
 use crate::{internal::prelude::*, schema::registration::RegistrationError};
 use ankql::ast::Resolved;
+use ankurah_derive::cancel_on_halt;
 use ankurah_proto::Attested;
 use ankurah_signals::{Calculated, Get, Mut, Wait};
 use anyhow::anyhow;
-use futures::TryFutureExt;
 
 use rand::prelude::*;
 use rand::rngs::SmallRng;
@@ -23,12 +23,12 @@ use crate::policy::ContextPolicy;
 use crate::reactor::Reactor;
 use crate::retrieval::{CachedEventGetter, LocalEventGetter, LocalStateGetter};
 use crate::schema::catalog::register::RegistrationAuth;
-use crate::system::SystemManager;
 use crate::util::safemap::SafeMap;
 use crate::util::safeset::SafeSet;
 use crate::util::Iterable;
 use crate::{action_info, notice_info};
 use itertools::Itertools;
+use lifecycle::NodeLifecycle;
 #[cfg(feature = "instrument")]
 use tracing::instrument;
 
@@ -39,6 +39,7 @@ mod erased;
 pub(crate) mod event_admissibility;
 pub(crate) mod handler;
 pub mod handles;
+mod lifecycle;
 mod match_args;
 mod peer_state;
 mod schema_registration;
@@ -121,7 +122,7 @@ where PA: PolicyAgent
     /// The reactor for handling subscriptions
     pub(crate) reactor: Reactor,
     pub(crate) policy_agent: PA,
-    pub system: SystemManager<SE>,
+    pub(crate) lifecycle: NodeLifecycle,
 
     pub catalog: Arc<CatalogManager>,
     alive: Mut<bool>,
@@ -139,7 +140,8 @@ where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
 {
-    fn check_not_halted(&self) -> Result<(), NodeHaltReason> { self.system.check_not_halted() }
+    fn check_not_halted(&self) -> Result<(), NodeHaltReason> { self.lifecycle.check_not_halted() }
+    fn run(&self) -> Calculated<bool> { self.run.clone() }
 
     fn reactor(&self) -> &Reactor { &self.reactor }
     fn live_queries(&self) -> &crate::livequery::LiveQueryRegistry { &self.live_queries }
@@ -159,17 +161,17 @@ where
     pub fn new(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, false, SmallRng::from_entropy()) }
     pub fn new_durable(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, true, SmallRng::from_entropy()) }
 
-    /// Wipe local storage when a different system is offered, so a new node can adopt it.
-    /// Disabled by default. A different system always halts this node; it never recovers in place.
-    pub fn set_allow_system_replacement(&self, allow: bool) { self.system.set_allow_system_replacement(allow); }
+    /// The epoch for this node's entities and catalog bindings.
+    pub fn epoch(&self) -> NodeEpoch { self.entities.node_epoch() }
 
-    /// Initialization and terminal halt state; independent of peer connectivity.
-    pub fn state(&self) -> ankurah_signals::Read<NodeState> { self.system.node_state() }
+    /// Observe node startup and terminal halt.
+    pub fn state(&self) -> ankurah_signals::Read<NodeState> { self.lifecycle.state() }
 
-    /// Require completed system, catalog, and policy initialization, or return why the node is unavailable.
+    /// Require completed catalog and policy initialization, or return why the node is unavailable.
     pub fn check_ready(&self) -> Result<(), NodeReadinessError> { self.state().value().check_ready() }
 
-    /// Wait for system, catalog, and policy initialization without retaining the node; return an error if it halts.
+    /// Wait for catalog and policy initialization without retaining the node. A halt returns an error.
+    /// Ephemeral nodes need a durable peer to answer the catalog queries, even on restart.
     pub fn wait_ready(&self) -> impl std::future::Future<Output = Result<(), NodeReadinessError>> + Send + 'static {
         let state = self.state();
         async move {
@@ -179,6 +181,35 @@ where
                     result => Some(result),
                 })
                 .await
+        }
+    }
+
+    /// Permanently halt this Node and empty its storage, including digest trees.
+    /// Construct a new Node afterward. Coordinate any other Nodes or direct users of the same storage first.
+    /// Concurrent callers share the attempt. Dropping a caller does not cancel it. A failed wipe may be retried.
+    ///
+    /// Cancellation is cooperative. Drop or keep polling in-flight operations while awaiting reset.
+    /// A suspended future held by the caller can keep the storage wipe waiting indefinitely.
+    pub async fn reset(&self) -> Result<(), Arc<MutationError>> {
+        self.lifecycle.halt(NodeHaltReason::Reset);
+        let node = self.clone();
+        self.lifecycle
+            .run_reset(async move {
+                // Closing connections wakes pending protocol work while admission is closed.
+                node.disconnect_peers();
+                node.lifecycle.drain().await;
+                // A registration admitted before halt may have finished during the drain.
+                node.disconnect_peers();
+                node.reactor.close().await;
+                let _publication = node.commit_publication_lock.lock().await;
+                node.storage.delete_all().await.map(|_| ())
+            })
+            .await
+    }
+
+    fn disconnect_peers(&self) {
+        for (peer, _) in self.peer_connections.to_vec() {
+            self.deregister_peer(peer);
         }
     }
 
@@ -195,11 +226,11 @@ where
     }
 
     fn build(engine: Arc<SE>, policy_agent: PA, durable: bool, rng: SmallRng) -> Self {
-        let entityset = WeakEntitySet::new(SystemEpoch::allocate());
+        let entityset = WeakEntitySet::new(NodeEpoch::allocate());
         let id = proto::EntityId::random();
-        let system_manager = SystemManager::new(engine.clone(), entityset.clone(), durable);
+        let lifecycle = NodeLifecycle::new();
         let alive = Mut::new(true);
-        let state = system_manager.node_state();
+        let state = lifecycle.state();
         let run = {
             let alive = alive.read();
             let state = state.clone();
@@ -224,7 +255,7 @@ where
             reactor,
             durable,
             policy_agent,
-            system: system_manager,
+            lifecycle,
             catalog: Arc::new(CatalogManager::default()),
             alive,
             run,
@@ -245,21 +276,20 @@ where
 
         let catalog = node.catalog.clone();
         let weak_node = node.weak();
-        let system = node.system.clone();
+        let lifecycle = node.lifecycle.clone();
         let run = node.run.clone();
         let agent = node.policy_agent.clone();
         crate::task::spawn(async move {
-            let initialized = futures::future::try_join(system.wait_system_ready(), catalog.start(weak_node.clone()).err_into());
             let initialized = async move {
-                initialized.await?;
+                catalog.start(weak_node.clone()).await?;
                 agent.start(weak_node).await.map_err(|error| NodeHaltReason::PolicyAgentStartFailed(error.to_string()))
             };
             tokio::select! {
                 biased;
                 _ = run.wait_value(false) => {},
                 result = initialized => match result {
-                    Ok(_) => system.mark_running(),
-                    Err(reason) => { system.halt(reason); }
+                    Ok(_) => lifecycle.mark_running(),
+                    Err(reason) => { lifecycle.halt(reason); }
                 },
             }
         });
@@ -268,15 +298,10 @@ where
     }
     pub fn weak(&self) -> WeakNode<SE, PA> { WeakNode { node: Arc::downgrade(&self.0), node_id: self.0.id } }
 
-    /// Build our handshake identity after local system storage loads; an unadopted node has no root.
+    /// A peer may connect before catalog initialization finishes.
     pub async fn presence(&self) -> Result<proto::Presence, NodeHaltReason> {
-        self.system.wait_loaded().await?;
-        Ok(proto::Presence {
-            node_id: self.id,
-            durable: self.durable,
-            system_root: self.system.root(),
-            protocol_version: proto::PROTOCOL_VERSION,
-        })
+        self.lifecycle.check_not_halted()?;
+        Ok(proto::Presence { node_id: self.id, durable: self.durable, protocol_version: proto::PROTOCOL_VERSION })
     }
 
     /// Register a peer connection after its Presence handshake.
@@ -290,14 +315,7 @@ where
             return Err(rejection.into());
         }
 
-        self.system.wait_loaded().await?;
-        if presence.durable && !self.durable {
-            self.system.adopt_system(presence.system_root.clone().ok_or(PeerConnectionError::MissingSystem)?).await?;
-        } else if let (Some(current), Some(offered)) = (self.system.root_id(), &presence.system_root) {
-            if current != offered.payload.entity_id {
-                return Err(PeerConnectionError::SystemMismatch { current, offered: offered.payload.entity_id });
-            }
-        }
+        let _guard = self.lifecycle.guard()?;
         let subscription_handler = SubscriptionHandler::new(presence.node_id, self);
         self.peer_connections.insert(presence.node_id, Arc::new(PeerState::new(sender, presence.durable, subscription_handler)));
         if presence.durable {
@@ -326,6 +344,7 @@ where
         }
     }
     /// Send a request to a connected peer and wait for its response.
+    #[cancel_on_halt]
     #[cfg_attr(feature = "instrument", instrument(skip_all, fields(node_id = %node_id, request_body = %request_body)))]
     pub async fn request<'a, C>(
         &self,
@@ -334,9 +353,8 @@ where
         request_body: proto::NodeRequestBody,
     ) -> Result<proto::NodeResponseBody, RequestError>
     where
-        C: Iterable<PA::ContextData>,
+        C: Iterable<PA::ContextData> + Sync,
     {
-        self.system.check_not_halted()?;
         let (response_tx, response_rx) = oneshot::channel::<Result<proto::NodeResponseBody, RequestError>>();
         let request_id = proto::RequestId::new();
 
@@ -361,9 +379,7 @@ where
 
     // TODO LATER: rework this to be retried in the background some number of times
     pub fn send_update(&self, node_id: proto::EntityId, notification: proto::NodeUpdateBody) {
-        if self.system.check_not_halted().is_err() {
-            return;
-        }
+        let Ok(_guard) = self.lifecycle.guard() else { return };
         // same as request, minus cdata and the sign_request step
         debug!("{self}.send_update({node_id:#}, {notification})");
         let (response_tx, _response_rx) = oneshot::channel::<Result<proto::NodeResponseBody, RequestError>>();
@@ -393,9 +409,9 @@ where
     // TODO add a node id argument to this function rather than getting it from the message
     // (does this actually make it more secure? or just move the place they could lie to us to the handshake?)
     // Not if its signed by a node key.
+    #[cancel_on_halt]
     #[cfg_attr(feature = "instrument", instrument(level = "debug", skip_all, fields(message = %message)))]
     pub async fn handle_message(&self, message: proto::NodeMessage) -> anyhow::Result<()> {
-        self.system.check_not_halted()?;
         match message {
             proto::NodeMessage::Update(update) => {
                 debug!("Node({}) received update {}", self.id, update);
@@ -559,7 +575,7 @@ where
         match notification.body {
             proto::NodeUpdateBody::SubscriptionUpdate { items } => {
                 tracing::debug!("Node({}) received subscription update from peer {}", self.id, notification.from);
-                self.system.require_system_ready()?;
+                self.lifecycle.check_not_halted()?;
                 crate::node::applier::NodeApplier::apply_updates(self, &notification.from, items).await?;
                 Ok(())
             }
@@ -734,11 +750,11 @@ where
     /// Store events created outside this durable node, committing all of them or none.
     /// The node uses its own authority without policy checks; the caller must authorize the events.
     /// Supply parents before their children. Importing an event again leaves its entity unchanged.
+    #[cancel_on_halt]
     pub async fn import_events(&self, events: &[proto::Attested<proto::Event>]) -> Result<(), MutationError> {
         if !self.durable {
             return Err(MutationError::NotDurable);
         }
-        self.system.require_system_ready()?;
         // Prevent registration from creating duplicate definitions while the import updates the catalog.
         let _allocator = self.catalog.allocator.lock().await;
         let policy = ContextPolicy::new(&self.policy_agent, ContextAuth::<Mut<Vec<PA::ContextData>>>::Privileged);
@@ -766,14 +782,14 @@ where
         Ok(Context::new(Node::clone(self), sessions))
     }
 
-    /// An uncredentialed context for local system work.
+    /// An uncredentialed context for internal node operations.
     pub(crate) fn privileged_context(&self) -> Context {
         Context(Arc::new(ContextInner { node: NodeHandle::Strong(Node::clone(self)), auth: ContextAuth::Privileged }))
     }
 
     /// Retrieve peer states and persist them in this node.
     pub(crate) async fn get_from_peer(&self, ids: Vec<proto::EntityId>, cdata: &Vec<PA::ContextData>) -> Result<(), RetrievalError> {
-        self.system.require_system_ready().map_err(MutationError::from)?;
+        self.lifecycle.check_not_halted()?;
         let peer_id = self.get_durable_peer_random().ok_or(RetrievalError::NoDurablePeers)?;
 
         match self.request(peer_id, cdata, proto::NodeRequestBody::Get { ids: ids.clone() }).await? {
@@ -804,7 +820,7 @@ where
         selection: ankql::ast::Selection<Resolved>,
         cdata: &Vec<PA::ContextData>,
     ) -> Result<Vec<Entity>, RetrievalError> {
-        self.system.require_system_ready().map_err(MutationError::from)?;
+        self.lifecycle.check_not_halted()?;
         let peer_id = self.get_durable_peer_random().ok_or(RetrievalError::NoDurablePeers)?;
 
         let known_matched_entities = self.fetch_entities_from_local(&selection).await?;
@@ -939,8 +955,8 @@ where
     }
 
     /// Load matching states from local storage into resident entities; does not apply read policy.
+    #[cancel_on_halt]
     pub async fn fetch_entities_from_local(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
-        self.system.check_not_halted()?;
         let initial_states = self.storage.fetch_states(selection).await?;
         let state_getter = LocalStateGetter::new(self.storage.clone());
         let event_getter = LocalEventGetter::new(self.storage.clone(), self.durable);

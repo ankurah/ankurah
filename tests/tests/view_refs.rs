@@ -32,7 +32,7 @@ pub struct Credit {
 async fn node() -> anyhow::Result<(Node<SledStorageEngine, AccessAgent>, AccessAgent)> {
     let agent = AccessAgent::default();
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
-    node.system.create().await?;
+    node.wait_ready().await?;
     Ok((node, agent))
 }
 

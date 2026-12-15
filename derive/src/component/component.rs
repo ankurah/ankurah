@@ -49,7 +49,7 @@ pub fn component_impl(model: &crate::component::description::ComponentDescriptio
 
             fn prepare_fields(
                 &self,
-                epoch: #core::schema::SystemEpoch,
+                epoch: #core::schema::NodeEpoch,
             ) -> Result<
                 impl FnOnce(&#core::entity::LocalTrxEntity) -> Result<(), #core::property::PropertyAccessError>,
                 #core::property::PropertyAccessError,

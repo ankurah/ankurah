@@ -195,6 +195,7 @@ fn unbound_portable_declarations_cannot_invent_wire_ids() {
                 D.get_or_init(|| {
                     let mut d = descriptor("unbound", 11, 12, "string", false, true);
                     d.explicit_id = None;
+                    d.resolved = ankurah_core_types::PerEpochOnceCell::per_epoch();
                     d
                 })
             }

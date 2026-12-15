@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn values_with_no_literal_are_refused_and_bytes_are_written_as_they_are() {
-        let mut count = genesis(1, vec![named("count"), (PropertyId::System(SystemProperty::Item), Some(Value::I64(3)))]);
+        let mut count = genesis(1, vec![named("count"), (PropertyId::System(SystemProperty::Label), Some(Value::I64(3)))]);
         assert!(matches!(write(std::slice::from_ref(&count)), Err(WriteError::NoLiteral { backend }) if backend == LWW));
 
         count.operations.backends.insert(LWW.to_owned(), BackendOperations::Bytes(vec![1, 2, 3]));

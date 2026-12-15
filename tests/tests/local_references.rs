@@ -22,7 +22,7 @@ pub struct Annotation {
 #[tokio::test]
 async fn saved_references_preserve_the_target_and_only_fail_on_traversal() -> anyhow::Result<()> {
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
-    node.system.create().await?;
+    node.wait_ready().await?;
     let ctx = node.context_async(DEFAULT_CONTEXT).await?;
     let local = RefTarget::Local { scope: LocalRefScope::new(), index: 7 };
     let stream = RefTarget::IdentifiedStream { id: StreamId::random(), index: 7 };
@@ -55,7 +55,7 @@ async fn saved_references_preserve_the_target_and_only_fail_on_traversal() -> an
 #[tokio::test]
 async fn queries_match_scope_and_slot_without_following_the_reference() -> anyhow::Result<()> {
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
-    node.system.create().await?;
+    node.wait_ready().await?;
     let ctx = node.context_async(DEFAULT_CONTEXT).await?;
     let scope = LocalRefScope::new();
     let targets = [

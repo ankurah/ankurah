@@ -34,7 +34,6 @@ pub mod storage;
 #[cfg(feature = "stream")]
 pub mod stream;
 pub mod sync;
-pub mod system;
 pub mod task;
 #[cfg(any(test, feature = "test-helpers"))]
 pub mod test_helpers;

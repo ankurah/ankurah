@@ -31,7 +31,7 @@ impl GetEvents for IncomingOnlyGetter {
 /// A direct extension checks every parent's generation without reading their payloads.
 #[tokio::test]
 async fn an_update_checks_each_parent_without_reading_its_event() -> anyhow::Result<()> {
-    let genesis = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+    let genesis = Event::genesis(AuthorId::Unknown, OperationSet::default());
     let older = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, OperationSet::default());
     let sibling = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, OperationSet::default());
     let newer = Event::update(genesis.entity_id, Clock::singleton(&sibling), AuthorId::Unknown, OperationSet::default());
@@ -70,7 +70,7 @@ async fn an_update_checks_each_parent_without_reading_its_event() -> anyhow::Res
 
 #[tokio::test]
 async fn equal_snapshot_rejects_conflicting_generations_without_changing_state() -> anyhow::Result<()> {
-    let genesis = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+    let genesis = Event::genesis(AuthorId::Unknown, OperationSet::default());
     let state = EntityState::empty();
     state.set_head(Clock::singleton(&genesis));
     let before = state.to_state()?;
@@ -141,7 +141,7 @@ impl GetEvents for ServedGetter {
 /// concurrent update within the bound still applies.
 #[tokio::test]
 async fn an_update_claiming_more_than_one_above_the_head_is_refused_before_any_read() -> anyhow::Result<()> {
-    let genesis = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+    let genesis = Event::genesis(AuthorId::Unknown, OperationSet::default());
     let tip = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, OperationSet::default());
     let forged = Event::update(
         genesis.entity_id,
@@ -180,7 +180,7 @@ async fn an_update_claiming_more_than_one_above_the_head_is_refused_before_any_r
 /// the chain is applied link by link, which then brings the head to it.
 #[tokio::test]
 async fn an_update_above_a_lagging_head_is_refused_until_its_chain_is_applied() -> anyhow::Result<()> {
-    let genesis = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+    let genesis = Event::genesis(AuthorId::Unknown, OperationSet::default());
     let first = Event::update(genesis.entity_id, Clock::singleton(&genesis), AuthorId::Unknown, OperationSet::default());
     let second = Event::update(genesis.entity_id, Clock::singleton(&first), AuthorId::Unknown, OperationSet::default());
     let third = Event::update(genesis.entity_id, Clock::singleton(&second), AuthorId::Unknown, OperationSet::default());
@@ -203,7 +203,7 @@ async fn an_update_above_a_lagging_head_is_refused_until_its_chain_is_applied() 
 #[tokio::test]
 async fn multi_layer_application_advances_head_only_after_success() -> anyhow::Result<()> {
     // G -> A -> B -> C; G -> X -> Y. Start at [A, Y], then apply B and C together.
-    let g = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+    let g = Event::genesis(AuthorId::Unknown, OperationSet::default());
     let a = Event::update(g.entity_id, Clock::singleton(&g), AuthorId::Unknown, OperationSet::default());
     let b = Event::update(g.entity_id, Clock::singleton(&a), AuthorId::Unknown, OperationSet::default());
     let c = Event::update(g.entity_id, Clock::singleton(&b), AuthorId::Unknown, OperationSet::default());

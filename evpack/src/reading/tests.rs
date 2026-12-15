@@ -124,9 +124,9 @@ fn a_block_without_a_nonce_or_a_timestamp_or_with_a_key_twice_is_refused_naming_
 /// Two memberships are added in the order written, which makes the event another.
 #[test]
 fn member_may_repeat_and_keeps_the_order_written() {
-    let both = sample::TEXT.replacen("member: system:model\n", "member: system:model, member: system:system\n", 1);
+    let both = sample::TEXT.replacen("member: system:model\n", "member: system:property, member: system:model\n", 1);
     let memberships = read_one(&both).unwrap().remove(0).operations.memberships;
-    assert_eq!(memberships, [ComponentId::System(SystemComponent::Model), ComponentId::System(SystemComponent::System)]);
+    assert_eq!(memberships, [ComponentId::System(SystemComponent::Property), ComponentId::System(SystemComponent::Model)]);
 }
 
 #[test]

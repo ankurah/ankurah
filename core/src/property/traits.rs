@@ -27,7 +27,7 @@ pub enum PropertyAccessError {
     TransactionClosed,
     #[error("entity is still in an uncommitted transaction")]
     Uncommitted,
-    #[error("field '{field}' of component '{component}' is not resolved under this entity's system epoch")]
+    #[error("field '{field}' of component '{component}' is not resolved under this entity's node epoch")]
     Unresolved { component: &'static str, field: &'static str },
 }
 impl PartialEq for PropertyAccessError {

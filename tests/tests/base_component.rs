@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 
 #[derive(Component, Debug, PartialEq)]
 #[component(no_core, no_stream, label = "portable-message", must_understand)]
-#[component(id = "Mh4-PgmUmmO-GFOY-apWR_9dWCS6TLfmEP2rZh9pLkw")]
+#[component(id = "LHX-Kwr3HDIcOm28tpD3NeT0MByrLsuPDQ6HbbE_kJE")]
 struct Message {
-    #[property(id = "t5glpYoXfsw9osusikY9uM_Gs6AfBkd5k_FogxgNzo0", renamed_from = "body")]
+    #[property(id = "v_HYI2-aGKKfuRflWrLk7hid5QslA9R68T6gIY00-Po", renamed_from = "body")]
     text: String,
     title: String,
     reply: Option<Ref<Message>>,
@@ -96,8 +96,8 @@ fn minted_properties_preserve_identity_and_reject_value_type_mismatch_before_out
     let mut properties = Properties::default();
     album.write_properties(&mut properties).unwrap();
     assert_eq!(MintedAlbum::read_properties(&properties).unwrap(), album);
-    assert_eq!(MintedAlbum::descriptor().explicit_id.unwrap().to_base64(), "e3YTvbpquBXOU666kNgI7Pi7046IrwUAD6J_Vg0iv6E");
-    assert_eq!(MintedAlbum::descriptor().properties[0].explicit_id.unwrap().to_base64(), "byCukwZmieht00N8okyxyYHi3EgOANci_YhIHHS1E70");
+    assert_eq!(MintedAlbum::descriptor().explicit_id.unwrap().to_base64(), "Pl9-G6fDaYLSP-2tmVyv6nytq6zKTppFqIqVTdBsH8U");
+    assert_eq!(MintedAlbum::descriptor().properties[0].explicit_id.unwrap().to_base64(), "Z_BdfJV0s3r7RSyUulGg1LrCqWP-tqwLMBklkaXsxvk");
 
     let mut empty = Properties::default();
     let wrong_type = WrongMintedType { title: "Blue".into(), year: Some("1971".into()) };

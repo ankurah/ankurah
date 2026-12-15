@@ -21,7 +21,8 @@ where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
 {
-    let epoch = node.system.system_epoch().ok_or(RegistrationError::SystemNotReady)?;
+    node.lifecycle.check_not_halted()?;
+    let epoch = node.entities.node_epoch();
     crate::schema::catalog::register::accept(&mut DescriptorRegistrant::new(schema, epoch), model)
 }
 
@@ -59,14 +60,7 @@ pub fn commit_backend<B: crate::property::backend::PropertyBackend>(backend: &B,
         B::property_backend_name().to_owned(),
         backend.to_operations()?.unwrap_or_default(),
     )]));
-    let nonce = [seed; 32];
-    let author = proto::AuthorId::Unknown;
-    let entity_id = proto::EventId::from_genesis_parts(&None, &nonce, 0, &author, &operations).into();
-    let event = proto::Event {
-        entity_id,
-        parent: proto::Clock::default(),
-        body: proto::EventBody::Genesis { system: None, nonce, timestamp: 0, author, operations },
-    };
+    let event = proto::Event::genesis_from_parts([seed; 32], 0, proto::AuthorId::Unknown, operations);
     apply_backend_event(backend, &event)?;
     Ok(event)
 }

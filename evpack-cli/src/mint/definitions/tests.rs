@@ -41,10 +41,9 @@ fn minted() -> Vec<Genesis> {
     definitions(&ModelDeclaration { label: descriptor.label, name: descriptor.name, properties: &declared(descriptor) }).unwrap()
 }
 
-/// A durable node with its system root, whose catalog holds no definition.
+/// A durable node whose catalog holds no definition.
 async fn node() -> anyhow::Result<TestNode> {
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
-    node.system.create().await?;
     node.wait_ready().await?;
     Ok(node)
 }

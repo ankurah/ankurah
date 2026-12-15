@@ -38,7 +38,7 @@ pub trait Component: ankurah_core_types::BaseComponent {
     #[doc(hidden)]
     fn prepare_fields(
         &self,
-        epoch: crate::schema::SystemEpoch,
+        epoch: crate::schema::NodeEpoch,
     ) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError>;
 
     /// Stage membership in `model_id` and the initial field values using this epoch's property bindings.
@@ -48,7 +48,7 @@ pub trait Component: ankurah_core_types::BaseComponent {
         &self,
         entity: &LocalTrxEntity,
         component_id: ComponentId,
-        epoch: crate::schema::SystemEpoch,
+        epoch: crate::schema::NodeEpoch,
     ) -> Result<(), PropertyAccessError> {
         self.prepare_fields(epoch)?(entity)?;
         entity.add_membership(component_id)

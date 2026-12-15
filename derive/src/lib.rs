@@ -12,6 +12,25 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{parse_macro_input, DeriveInput};
 
+/// Guard an async operation with the node's lifecycle. Use `#[cancel_on_halt]`
+/// on Node methods or `#[cancel_on_halt(node)]` for an explicit node argument.
+#[cfg(feature = "core")]
+#[doc(hidden)]
+#[proc_macro_attribute]
+pub fn cancel_on_halt(args: TokenStream, item: TokenStream) -> TokenStream {
+    let node: syn::Expr = if args.is_empty() { syn::parse_quote!(self) } else { parse_macro_input!(args as syn::Expr) };
+    let syn::ItemFn { attrs, vis, sig, block } = parse_macro_input!(item as syn::ItemFn);
+    if sig.asyncness.is_none() {
+        return syn::Error::new_spanned(sig.fn_token, "cancel_on_halt requires an async function").to_compile_error().into();
+    }
+    quote! {
+        #(#attrs)* #vis #sig {
+            (#node).lifecycle.cancel_on_halt(async #block).await
+        }
+    }
+    .into()
+}
+
 #[doc = include_str!("component/derive.md")]
 #[proc_macro_derive(Component, attributes(active_type, ephemeral, component, property))]
 pub fn derive_component(input: TokenStream) -> TokenStream { expand_component(input, None) }

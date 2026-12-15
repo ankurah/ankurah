@@ -6,11 +6,11 @@ use std::path::Path;
 /// A kept file, minted by Ankurah's own code: the definitions of a model, of its `title` and of
 /// its optional `year`, each property's followed by its link's. Their headers stand on lines
 /// 1, 5, 16, 25 and 36.
-const ALBUM: &str = r#"[WvcpyLR_a3jGrw9RGQDT4gWgbYBEqWFsIjAsDErDeek]
+const ALBUM: &str = r#"[SUqzsDle1gQu7f0_BQQiANLt4BJQJrsZdzIuXJ9AMHQ]
 nonce: h485BSF77pZZDsTYRncKVJJn8IlgU6pXV1_Z7elj1mY, timestamp: 2026-11-30T20:29:45.830Z
 lww: { label: "example.album", name: "Album" }, member: system:model
 
-[TjFOKYu8Cqrjj8ZpVWaGsbBmSbd0_yJW-7sVqZuU7xk]
+[QsCRML1GBdMLvAqLYSxkJTLY-rBwx6TFgWx2i7C54x4]
 nonce: AU62d7Ce27pCOmY6lwSXFgrmxL2Kz96-WvfWS71oNtk, timestamp: 2026-11-30T20:29:45.831Z
 lww: {
     name: "title"
@@ -21,7 +21,7 @@ lww: {
 }
 member: system:property
 
-[zxZVqcj7cDzJSmSSpTGM8ayvIYe4ZBFZ2PI5M6of7Y0]
+[P-nTx5FkXXLEkjN-PjZ_JE54JfPUQpnFazQzSZI0rmQ]
 nonce: nzopBxKxegMJm96XaQHoNBLepwyyLXMhB6QrbMdYVp0, timestamp: 2026-11-30T20:29:45.831Z
 lww: {
     model: $example.album
@@ -30,7 +30,7 @@ lww: {
 }
 member: system:model-property
 
-[dKLsZX7_Xmxe9khTjxelzIU_P1tKT3LB_dF_p9m2eQ4]
+[X9uwn8TRf1GWWQwibzjqJFIuFmdqe5bjBez5CRu5BI4]
 nonce: LvW_AGjEc5iSnRNGjv11SlXAeoMxRy37K-iTrzkDaNo, timestamp: 2026-11-30T20:29:45.831Z
 lww: {
     name: "year"
@@ -41,7 +41,7 @@ lww: {
 }
 member: system:property
 
-[_FXP4FDeOxsHa7SQmd3qHZs-Cua6VhRfpJB6-fkLY6w]
+[ohiRTUSbaBnj0EDjxYyln-KBci1r_TxGlmqBHMEqhG4]
 nonce: DYuiSDOohpgiVxN3tHtnU0Wb85mAivvx4hyZwjc5Gxs, timestamp: 2026-11-30T20:29:45.831Z
 lww: {
     model: $example.album
@@ -68,8 +68,7 @@ fn each_block_of_a_kept_file_builds_into_the_entity_its_header_names() {
     let headers = ALBUM.lines().filter_map(|line| line.strip_prefix('[')?.strip_suffix(']')).map(id);
     assert_eq!(events.iter().map(|event| event.entity_id).collect::<Vec<_>>(), headers.collect::<Vec<_>>());
     assert_eq!(events.len(), 5);
-    let rootless = |event: &Event| matches!(event.body, EventBody::Genesis { system: None, author: AuthorId::Unknown, .. });
-    assert!(events.iter().all(rootless), "a block's event names no system root and no author");
+    assert!(events.iter().all(|event| matches!(event.body, EventBody::Genesis { author: AuthorId::Unknown, .. })));
 }
 
 /// The bytes are what the node decodes when the component is first used.
@@ -85,7 +84,7 @@ fn a_block_whose_event_is_another_entity_than_its_header_names_is_refused_naming
     let error = build(&ALBUM.replacen("\"Album\"", "\"Albums\"", 1)).unwrap_err();
     let refused = format!("{FILE}:1: the block's event is the entity ");
     assert!(
-        error.starts_with(&refused) && error.ends_with(", not WvcpyLR_a3jGrw9RGQDT4gWgbYBEqWFsIjAsDErDeek, which its header names"),
+        error.starts_with(&refused) && error.ends_with(", not SUqzsDle1gQu7f0_BQQiANLt4BJQJrsZdzIuXJ9AMHQ, which its header names"),
         "{error}"
     );
 }

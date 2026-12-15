@@ -1,7 +1,7 @@
 //! Durable model and property identities.
 //!
 //! Catalog entities persist the schema; compiled descriptors cache its IDs
-//! per system epoch so names are resolved before storage or evaluation.
+//! per node epoch so names are resolved before storage or evaluation.
 
 pub mod catalog;
 pub mod compiled;
@@ -9,7 +9,7 @@ pub mod registration;
 pub use crate::storage::CatalogResolver;
 pub use catalog::resolver;
 
-pub use ankurah_core_types::{ComponentStructDescriptor, PerEpochOnceCell, StructProperty, SystemEpoch, UninitializedCell};
+pub use ankurah_core_types::{ComponentStructDescriptor, NodeEpoch, PerEpochOnceCell, StructProperty, UninitializedCell};
 pub use compiled::{ComponentDescriptorExt, StructPropertyExt};
 
 use ankurah_proto::{ComponentId, SystemComponent};
@@ -60,7 +60,6 @@ pub fn is_reserved_model(model: &ComponentId) -> bool { matches!(model, Componen
 
 pub fn system_model_id(label: &str) -> Option<ComponentId> {
     let model = match label {
-        crate::system::SYSTEM_COLLECTION_ID => SystemComponent::System,
         MODEL_COLLECTION_ID => SystemComponent::Model,
         PROPERTY_COLLECTION_ID => SystemComponent::Property,
         MODEL_PROPERTY_COLLECTION_ID => SystemComponent::ModelProperty,
@@ -71,7 +70,6 @@ pub fn system_model_id(label: &str) -> Option<ComponentId> {
 
 pub const fn system_model_label(model: SystemComponent) -> &'static str {
     match model {
-        SystemComponent::System => crate::system::SYSTEM_COLLECTION_ID,
         SystemComponent::Model => MODEL_COLLECTION_ID,
         SystemComponent::Property => PROPERTY_COLLECTION_ID,
         SystemComponent::ModelProperty => MODEL_PROPERTY_COLLECTION_ID,
@@ -85,7 +83,6 @@ mod model_mapping_tests {
     #[test]
     fn every_system_model_maps_to_the_current_storage_key_and_back() {
         let pairs = [
-            (SystemComponent::System, crate::system::SYSTEM_COLLECTION_ID),
             (SystemComponent::Model, MODEL_COLLECTION_ID),
             (SystemComponent::Property, PROPERTY_COLLECTION_ID),
             (SystemComponent::ModelProperty, MODEL_PROPERTY_COLLECTION_ID),
@@ -96,6 +93,7 @@ mod model_mapping_tests {
             assert_eq!(system_model_id(collection), Some(model));
         }
         assert_eq!(system_model_id("albums"), None);
+        assert_eq!(system_model_id("_ankurah_system"), None);
     }
 }
 
@@ -111,7 +109,6 @@ mod request_policy_tests {
             (ComponentId::System(SystemComponent::Model), true),
             (ComponentId::System(SystemComponent::Property), true),
             (ComponentId::System(SystemComponent::ModelProperty), true),
-            (ComponentId::System(SystemComponent::System), false),
             (ComponentId::EntityId(ankurah_proto::EntityId::random()), false),
         ] {
             let requests = [

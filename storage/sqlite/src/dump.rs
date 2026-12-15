@@ -172,7 +172,7 @@ mod tests {
         let storage = SqliteStorageEngine::open_in_memory().await?;
         let mut expected = BTreeSet::new();
         for _ in 0..RECORDS {
-            let event = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+            let event = Event::genesis(AuthorId::Unknown, OperationSet::default());
             let entity_id = event.entity_id;
             let state = Attested::opt(
                 EntityState {

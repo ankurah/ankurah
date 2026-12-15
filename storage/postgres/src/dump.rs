@@ -25,8 +25,8 @@ impl StorageDump for Postgres {
     type DumpStream = BoxDumpStream;
 
     async fn dump(&self) -> Result<Self::DumpStream, RetrievalError> {
-        let client = self.pool.get().await.map_err(RetrievalError::storage)?;
-        self.ensure_shared_tables(&client).await.map_err(RetrievalError::storage)?;
+        let mut client = self.pool.get().await.map_err(RetrievalError::storage)?;
+        self.ensure_shared_tables(&mut client).await.map_err(RetrievalError::storage)?;
         let cursor = PostgresDumpCursor {
             pool: self.pool.clone(),
             phase: DumpPhase::Events,
@@ -205,7 +205,7 @@ mod tests {
         let storage = Postgres::open(&format!("host={host} port={port} user=postgres password=postgres dbname=ankurah")).await?;
         let mut expected = BTreeSet::new();
         for _ in 0..RECORDS {
-            let event = Event::genesis(None, AuthorId::Unknown, OperationSet::default());
+            let event = Event::genesis(AuthorId::Unknown, OperationSet::default());
             let entity_id = event.entity_id;
             let state = Attested::opt(
                 EntityState {

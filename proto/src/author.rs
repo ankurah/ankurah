@@ -18,8 +18,6 @@ use crate::id::EntityId;
 pub enum AuthorId {
     /// The entity named here wrote the event.
     Id(EntityId),
-    /// The system root wrote the event.
-    Root,
     /// No author is established for this event.
     Unknown,
 }
@@ -28,7 +26,6 @@ impl std::fmt::Display for AuthorId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Id(id) => write!(f, "{id:#}"),
-            Self::Root => f.write_str("root"),
             Self::Unknown => f.write_str("unknown"),
         }
     }
@@ -46,10 +43,9 @@ mod tests {
     fn author_variant_order_is_pinned() {
         let id = EntityId::from_bytes([7; 32]);
         assert_eq!(bincode::serialize(&AuthorId::Id(id)).unwrap(), [0u32.to_le_bytes().as_slice(), id.to_bytes().as_slice()].concat());
-        assert_eq!(bincode::serialize(&AuthorId::Root).unwrap(), 1u32.to_le_bytes());
-        assert_eq!(bincode::serialize(&AuthorId::Unknown).unwrap(), 2u32.to_le_bytes());
+        assert_eq!(bincode::serialize(&AuthorId::Unknown).unwrap(), 1u32.to_le_bytes());
 
-        for author in [AuthorId::Id(id), AuthorId::Root, AuthorId::Unknown] {
+        for author in [AuthorId::Id(id), AuthorId::Unknown] {
             let bytes = bincode::serialize(&author).unwrap();
             assert_eq!(bincode::deserialize::<AuthorId>(&bytes).unwrap(), author);
         }

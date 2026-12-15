@@ -22,19 +22,11 @@ impl std::fmt::Debug for EventId {
 }
 
 impl EventId {
-    /// The id of a genesis event: `SHA-256(GENESIS_TAG || bincode(system,
-    /// nonce, timestamp, author, operations))`. Membership is carried in the
-    /// operations and therefore contributes to the entity's identity.
-    pub fn from_genesis_parts(
-        system: &Option<EntityId>,
-        nonce: &[u8; 32],
-        timestamp: u64,
-        author: &AuthorId,
-        operations: &OperationSet,
-    ) -> Self {
+    /// A genesis ID is `SHA-256(GENESIS_TAG || bincode(nonce, timestamp, author, operations))`.
+    /// Membership is part of the operations and contributes to the entity's identity.
+    pub fn from_genesis_parts(nonce: &[u8; 32], timestamp: u64, author: &AuthorId, operations: &OperationSet) -> Self {
         let mut hasher = Sha256::new();
         hasher.update(GENESIS_TAG);
-        hasher.update(bincode::serialize(system).unwrap());
         hasher.update(bincode::serialize(nonce).unwrap());
         hasher.update(bincode::serialize(&timestamp).unwrap());
         hasher.update(bincode::serialize(author).unwrap());
@@ -174,8 +166,6 @@ impl AsRef<Event> for Event {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub enum EventBody {
     Genesis {
-        /// The system root's entity id, or `None` for the root itself or an entity created outside a node.
-        system: Option<EntityId>,
         /// Creator-random, drawn once when the event is minted. Two
         /// `create()` calls with identical payloads draw different nonces and
         /// are therefore different entities; a retry that re-sends the
@@ -222,19 +212,14 @@ impl Event {
     /// Mint an entity: freeze `operations` into a genesis, draw its nonce and
     /// timestamp, and derive the entity id from the whole of it. The id is
     /// the return value's `entity_id`.
-    pub fn genesis(system: Option<EntityId>, author: AuthorId, operations: OperationSet) -> Self {
-        let nonce = draw_nonce();
-        let timestamp = crate::time::unix_ms_now();
-        let entity_id: EntityId = EventId::from_genesis_parts(&system, &nonce, timestamp, &author, &operations).into();
-        Event { entity_id, parent: Clock::default(), body: EventBody::Genesis { system, nonce, timestamp, author, operations } }
+    pub fn genesis(author: AuthorId, operations: OperationSet) -> Self {
+        Self::genesis_from_parts(draw_nonce(), crate::time::unix_ms_now(), author, operations)
     }
 
-    /// Build an entity's genesis from recorded parts, without a system or author.
-    /// The same nonce, timestamp, and operations produce the same event and entity id.
-    pub fn genesis_from_parts(nonce: [u8; 32], timestamp: u64, operations: OperationSet) -> Self {
-        let (system, author) = (None, AuthorId::Unknown);
-        let entity_id: EntityId = EventId::from_genesis_parts(&system, &nonce, timestamp, &author, &operations).into();
-        Event { entity_id, parent: Clock::default(), body: EventBody::Genesis { system, nonce, timestamp, author, operations } }
+    /// Rebuild the same genesis and entity ID from the recorded parts.
+    pub fn genesis_from_parts(nonce: [u8; 32], timestamp: u64, author: AuthorId, operations: OperationSet) -> Self {
+        let entity_id = EventId::from_genesis_parts(&nonce, timestamp, &author, &operations).into();
+        Event { entity_id, parent: Clock::default(), body: EventBody::Genesis { nonce, timestamp, author, operations } }
     }
 
     /// Mint an update extending `parent`, drawing its nonce and timestamp.
@@ -287,8 +272,8 @@ impl Event {
 
     pub fn id(&self) -> EventId {
         match &self.body {
-            EventBody::Genesis { system, nonce, timestamp, author, operations } => {
-                EventId::from_genesis_parts(system, nonce, *timestamp, author, operations)
+            EventBody::Genesis { nonce, timestamp, author, operations } => {
+                EventId::from_genesis_parts(nonce, *timestamp, author, operations)
             }
             EventBody::Update { nonce, timestamp, author, operations } => {
                 EventId::from_update_parts(&self.entity_id, author, nonce, *timestamp, operations, &self.parent)
@@ -607,16 +592,15 @@ mod tests {
         assert_eq!(EVENT_TAG, event_tag, "the update tag is these exact bytes");
         assert_ne!(genesis_tag, event_tag, "the two tags differ, which is what keeps the preimage shapes apart");
 
-        let system = Some(EntityId::from_bytes([9u8; 32]));
         let nonce = [3u8; 32];
         let timestamp = 1_720_000_000_123u64;
         let author = AuthorId::Unknown;
         let operations = operations();
 
         let mut preimage = genesis_tag.to_vec();
-        preimage.extend(bincode::serialize(&(system, nonce, timestamp, author, operations.clone())).unwrap());
+        preimage.extend(bincode::serialize(&(nonce, timestamp, author, operations.clone())).unwrap());
         let expected: [u8; 32] = Sha256::digest(&preimage).into();
-        assert_eq!(EventId::from_genesis_parts(&system, &nonce, timestamp, &author, &operations), EventId::from_bytes(expected));
+        assert_eq!(EventId::from_genesis_parts(&nonce, timestamp, &author, &operations), EventId::from_bytes(expected));
 
         let entity_id = EntityId::from_bytes([7u8; 32]);
         let parent = Clock::genesis(EventId::from_bytes([5u8; 32]));
@@ -634,25 +618,10 @@ mod tests {
         let timestamp = 42u64;
         let author = AuthorId::Unknown;
         let operations = operations();
-        let genesis = EventId::from_genesis_parts(&None, &nonce, timestamp, &author, &operations);
+        let genesis = EventId::from_genesis_parts(&nonce, timestamp, &author, &operations);
         let update =
             EventId::from_update_parts(&EntityId::from_bytes([0u8; 32]), &author, &nonce, timestamp, &operations, &Clock::default());
         assert_ne!(genesis, update);
-    }
-
-    /// The system root's genesis (`None`) and a non-root genesis under any
-    /// system are distinct, and two systems give the same content two ids.
-    #[test]
-    fn a_genesis_id_binds_its_system() {
-        let nonce = [1u8; 32];
-        let timestamp = 42u64;
-        let author = AuthorId::Unknown;
-        let operations = operations();
-        let root = EventId::from_genesis_parts(&None, &nonce, timestamp, &author, &operations);
-        let under_a = EventId::from_genesis_parts(&Some(EntityId::from_bytes([1u8; 32])), &nonce, timestamp, &author, &operations);
-        let under_b = EventId::from_genesis_parts(&Some(EntityId::from_bytes([2u8; 32])), &nonce, timestamp, &author, &operations);
-        assert_ne!(root, under_a);
-        assert_ne!(under_a, under_b);
     }
 
     /// Changing the author changes the id, which is what makes the author
@@ -664,8 +633,8 @@ mod tests {
         let operations = operations();
         let author = AuthorId::Id(EntityId::from_bytes([6u8; 32]));
         assert_ne!(
-            EventId::from_genesis_parts(&None, &nonce, timestamp, &AuthorId::Unknown, &operations),
-            EventId::from_genesis_parts(&None, &nonce, timestamp, &author, &operations)
+            EventId::from_genesis_parts(&nonce, timestamp, &AuthorId::Unknown, &operations),
+            EventId::from_genesis_parts(&nonce, timestamp, &author, &operations)
         );
 
         let entity_id = EntityId::from_bytes([7u8; 32]);
@@ -678,7 +647,7 @@ mod tests {
 
     #[test]
     fn a_minted_genesis_names_the_entity_its_content_derives() {
-        let event = Event::genesis(Some(EntityId::from_bytes([9u8; 32])), AuthorId::Unknown, operations());
+        let event = Event::genesis(AuthorId::Unknown, operations());
         assert!(event.is_entity_create());
         assert!(event.parent.is_empty());
         assert_eq!(EntityId::from(event.id()), event.entity_id);
@@ -686,7 +655,7 @@ mod tests {
 
         // Two create calls draw two nonces: identical payloads are still two
         // distinct entities.
-        let again = Event::genesis(Some(EntityId::from_bytes([9u8; 32])), AuthorId::Unknown, operations());
+        let again = Event::genesis(AuthorId::Unknown, operations());
         assert_ne!(event.entity_id, again.entity_id);
         assert_ne!(event.nonce(), again.nonce());
     }
@@ -694,12 +663,12 @@ mod tests {
     #[test]
     fn structural_validation_refuses_contradictory_shapes() {
         // A genesis that claims some other entity's id.
-        let mut genesis = Event::genesis(None, AuthorId::Unknown, operations());
+        let mut genesis = Event::genesis(AuthorId::Unknown, operations());
         genesis.entity_id = EntityId::from_bytes([0xABu8; 32]);
         assert!(matches!(genesis.validate_structure(), Err(EventStructureError::GenesisIdMismatch { .. })));
 
         // A genesis with a parent clock.
-        let mut genesis = Event::genesis(None, AuthorId::Unknown, operations());
+        let mut genesis = Event::genesis(AuthorId::Unknown, operations());
         genesis.parent = Clock::genesis(EventId::from_bytes([1u8; 32]));
         assert_eq!(genesis.validate_structure(), Err(EventStructureError::GenesisWithParent));
 
@@ -714,7 +683,7 @@ mod tests {
 
     #[test]
     fn a_genesis_is_generation_one() {
-        let genesis = Event::genesis(None, AuthorId::Unknown, operations());
+        let genesis = Event::genesis(AuthorId::Unknown, operations());
         assert_eq!(genesis.generation(), 1);
     }
 

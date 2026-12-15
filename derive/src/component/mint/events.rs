@@ -55,11 +55,9 @@ impl fmt::Display for BuildError {
     }
 }
 
-/// The creation event `genesis` states. It names no system root and no author, so it is the
-/// same entity on every node. Its entity is the one its content derives, which the block's
-/// header need not name.
+/// Derive the entity from the block's contents so the caller can verify its header.
 fn event(genesis: &Genesis) -> Result<Event, BuildError> {
-    Ok(Event::genesis_from_parts(genesis.nonce, genesis.timestamp, operation_set(&genesis.operations)?))
+    Ok(Event::genesis_from_parts(genesis.nonce, genesis.timestamp, ankurah_proto::AuthorId::Unknown, operation_set(&genesis.operations)?))
 }
 
 /// The operations of the creation a block states: each backend's, in the order of the

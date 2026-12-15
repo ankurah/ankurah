@@ -9,8 +9,13 @@ use crate::{database::Database, error::sled_error};
 
 /// Join materialization keys before loading state. The one-materialization
 /// indexed path stays in SledModelStore.
-pub(super) async fn fetch(database: Arc<Database>, selection: Selection<Resolved>) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+pub(super) async fn fetch(
+    database: Arc<Database>,
+    selection: Selection<Resolved>,
+    reset: tokio::sync::OwnedRwLockReadGuard<()>,
+) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
     tokio::task::spawn_blocking(move || {
+        let _reset = reset;
         let plan = MaterializationPlan::new(&selection);
         let mut materializations = std::collections::BTreeMap::new();
         for model in &plan.models {

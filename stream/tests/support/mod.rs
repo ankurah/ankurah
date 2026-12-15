@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 use ankurah_core_types::{
-    BaseComponent, ComponentStructDescriptor, EntityId, PerEpochOnceCell, Property, PropertyError, PropertyReader, PropertyWriter, Ref,
-    StructProperty,
+    BaseComponent, ComponentId, ComponentStructDescriptor, EntityId, PerEpochOnceCell, Property, PropertyError, PropertyId, PropertyReader,
+    PropertyWriter, Ref, StructProperty,
 };
 use ankurah_stream::SigningKey;
 use futures::io::{AsyncRead, AsyncWrite};
@@ -23,7 +23,7 @@ pub fn descriptor(
     optional: bool,
 ) -> ComponentStructDescriptor {
     ComponentStructDescriptor {
-        resolved: PerEpochOnceCell::per_epoch(),
+        resolved: PerEpochOnceCell::Pinned(ComponentId::EntityId(id(component))),
         label: name,
         name,
         system: None,
@@ -33,7 +33,7 @@ pub fn descriptor(
         must_understand,
         properties: Box::leak(
             vec![StructProperty {
-                resolved: PerEpochOnceCell::per_epoch(),
+                resolved: PerEpochOnceCell::Pinned(PropertyId::EntityId(id(property))),
                 backend: "lww",
                 component_label: name,
                 field: "value",

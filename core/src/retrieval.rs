@@ -194,6 +194,7 @@ where
                 // tests/tests/adversarial_wire.rs, and membership
                 // admissibility at BFS time is identity-02's.
                 let event = answering_event(peer_events, event_id).ok_or_else(|| RetrievalError::EventNotFound(event_id.clone()))?;
+                let _guard = self.node.lifecycle.guard()?;
                 let mut transaction = self.node.storage.transaction();
                 transaction.add_events(std::slice::from_ref(&event)).await?;
                 transaction.commit().await?.committed()?;
@@ -245,7 +246,7 @@ impl<SE: StorageEngine> GetState for LocalStateGetter<SE> {
 mod tests {
     use super::*;
     use crate::test_utils::TestStorage;
-    use ankurah_proto::{AttestationSet, Attested, Clock, EntityId, Event, EventId, OperationSet};
+    use ankurah_proto::{AttestationSet, Attested, Event, OperationSet};
     use std::sync::Arc;
 
     /// Create a test genesis with a deterministic content-hashed ID.
@@ -258,12 +259,7 @@ mod tests {
     fn make_test_event(seed: u8) -> Event {
         let mut nonce = [0u8; 32];
         nonce[0] = seed;
-
-        let author = ankurah_proto::AuthorId::Unknown;
-        let operations = OperationSet::default();
-        let entity_id = EntityId::from(EventId::from_genesis_parts(&None, &nonce, 0, &author, &operations));
-        let body = ankurah_proto::EventBody::Genesis { system: None, nonce, timestamp: 0, author, operations };
-        Event { entity_id, body, parent: Clock::default() }
+        Event::genesis_from_parts(nonce, 0, ankurah_proto::AuthorId::Unknown, OperationSet::default())
     }
 
     // ====================================================================

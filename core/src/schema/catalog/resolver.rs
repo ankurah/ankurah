@@ -60,7 +60,6 @@ pub trait ModelResolver {
 /// Canonical types for the bootstrap system properties, which have no catalog rows.
 pub(crate) fn system_property_value_type(property: SystemProperty) -> ValueType {
     match property {
-        SystemProperty::Item => ValueType::String,
         SystemProperty::Label => ValueType::String,
         SystemProperty::Name => ValueType::String,
         SystemProperty::MintedFor => ValueType::Ref,
@@ -75,7 +74,6 @@ pub(crate) fn system_property_value_type(property: SystemProperty) -> ValueType 
 
 pub(crate) fn resolve_system_property(model: SystemComponent, name: &str) -> Option<SystemProperty> {
     match (model, name) {
-        (SystemComponent::System, "item") => Some(SystemProperty::Item),
         (SystemComponent::Model, "label") => Some(SystemProperty::Label),
         (SystemComponent::Model, "name") => Some(SystemProperty::Name),
         (SystemComponent::Property, "name") => Some(SystemProperty::Name),
@@ -104,7 +102,7 @@ impl ModelResolver for CatalogManager {
 /// the catalog for any other component and while those bindings have not yet been populated.
 pub(crate) struct DescriptorResolver<'a> {
     pub schemas: &'a [&'static ComponentStructDescriptor],
-    pub epoch: SystemEpoch,
+    pub epoch: NodeEpoch,
     pub catalog: &'a CatalogManager,
 }
 
@@ -142,15 +140,9 @@ impl ModelResolver for DescriptorResolver<'_> {
 pub(crate) fn resolve_component_selection(
     schemas: &[&'static ComponentStructDescriptor],
     catalog: &CatalogManager,
-    epoch: Option<SystemEpoch>,
+    epoch: NodeEpoch,
     selection: Selection<Parsed>,
 ) -> Result<Selection<Resolved>, RetrievalError> {
-    // Before the node has a system epoch, only system models resolve, under the bootstrap epoch.
-    let epoch = match (epoch, schemas.iter().find(|schema| schema.system.is_none())) {
-        (Some(epoch), _) => epoch,
-        (None, None) => SystemEpoch::BOOTSTRAP,
-        (None, Some(schema)) => return Err(RetrievalError::UnboundDeclaration { label: schema.label.to_string() }),
-    };
     let components = schemas
         .iter()
         .map(|schema| Ok(QueryComponent { model: schema.bind_local(catalog, epoch)?, names: Some(ComponentNames::from(*schema)) }))
@@ -475,14 +467,13 @@ mod tests {
     #[test]
     fn system_properties_are_model_scoped() {
         let cases = [
-            (SystemComponent::System, "item", Some(SystemProperty::Item)),
             (SystemComponent::Model, "label", Some(SystemProperty::Label)),
             (SystemComponent::Model, "name", Some(SystemProperty::Name)),
             (SystemComponent::Property, "backend", Some(SystemProperty::Backend)),
             (SystemComponent::ModelProperty, "optional", Some(SystemProperty::Optional)),
             (SystemComponent::Model, "optional", None),
             (SystemComponent::Property, "label", None),
-            (SystemComponent::System, "name", None),
+            (SystemComponent::ModelProperty, "name", None),
         ];
         for (model, name, expected) in cases {
             assert_eq!(resolve_system_property(model, name), expected, "{model}.{name}");

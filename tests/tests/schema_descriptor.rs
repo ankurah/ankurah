@@ -14,7 +14,7 @@
 //! propertyid-resolution PR (successor notes in core/src/schema/catalog.rs).
 
 mod common;
-use ankurah::core::schema::ComponentDescriptorExt;
+use ankurah::core::schema::{ComponentDescriptorExt, NodeEpoch};
 use ankurah::property::{Json, Ref};
 use ankurah::proto;
 use ankurah::value::Value;
@@ -43,7 +43,7 @@ pub struct DescRef {
 async fn reference_get_binds_target_lazily_and_reuses_the_binding() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
     let ctx = server.context(DEFAULT_CONTEXT)?;
-    let epoch = server.system.system_epoch().unwrap();
+    let epoch = server.epoch();
     let missing = EntityId::random();
     let trx = ctx.begin();
     let source = trx.create(&DescRef { artist: Ref::new(missing) }).await?.id();
@@ -69,7 +69,7 @@ async fn reference_get_binds_target_lazily_and_reuses_the_binding() -> anyhow::R
     // Re-resolution would overwrite this catalog edit with the descriptor's original name.
     let client = ephemeral_sled_setup().await?;
     let _conn = LocalProcessConnection::new(&server, &client).await?;
-    client.system.wait_system_ready().await?;
+    client.wait_ready().await?;
     let mut declaration = proto::RegisterModel::from(DescArtist::descriptor());
     declaration.name = "Edited catalog name".into();
     assert!(matches!(
@@ -195,9 +195,9 @@ fn renamed_from_attribute_carries_the_hint() {
 // -- explicit id attributes --------------------------------------------------
 
 #[derive(Component, Debug, Serialize, Deserialize)]
-#[component(id = "vZqKP_1tCR_MDdYFyRSxWbT50g9IIwdlx_x48MKg_7g")]
+#[component(id = "nxyhsoeoEmARIf_KuaREhN09GykB9nMpVw9gtn6w7qA")]
 pub struct DescBound {
-    #[property(id = "zCJWxtnOAYDoDMIMN66hg5XXo5MLk5lbyJ7k3shBXuM")]
+    #[property(id = "vdSjL5TsdR6XDDK4qcp_eHP1pxdGeQfnqsy3SfpLhv4")]
     pub label: String,
     pub other: String,
 }
@@ -209,6 +209,20 @@ fn explicit_id_attributes_reflected() {
     assert_eq!(schema.explicit_id, Some(catalog.model), "model explicit id");
     assert_eq!(schema.properties[0].explicit_id, Some(catalog.properties[0]), "property explicit id");
     assert_eq!(schema.properties[1].explicit_id, None, "unbound field has no explicit id");
+}
+
+#[test]
+fn explicit_component_id_still_requires_its_implicit_property_in_each_epoch() {
+    let schema = DescBound::descriptor();
+    let epoch = NodeEpoch::allocate();
+    assert!(schema.resolved.get(epoch).is_ok());
+    assert!(schema.properties[0].resolved.get(epoch).is_ok());
+    assert!(schema.properties[1].resolved.get(epoch).is_err());
+    assert!(schema.needs_resolution(epoch));
+
+    schema.properties[1].resolved.set(epoch, proto::PropertyId::EntityId(EntityId::random()));
+    assert!(!schema.needs_resolution(epoch));
+    assert!(schema.needs_resolution(NodeEpoch::allocate()));
 }
 
 // -- RegisterModel::from conversion ------------------------------------------
@@ -273,7 +287,7 @@ async fn register_from_model_schema_end_to_end() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
     let client = ephemeral_sled_setup().await?;
     let _conn = LocalProcessConnection::new(&server, &client).await?;
-    client.system.wait_system_ready().await.unwrap();
+    client.wait_ready().await.unwrap();
 
     // The whole point: the request is built from the compiled schema, no
     // hand-written descriptors.

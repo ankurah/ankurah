@@ -83,20 +83,15 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
     let name = model.name();
     let name_str = name.to_string();
 
-    let system_tokens = match model.system() {
-        Some(system) => {
-            let variant = format_ident!("{}", <&str>::from(system));
-            quote! { ::core::option::Option::Some(#core_types::SystemComponent::#variant) }
-        }
+    let system = model.system().map(|system| {
+        let variant = format_ident!("{}", <&str>::from(system));
+        quote! { #core_types::SystemComponent::#variant }
+    });
+    let system_tokens = match &system {
+        Some(system) => quote! { ::core::option::Option::Some(#system) },
         None => quote! { ::core::option::Option::None },
     };
-    let model_resolved = match model.system() {
-        Some(system) => {
-            let variant = format_ident!("{}", <&str>::from(system));
-            quote! { #core_types::PerEpochOnceCell::Pinned(#core_types::ComponentId::System(#core_types::SystemComponent::#variant)) }
-        }
-        None => quote! { #core_types::PerEpochOnceCell::per_epoch() },
-    };
+    let (model_explicit_id, model_resolved) = id_tokens(core_types, quote!(#core_types::ComponentId), system, model.explicit_id())?;
 
     // A descriptor must also be available when this component has no Core view.
     let backends: Vec<_> = if let Some(core) = core {
@@ -117,7 +112,7 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
         let field_ident = field.ident.as_ref().expect("named field");
         let field_name = field_ident.to_string();
         let display_name = field_name.to_lowercase();
-        let field_resolved = match model.system() {
+        let system_property = match model.system() {
             Some(_) => {
                 let system = SystemProperty::from_name(&display_name).ok_or_else(|| {
                     syn::Error::new(
@@ -128,9 +123,9 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
                     )
                 })?;
                 let variant = format_ident!("{}", <&str>::from(system));
-                quote! { #core_types::PerEpochOnceCell::Pinned(#core_types::PropertyId::System(#core_types::SystemProperty::#variant)) }
+                Some(quote! { #core_types::SystemProperty::#variant })
             }
-            None => quote! { #core_types::PerEpochOnceCell::per_epoch() },
+            None => None,
         };
 
         let mapping = map_value_type(&field.ty);
@@ -162,7 +157,8 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
         if let Some(ref id) = explicit_id {
             validate_explicit_id(id).map_err(|msg| syn::Error::new(field.ty.span(), msg))?;
         }
-        let explicit_id_tokens = option_id_tokens(explicit_id.as_deref(), core_types)?;
+        let (explicit_id, field_resolved) =
+            id_tokens(core_types, quote!(#core_types::PropertyId), system_property, explicit_id.as_deref())?;
 
         let field_build_id = ulid::Ulid::new().to_bytes();
         let backend = &backends[index];
@@ -176,17 +172,11 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
                 renamed_from: #renamed_from_tokens,
                 value_type: #value_type,
                 optional: #optional,
-                explicit_id: #explicit_id_tokens,
+                explicit_id: #explicit_id,
                 build_id: [#(#field_build_id),*],
             }
         });
     }
-
-    let model_explicit_id = model.explicit_id();
-    if let Some(id) = model_explicit_id {
-        validate_explicit_id(id).map_err(|msg| syn::Error::new(name.span(), msg))?;
-    }
-    let model_explicit_id_tokens = option_id_tokens(model_explicit_id, core_types)?;
 
     let minted_tokens = match model.mint() {
         Some(mint) => {
@@ -228,7 +218,7 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
             name: #name_str,
             properties: &__ANKURAH_COMPONENT_PROPERTIES,
             system: #system_tokens,
-            explicit_id: #model_explicit_id_tokens,
+            explicit_id: #model_explicit_id,
             minted: #minted_tokens,
             build_id: [#(#model_build_id),*],
             must_understand: #must_understand,
@@ -291,16 +281,27 @@ fn option_str_tokens(value: Option<&str>) -> TokenStream {
     }
 }
 
-fn option_id_tokens(value: Option<&str>, core_types: &syn::Path) -> syn::Result<TokenStream> {
-    match value {
-        Some(value) => {
-            let bytes = ankurah_core_types::EntityId::from_base64(value)
-                .map_err(|error| syn::Error::new(proc_macro2::Span::call_site(), error))?
-                .to_bytes();
-            Ok(quote! { ::core::option::Option::Some(#core_types::EntityId::from_bytes([#(#bytes),*])) })
-        }
-        None => Ok(quote! { ::core::option::Option::None }),
+/// Emit the declaration's explicit ID and its initial binding together.
+fn id_tokens(
+    core_types: &syn::Path,
+    id_type: TokenStream,
+    system: Option<TokenStream>,
+    explicit_id: Option<&str>,
+) -> syn::Result<(TokenStream, TokenStream)> {
+    let cell = quote!(#core_types::PerEpochOnceCell);
+    let none = quote!(::core::option::Option::None);
+    if let Some(value) = explicit_id {
+        let bytes = ankurah_core_types::EntityId::from_base64(value)
+            .map_err(|error| syn::Error::new(proc_macro2::Span::call_site(), error))?
+            .to_bytes();
+        let id = quote!(#core_types::EntityId::from_bytes([#(#bytes),*]));
+        return Ok((quote!(::core::option::Option::Some(#id)), quote!(#cell::Pinned(#id_type::EntityId(#id)))));
     }
+    let resolved = match system {
+        Some(system) => quote!(#cell::Pinned(#id_type::System(#system))),
+        None => quote!(#cell::per_epoch()),
+    };
+    Ok((none, resolved))
 }
 
 /// Validate an explicit-id attribute value as a well-formed EntityId
@@ -319,9 +320,9 @@ mod tests {
     fn two_fields_cannot_initialize_the_same_property() {
         let input = syn::parse_quote! {
             struct Artist {
-                #[property(id = "U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w")]
+                #[property(id = "z8B3SGxSvI_arHVORRIuKDn7d6NR6euUXpaYrzyobNk")]
                 name: String,
-                #[property(id = "U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w")]
+                #[property(id = "z8B3SGxSvI_arHVORRIuKDn7d6NR6euUXpaYrzyobNk")]
                 alias: String,
             }
         };
@@ -332,8 +333,8 @@ mod tests {
     #[test]
     fn duplicate_property_ids_are_rejected() {
         let field: syn::Field = syn::parse_quote! {
-            #[property(id = "U9AKRMmNc52pRL0UT1dNclBHG5jrRc15boJg8KXYM2w")]
-            #[property(id = "pYrcDhSwEQ4NUD1eoAd9WKcc7gVf-UfNmbYJQzUggH4")]
+            #[property(id = "z8B3SGxSvI_arHVORRIuKDn7d6NR6euUXpaYrzyobNk")]
+            #[property(id = "mFVF9_-keyVdljeKx7B3Kf-C6wsIDahLjDrUwBJxFYQ")]
             name: String
         };
         let error = property_str_attr(&field.attrs, "id").unwrap_err();
