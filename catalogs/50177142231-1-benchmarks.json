@@ -1,0 +1,202 @@
+{
+  "observed": [
+    {
+      "id": "ankurah-core/event_dag",
+      "package": "ankurah-core",
+      "reason": "Cannot compile event_dag with this instrument/compiler; inspect durable diagnostics",
+      "status": "failed",
+      "target": "event_dag",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-digest-tree/digest",
+      "package": "ankurah-digest-tree",
+      "status": "discovered",
+      "target": "digest",
+      "workloads": [
+        {
+          "id": "ankurah-digest-tree/digest/ristretto255: a member's digest (its key made, its leaf hashed)",
+          "original_workload": "ristretto255: a member's digest (its key made, its leaf hashed)",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/ristretto255: a member's digest added to a node's, in memory",
+          "original_workload": "ristretto255: a member's digest added to a node's, in memory",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/ristretto255: a stored node row decoded",
+          "original_workload": "ristretto255: a stored node row decoded",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/ristretto255: a node row encoded",
+          "original_workload": "ristretto255: a node row encoded",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+          "original_workload": "ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/lthash16: a member's digest (its key made, its leaf hashed)",
+          "original_workload": "lthash16: a member's digest (its key made, its leaf hashed)",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/lthash16: a member's digest added to a node's, in memory",
+          "original_workload": "lthash16: a member's digest added to a node's, in memory",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/lthash16: a stored node row decoded",
+          "original_workload": "lthash16: a stored node row decoded",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/lthash16: a node row encoded",
+          "original_workload": "lthash16: a node row encoded",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/digest/lthash16: a node updated through its stored row (decoded, added to, encoded)",
+          "original_workload": "lthash16: a node updated through its stored row (decoded, added to, encoded)",
+          "unit": "ns"
+        }
+      ]
+    },
+    {
+      "id": "ankurah-digest-tree/tree",
+      "package": "ankurah-digest-tree",
+      "status": "discovered",
+      "target": "tree",
+      "workloads": [
+        {
+          "id": "ankurah-digest-tree/tree/create/1024 members",
+          "original_workload": "create/1024 members",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/tree/create/16384 members",
+          "original_workload": "create/16384 members",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a payload replaced under its key",
+          "original_workload": "commit, to a tree of 16,384 members/a payload replaced under its key",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a member moved to another key",
+          "original_workload": "commit, to a tree of 16,384 members/a member moved to another key",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a transaction of 100 changes",
+          "original_workload": "commit, to a tree of 16,384 members/a transaction of 100 changes",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-digest-tree/tree/commit, to a tree of 1,024 members/a transaction of 512 changes",
+          "original_workload": "commit, to a tree of 1,024 members/a transaction of 512 changes",
+          "unit": "ns"
+        }
+      ]
+    },
+    {
+      "id": "ankurah-tests/lane_perf",
+      "package": "ankurah-tests",
+      "reason": "Command '['/tmp/ankurah-measure-iqg9g7h4/target/release/deps/lane_perf-3973cb6bdd9cef9a', '--bench', '--warm-up-time', '1', '--measurement-time', '3', '--sample-size', '40', '--confidence-level', '0.95', '--noplot']' timed out after 1800 seconds",
+      "status": "failed",
+      "target": "lane_perf",
+      "workloads": [
+        {
+          "id": "single_writer_commit/durable_lww_overwrite",
+          "original_workload": "single_writer_commit/durable_lww_overwrite",
+          "unit": "ns"
+        },
+        {
+          "id": "commit_to_subscriber_latency/server_edit_to_client_change",
+          "original_workload": "commit_to_subscriber_latency/server_edit_to_client_change",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/fresh_fetch_snapshot/100",
+          "original_workload": "fresh_fetch_snapshot/100",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/fresh_fetch_snapshot/1000",
+          "original_workload": "fresh_fetch_snapshot/1000",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/fresh_fetch_snapshot/5000",
+          "original_workload": "fresh_fetch_snapshot/5000",
+          "unit": "ns"
+        },
+        {
+          "id": "bridge_catchup/100",
+          "original_workload": "bridge_catchup/100",
+          "unit": "ns"
+        },
+        {
+          "id": "bridge_catchup/1000",
+          "original_workload": "bridge_catchup/1000",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/bridge_catchup/5000",
+          "original_workload": "bridge_catchup/5000",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/subscription_establishment/10",
+          "original_workload": "subscription_establishment/10",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/subscription_establishment/100",
+          "original_workload": "subscription_establishment/100",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/subscription_establishment/1000",
+          "original_workload": "subscription_establishment/1000",
+          "unit": "ns"
+        }
+      ]
+    }
+  ],
+  "registered": [
+    {
+      "id": "ankurah-core/event_dag",
+      "package": "ankurah-core",
+      "status": "registered",
+      "target": "event_dag",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-digest-tree/digest",
+      "package": "ankurah-digest-tree",
+      "status": "registered",
+      "target": "digest",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-digest-tree/tree",
+      "package": "ankurah-digest-tree",
+      "status": "registered",
+      "target": "tree",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-tests/lane_perf",
+      "package": "ankurah-tests",
+      "status": "registered",
+      "target": "lane_perf",
+      "workloads": []
+    }
+  ]
+}
