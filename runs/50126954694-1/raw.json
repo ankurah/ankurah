@@ -1,0 +1,2318 @@
+{
+  "ankurah-digest-tree/digest/lthash16: a member's digest (its key made, its leaf hashed)": {
+    "benchmark": {
+      "directory_name": "lthash16_ a member's digest (its key made, its leaf hashed)",
+      "full_id": "lthash16: a member's digest (its key made, its leaf hashed)",
+      "function_id": null,
+      "group_id": "lthash16: a member's digest (its key made, its leaf hashed)",
+      "throughput": null,
+      "title": "lthash16: a member's digest (its key made, its leaf hashed)",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 436.3032286847338,
+          "upper_bound": 439.0513343496484
+        },
+        "point_estimate": 437.5251551649661,
+        "standard_error": 0.7065873600132211
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 435.53165121255347,
+          "upper_bound": 436.5917238328998
+        },
+        "point_estimate": 436.1014835266093,
+        "standard_error": 0.30957149663821604
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.739945078696407,
+          "upper_bound": 1.9992482851826041
+        },
+        "point_estimate": 1.3195586261214332,
+        "standard_error": 0.3198294654978658
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 436.2290322896986,
+          "upper_bound": 441.1107820817612
+        },
+        "point_estimate": 438.4053985337761,
+        "standard_error": 1.258603452558876
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 1.5161414488473326,
+          "upper_bound": 6.404396281812158
+        },
+        "point_estimate": 4.519925929668176,
+        "standard_error": 1.1889870414610872
+      }
+    },
+    "sample": {
+      "iters": [
+        8412.0,
+        16824.0,
+        25236.0,
+        33648.0,
+        42060.0,
+        50472.0,
+        58884.0,
+        67296.0,
+        75708.0,
+        84120.0,
+        92532.0,
+        100944.0,
+        109356.0,
+        117768.0,
+        126180.0,
+        134592.0,
+        143004.0,
+        151416.0,
+        159828.0,
+        168240.0,
+        176652.0,
+        185064.0,
+        193476.0,
+        201888.0,
+        210300.0,
+        218712.0,
+        227124.0,
+        235536.0,
+        243948.0,
+        252360.0,
+        260772.0,
+        269184.0,
+        277596.0,
+        286008.0,
+        294420.0,
+        302832.0,
+        311244.0,
+        319656.0,
+        328068.0,
+        336480.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3670613.0,
+        7321717.0,
+        10977307.0,
+        14682914.0,
+        18310342.0,
+        21978852.0,
+        25624167.0,
+        29258395.0,
+        32961798.0,
+        36596477.0,
+        40562896.0,
+        44532952.0,
+        48015621.0,
+        51331469.0,
+        54912987.0,
+        58769772.0,
+        62425843.0,
+        65956365.0,
+        70267486.0,
+        73584124.0,
+        77192633.0,
+        80738509.0,
+        84532568.0,
+        88129620.0,
+        91767234.0,
+        95525649.0,
+        103587363.0,
+        105734576.0,
+        107219679.0,
+        109887638.0,
+        113603990.0,
+        117103806.0,
+        120704103.0,
+        124439894.0,
+        128269528.0,
+        131728020.0,
+        135669954.0,
+        139347487.0,
+        143476754.0,
+        151846123.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/lthash16: a member's digest added to a node's, in memory": {
+    "benchmark": {
+      "directory_name": "lthash16_ a member's digest added to a node's, in memory",
+      "full_id": "lthash16: a member's digest added to a node's, in memory",
+      "function_id": null,
+      "group_id": "lthash16: a member's digest added to a node's, in memory",
+      "throughput": null,
+      "title": "lthash16: a member's digest added to a node's, in memory",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 150.00538445794038,
+          "upper_bound": 163.11970035396274
+        },
+        "point_estimate": 154.63204044968472,
+        "standard_error": 3.9144720522115692
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 149.3571057804353,
+          "upper_bound": 150.5586275438741
+        },
+        "point_estimate": 149.79480869549764,
+        "standard_error": 0.2898961053001549
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.4929762496870563,
+          "upper_bound": 1.747897372081335
+        },
+        "point_estimate": 1.076751932447405,
+        "standard_error": 0.3047894911408613
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 149.68848543852846,
+          "upper_bound": 152.9517198158971
+        },
+        "point_estimate": 150.88190428731482,
+        "standard_error": 0.8578707085670371
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 1.1337628651718508,
+          "upper_bound": 42.24856337343362
+        },
+        "point_estimate": 25.152823358926877,
+        "standard_error": 14.166271560622967
+      }
+    },
+    "sample": {
+      "iters": [
+        24274.0,
+        48548.0,
+        72822.0,
+        97096.0,
+        121370.0,
+        145644.0,
+        169918.0,
+        194192.0,
+        218466.0,
+        242740.0,
+        267014.0,
+        291288.0,
+        315562.0,
+        339836.0,
+        364110.0,
+        388384.0,
+        412658.0,
+        436932.0,
+        461206.0,
+        485480.0,
+        509754.0,
+        534028.0,
+        558302.0,
+        582576.0,
+        606850.0,
+        631124.0,
+        655398.0,
+        679672.0,
+        703946.0,
+        728220.0,
+        752494.0,
+        776768.0,
+        801042.0,
+        825316.0,
+        849590.0,
+        873864.0,
+        898138.0,
+        922412.0,
+        946686.0,
+        970960.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3654929.0,
+        7251882.0,
+        10965960.0,
+        14617565.0,
+        18168949.0,
+        21749315.0,
+        25469513.0,
+        29396634.0,
+        37063122.0,
+        74848524.0,
+        40607334.0,
+        43612421.0,
+        47841478.0,
+        51196345.0,
+        54582198.0,
+        58545724.0,
+        61841371.0,
+        65232922.0,
+        68906954.0,
+        72458968.0,
+        76053211.0,
+        79690248.0,
+        83452081.0,
+        87228256.0,
+        90407457.0,
+        95157972.0,
+        99766073.0,
+        102224364.0,
+        105730845.0,
+        112413352.0,
+        116314805.0,
+        115984551.0,
+        119229530.0,
+        122741649.0,
+        126876672.0,
+        130263854.0,
+        133847231.0,
+        139924912.0,
+        141205480.0,
+        144741582.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/lthash16: a node row encoded": {
+    "benchmark": {
+      "directory_name": "lthash16_ a node row encoded",
+      "full_id": "lthash16: a node row encoded",
+      "function_id": null,
+      "group_id": "lthash16: a node row encoded",
+      "throughput": null,
+      "title": "lthash16: a node row encoded",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 65.70887119047795,
+          "upper_bound": 66.11129982732025
+        },
+        "point_estimate": 65.89076797785307,
+        "standard_error": 0.10341935883515604
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 65.58477803522663,
+          "upper_bound": 65.7767075582139
+        },
+        "point_estimate": 65.62897305486419,
+        "standard_error": 0.04674245676551413
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.07516927507856522,
+          "upper_bound": 0.31201345508265277
+        },
+        "point_estimate": 0.17339938516169712,
+        "standard_error": 0.05969603164231892
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 65.66071231619098,
+          "upper_bound": 66.09537781288921
+        },
+        "point_estimate": 65.83649039564558,
+        "standard_error": 0.11335639580869875
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.25575633875305437,
+          "upper_bound": 0.9010925801033352
+        },
+        "point_estimate": 0.6606547781681908,
+        "standard_error": 0.1545944607360465
+      }
+    },
+    "sample": {
+      "iters": [
+        55446.0,
+        110892.0,
+        166338.0,
+        221784.0,
+        277230.0,
+        332676.0,
+        388122.0,
+        443568.0,
+        499014.0,
+        554460.0,
+        609906.0,
+        665352.0,
+        720798.0,
+        776244.0,
+        831690.0,
+        887136.0,
+        942582.0,
+        998028.0,
+        1053474.0,
+        1108920.0,
+        1164366.0,
+        1219812.0,
+        1275258.0,
+        1330704.0,
+        1386150.0,
+        1441596.0,
+        1497042.0,
+        1552488.0,
+        1607934.0,
+        1663380.0,
+        1718826.0,
+        1774272.0,
+        1829718.0,
+        1885164.0,
+        1940610.0,
+        1996056.0,
+        2051502.0,
+        2106948.0,
+        2162394.0,
+        2217840.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3653836.0,
+        7250737.0,
+        10907878.0,
+        14567073.0,
+        18194530.0,
+        21984460.0,
+        25569874.0,
+        29080036.0,
+        32699553.0,
+        36380844.0,
+        40241836.0,
+        44145321.0,
+        49179271.0,
+        52646809.0,
+        54698843.0,
+        58097718.0,
+        61818217.0,
+        65470074.0,
+        69615453.0,
+        72746405.0,
+        76324900.0,
+        79914722.0,
+        83632609.0,
+        87352638.0,
+        90970552.0,
+        95502556.0,
+        98187344.0,
+        101820922.0,
+        105445046.0,
+        110637556.0,
+        116841179.0,
+        116771043.0,
+        120368197.0,
+        123587311.0,
+        127129492.0,
+        131118786.0,
+        134769020.0,
+        138738154.0,
+        141642503.0,
+        145224935.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/lthash16: a node updated through its stored row (decoded, added to, encoded)": {
+    "benchmark": {
+      "directory_name": "lthash16_ a node updated through its stored row (decoded, added ",
+      "full_id": "lthash16: a node updated through its stored row (decoded, added to, encoded)",
+      "function_id": null,
+      "group_id": "lthash16: a node updated through its stored row (decoded, added to, encoded)",
+      "throughput": null,
+      "title": "lthash16: a node updated through its stored row (decoded, added to, encoded)",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 159.77510901942307,
+          "upper_bound": 163.40801063891868
+        },
+        "point_estimate": 161.23056438503832,
+        "standard_error": 0.9642406920643944
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 159.2248053299566,
+          "upper_bound": 159.5988996594184
+        },
+        "point_estimate": 159.4029814679481,
+        "standard_error": 0.1036312536122513
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.28252212431276624,
+          "upper_bound": 0.897416464563511
+        },
+        "point_estimate": 0.48735624689673984,
+        "standard_error": 0.1702339592321731
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 159.46707157874056,
+          "upper_bound": 165.88864641134342
+        },
+        "point_estimate": 161.92031899282256,
+        "standard_error": 1.7151595272212528
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 1.2744730383262923,
+          "upper_bound": 9.93959684352875
+        },
+        "point_estimate": 6.209377730008445,
+        "standard_error": 2.619759004375178
+      }
+    },
+    "sample": {
+      "iters": [
+        22902.0,
+        45804.0,
+        68706.0,
+        91608.0,
+        114510.0,
+        137412.0,
+        160314.0,
+        183216.0,
+        206118.0,
+        229020.0,
+        251922.0,
+        274824.0,
+        297726.0,
+        320628.0,
+        343530.0,
+        366432.0,
+        389334.0,
+        412236.0,
+        435138.0,
+        458040.0,
+        480942.0,
+        503844.0,
+        526746.0,
+        549648.0,
+        572550.0,
+        595452.0,
+        618354.0,
+        641256.0,
+        664158.0,
+        687060.0,
+        709962.0,
+        732864.0,
+        755766.0,
+        778668.0,
+        801570.0,
+        824472.0,
+        847374.0,
+        870276.0,
+        893178.0,
+        916080.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3912299.0,
+        7352095.0,
+        10993886.0,
+        14613424.0,
+        18395305.0,
+        21941783.0,
+        25542222.0,
+        29186616.0,
+        32845002.0,
+        36522427.0,
+        40226032.0,
+        44647097.0,
+        47375902.0,
+        51788495.0,
+        54697631.0,
+        58349597.0,
+        61946130.0,
+        67129195.0,
+        69361310.0,
+        73013978.0,
+        76696300.0,
+        80151360.0,
+        83768494.0,
+        87488741.0,
+        91074849.0,
+        94778904.0,
+        98629804.0,
+        102105479.0,
+        105605671.0,
+        109151252.0,
+        115302627.0,
+        143726059.0,
+        127841363.0,
+        124210603.0,
+        127436492.0,
+        135370117.0,
+        134539233.0,
+        138318027.0,
+        141798991.0,
+        146706928.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/lthash16: a stored node row decoded": {
+    "benchmark": {
+      "directory_name": "lthash16_ a stored node row decoded",
+      "full_id": "lthash16: a stored node row decoded",
+      "function_id": null,
+      "group_id": "lthash16: a stored node row decoded",
+      "throughput": null,
+      "title": "lthash16: a stored node row decoded",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 42.78021537273237,
+          "upper_bound": 43.37981960560494
+        },
+        "point_estimate": 43.06618003253068,
+        "standard_error": 0.1532415276039851
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 42.38239153257327,
+          "upper_bound": 42.84206399651639
+        },
+        "point_estimate": 42.56727836592226,
+        "standard_error": 0.12535529451039007
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.10276653839030207,
+          "upper_bound": 0.7294820245341157
+        },
+        "point_estimate": 0.34853660295204186,
+        "standard_error": 0.1691163214500974
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 42.44627222081456,
+          "upper_bound": 43.006290701549844
+        },
+        "point_estimate": 42.670602455317,
+        "standard_error": 0.14924969515801967
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.7290871917124612,
+          "upper_bound": 1.1377795973626563
+        },
+        "point_estimate": 0.9781715283296216,
+        "standard_error": 0.10415494303560706
+      }
+    },
+    "sample": {
+      "iters": [
+        83622.0,
+        167244.0,
+        250866.0,
+        334488.0,
+        418110.0,
+        501732.0,
+        585354.0,
+        668976.0,
+        752598.0,
+        836220.0,
+        919842.0,
+        1003464.0,
+        1087086.0,
+        1170708.0,
+        1254330.0,
+        1337952.0,
+        1421574.0,
+        1505196.0,
+        1588818.0,
+        1672440.0,
+        1756062.0,
+        1839684.0,
+        1923306.0,
+        2006928.0,
+        2090550.0,
+        2174172.0,
+        2257794.0,
+        2341416.0,
+        2425038.0,
+        2508660.0,
+        2592282.0,
+        2675904.0,
+        2759526.0,
+        2843148.0,
+        2926770.0,
+        3010392.0,
+        3094014.0,
+        3177636.0,
+        3261258.0,
+        3344880.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3803903.0,
+        7453183.0,
+        11228813.0,
+        14978594.0,
+        18682647.0,
+        22363965.0,
+        25995007.0,
+        29358054.0,
+        32468431.0,
+        35538776.0,
+        39176639.0,
+        42879328.0,
+        46365342.0,
+        49739226.0,
+        53364139.0,
+        57573493.0,
+        60930202.0,
+        63799053.0,
+        68538849.0,
+        75047796.0,
+        75128247.0,
+        77960484.0,
+        81450864.0,
+        84936837.0,
+        88558223.0,
+        92025148.0,
+        95628940.0,
+        99536309.0,
+        102596669.0,
+        106076012.0,
+        109812393.0,
+        113285747.0,
+        116902648.0,
+        120411366.0,
+        123886903.0,
+        128396782.0,
+        132495099.0,
+        134680428.0,
+        145491582.0,
+        141759156.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/ristretto255: a member's digest (its key made, its leaf hashed)": {
+    "benchmark": {
+      "directory_name": "ristretto255_ a member's digest (its key made, its leaf hashed)",
+      "full_id": "ristretto255: a member's digest (its key made, its leaf hashed)",
+      "function_id": null,
+      "group_id": "ristretto255: a member's digest (its key made, its leaf hashed)",
+      "throughput": null,
+      "title": "ristretto255: a member's digest (its key made, its leaf hashed)",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 6575.202794810081,
+          "upper_bound": 6602.87808190832
+        },
+        "point_estimate": 6586.844289533346,
+        "standard_error": 7.194882819146632
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 6567.846299883171,
+          "upper_bound": 6578.493394006599
+        },
+        "point_estimate": 6573.051958433254,
+        "standard_error": 3.234011031821275
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 7.718844696187909,
+          "upper_bound": 23.583126318672782
+        },
+        "point_estimate": 14.488848911209976,
+        "standard_error": 4.163483635282079
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 6574.1508440272655,
+          "upper_bound": 6628.962054272815
+        },
+        "point_estimate": 6596.649544104554,
+        "standard_error": 14.477212220742802
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 16.10260116445984,
+          "upper_bound": 71.22707298365708
+        },
+        "point_estimate": 46.11609467318437,
+        "standard_error": 16.25738360419241
+      }
+    },
+    "sample": {
+      "iters": [
+        556.0,
+        1112.0,
+        1668.0,
+        2224.0,
+        2780.0,
+        3336.0,
+        3892.0,
+        4448.0,
+        5004.0,
+        5560.0,
+        6116.0,
+        6672.0,
+        7228.0,
+        7784.0,
+        8340.0,
+        8896.0,
+        9452.0,
+        10008.0,
+        10564.0,
+        11120.0,
+        11676.0,
+        12232.0,
+        12788.0,
+        13344.0,
+        13900.0,
+        14456.0,
+        15012.0,
+        15568.0,
+        16124.0,
+        16680.0,
+        17236.0,
+        17792.0,
+        18348.0,
+        18904.0,
+        19460.0,
+        20016.0,
+        20572.0,
+        21128.0,
+        21684.0,
+        22240.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3666051.0,
+        7294226.0,
+        10963872.0,
+        14608071.0,
+        18281934.0,
+        21929789.0,
+        25553606.0,
+        29195932.0,
+        32891488.0,
+        36753095.0,
+        40500378.0,
+        43781189.0,
+        47473690.0,
+        51072760.0,
+        54842088.0,
+        58421689.0,
+        62373803.0,
+        65814974.0,
+        69515478.0,
+        73445408.0,
+        76788081.0,
+        80313370.0,
+        83994284.0,
+        87602228.0,
+        92260266.0,
+        95161163.0,
+        98448433.0,
+        102257129.0,
+        106496637.0,
+        109414820.0,
+        113723211.0,
+        116914045.0,
+        120411542.0,
+        126319416.0,
+        132855818.0,
+        131458420.0,
+        135676344.0,
+        138668749.0,
+        142273328.0,
+        146442398.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/ristretto255: a member's digest added to a node's, in memory": {
+    "benchmark": {
+      "directory_name": "ristretto255_ a member's digest added to a node's, in memory",
+      "full_id": "ristretto255: a member's digest added to a node's, in memory",
+      "function_id": null,
+      "group_id": "ristretto255: a member's digest added to a node's, in memory",
+      "throughput": null,
+      "title": "ristretto255: a member's digest added to a node's, in memory",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 136.4973050315129,
+          "upper_bound": 136.94099005780507
+        },
+        "point_estimate": 136.66380110854476,
+        "standard_error": 0.12386652927045118
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 136.4650145068129,
+          "upper_bound": 136.62839320010403
+        },
+        "point_estimate": 136.579230362079,
+        "standard_error": 0.052517569787858404
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.1312341132166132,
+          "upper_bound": 0.256681971781923
+        },
+        "point_estimate": 0.18906881877948434,
+        "standard_error": 0.029036986532279447
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 136.5625163302541,
+          "upper_bound": 137.6955293677728
+        },
+        "point_estimate": 136.95427797569656,
+        "standard_error": 0.326028428435276
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 0.14829358446972604,
+          "upper_bound": 1.3193345182024274
+        },
+        "point_estimate": 0.7925332188356551,
+        "standard_error": 0.398954005995378
+      }
+    },
+    "sample": {
+      "iters": [
+        26728.0,
+        53456.0,
+        80184.0,
+        106912.0,
+        133640.0,
+        160368.0,
+        187096.0,
+        213824.0,
+        240552.0,
+        267280.0,
+        294008.0,
+        320736.0,
+        347464.0,
+        374192.0,
+        400920.0,
+        427648.0,
+        454376.0,
+        481104.0,
+        507832.0,
+        534560.0,
+        561288.0,
+        588016.0,
+        614744.0,
+        641472.0,
+        668200.0,
+        694928.0,
+        721656.0,
+        748384.0,
+        775112.0,
+        801840.0,
+        828568.0,
+        855296.0,
+        882024.0,
+        908752.0,
+        935480.0,
+        962208.0,
+        988936.0,
+        1015664.0,
+        1042392.0,
+        1069120.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3642722.0,
+        7290822.0,
+        10965083.0,
+        14602397.0,
+        18195540.0,
+        21838901.0,
+        25523659.0,
+        29215909.0,
+        32784604.0,
+        36467859.0,
+        40089226.0,
+        43767143.0,
+        47491333.0,
+        51078607.0,
+        54677730.0,
+        58467523.0,
+        62065774.0,
+        65668003.0,
+        69428609.0,
+        72827197.0,
+        76683994.0,
+        80208340.0,
+        83998774.0,
+        87538253.0,
+        91197860.0,
+        94992421.0,
+        99026284.0,
+        102128505.0,
+        105994843.0,
+        109436108.0,
+        113243954.0,
+        116947124.0,
+        120495452.0,
+        124112923.0,
+        127903136.0,
+        131511815.0,
+        135084650.0,
+        138761491.0,
+        142229117.0,
+        151175675.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/ristretto255: a node row encoded": {
+    "benchmark": {
+      "directory_name": "ristretto255_ a node row encoded",
+      "full_id": "ristretto255: a node row encoded",
+      "function_id": null,
+      "group_id": "ristretto255: a node row encoded",
+      "throughput": null,
+      "title": "ristretto255: a node row encoded",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3022.6275848566456,
+          "upper_bound": 3039.144327861784
+        },
+        "point_estimate": 3030.022413092919,
+        "standard_error": 4.245286772637107
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3017.0955389519822,
+          "upper_bound": 3023.701136983809
+        },
+        "point_estimate": 3020.7256237408956,
+        "standard_error": 1.95376951540521
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3.931053976195067,
+          "upper_bound": 12.70269726642311
+        },
+        "point_estimate": 7.428785818430516,
+        "standard_error": 2.3310379666209267
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3019.773037235085,
+          "upper_bound": 3026.9226089499657
+        },
+        "point_estimate": 3022.8393739346043,
+        "standard_error": 1.8344426390726338
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 12.191901376540498,
+          "upper_bound": 38.39672596744225
+        },
+        "point_estimate": 27.151115842505302,
+        "standard_error": 6.757776860259087
+      }
+    },
+    "sample": {
+      "iters": [
+        1195.0,
+        2390.0,
+        3585.0,
+        4780.0,
+        5975.0,
+        7170.0,
+        8365.0,
+        9560.0,
+        10755.0,
+        11950.0,
+        13145.0,
+        14340.0,
+        15535.0,
+        16730.0,
+        17925.0,
+        19120.0,
+        20315.0,
+        21510.0,
+        22705.0,
+        23900.0,
+        25095.0,
+        26290.0,
+        27485.0,
+        28680.0,
+        29875.0,
+        31070.0,
+        32265.0,
+        33460.0,
+        34655.0,
+        35850.0,
+        37045.0,
+        38240.0,
+        39435.0,
+        40630.0,
+        41825.0,
+        43020.0,
+        44215.0,
+        45410.0,
+        46605.0,
+        47800.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3625079.0,
+        7245270.0,
+        10815535.0,
+        14454666.0,
+        17991031.0,
+        22034712.0,
+        25199926.0,
+        28768900.0,
+        33344866.0,
+        36942824.0,
+        41329684.0,
+        43697673.0,
+        46853433.0,
+        50579073.0,
+        54341059.0,
+        57655177.0,
+        61249780.0,
+        64984875.0,
+        68504094.0,
+        72091446.0,
+        75698969.0,
+        79569117.0,
+        83098522.0,
+        87115352.0,
+        90461029.0,
+        93893947.0,
+        97450112.0,
+        100951664.0,
+        104550773.0,
+        108163253.0,
+        112838029.0,
+        115277885.0,
+        119577584.0,
+        122780675.0,
+        126281006.0,
+        129914136.0,
+        133647950.0,
+        136996911.0,
+        140423449.0,
+        144252507.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/ristretto255: a node updated through its stored row (decoded, added to, encoded)": {
+    "benchmark": {
+      "directory_name": "ristretto255_ a node updated through its stored row (decoded, ad",
+      "full_id": "ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+      "function_id": null,
+      "group_id": "ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+      "throughput": null,
+      "title": "ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 6188.962293351446,
+          "upper_bound": 6246.945578725231
+        },
+        "point_estimate": 6214.520234649536,
+        "standard_error": 14.89339101116742
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 6178.320220338983,
+          "upper_bound": 6189.239056742816
+        },
+        "point_estimate": 6182.339863102999,
+        "standard_error": 2.666551100770116
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 9.373784767258973,
+          "upper_bound": 23.903560557037938
+        },
+        "point_estimate": 16.24406905645986,
+        "standard_error": 3.8001542037441363
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 6180.368278457086,
+          "upper_bound": 6192.624547691804
+        },
+        "point_estimate": 6185.741874052639,
+        "standard_error": 3.1154897493041505
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 27.754839770495888,
+          "upper_bound": 134.9205883364674
+        },
+        "point_estimate": 95.22320493722067,
+        "standard_error": 25.758415957688747
+      }
+    },
+    "sample": {
+      "iters": [
+        590.0,
+        1180.0,
+        1770.0,
+        2360.0,
+        2950.0,
+        3540.0,
+        4130.0,
+        4720.0,
+        5310.0,
+        5900.0,
+        6490.0,
+        7080.0,
+        7670.0,
+        8260.0,
+        8850.0,
+        9440.0,
+        10030.0,
+        10620.0,
+        11210.0,
+        11800.0,
+        12390.0,
+        12980.0,
+        13570.0,
+        14160.0,
+        14750.0,
+        15340.0,
+        15930.0,
+        16520.0,
+        17110.0,
+        17700.0,
+        18290.0,
+        18880.0,
+        19470.0,
+        20060.0,
+        20650.0,
+        21240.0,
+        21830.0,
+        22420.0,
+        23010.0,
+        23600.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3637878.0,
+        7289447.0,
+        10920364.0,
+        14616200.0,
+        18255590.0,
+        23128205.0,
+        27233760.0,
+        30455880.0,
+        33452959.0,
+        36687618.0,
+        40074396.0,
+        43685224.0,
+        47346888.0,
+        51049013.0,
+        55084482.0,
+        59159871.0,
+        61980124.0,
+        65659896.0,
+        69815486.0,
+        73185680.0,
+        76622894.0,
+        80209625.0,
+        84000234.0,
+        87571212.0,
+        91142359.0,
+        94832115.0,
+        98333076.0,
+        102313111.0,
+        105540679.0,
+        109175103.0,
+        112853852.0,
+        116509173.0,
+        120126561.0,
+        124097637.0,
+        127545625.0,
+        131736363.0,
+        135004538.0,
+        138815845.0,
+        142246395.0,
+        145609935.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/digest/ristretto255: a stored node row decoded": {
+    "benchmark": {
+      "directory_name": "ristretto255_ a stored node row decoded",
+      "full_id": "ristretto255: a stored node row decoded",
+      "function_id": null,
+      "group_id": "ristretto255: a stored node row decoded",
+      "throughput": null,
+      "title": "ristretto255: a stored node row decoded",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3033.0009057352354,
+          "upper_bound": 3096.2191021180984
+        },
+        "point_estimate": 3055.654093548902,
+        "standard_error": 18.36398426390315
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3030.3844870725607,
+          "upper_bound": 3033.355838068991
+        },
+        "point_estimate": 3032.188978522971,
+        "standard_error": 0.8716903821904519
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 2.625715100265323,
+          "upper_bound": 6.121317473925756
+        },
+        "point_estimate": 3.8572512324127346,
+        "standard_error": 0.871511579367645
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3035.1935564872592,
+          "upper_bound": 3197.05708241344
+        },
+        "point_estimate": 3089.881409379843,
+        "standard_error": 47.249856034990174
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 8.59050746370921,
+          "upper_bound": 196.98024582626294
+        },
+        "point_estimate": 117.73571335559087,
+        "standard_error": 63.96300812923812
+      }
+    },
+    "sample": {
+      "iters": [
+        1199.0,
+        2398.0,
+        3597.0,
+        4796.0,
+        5995.0,
+        7194.0,
+        8393.0,
+        9592.0,
+        10791.0,
+        11990.0,
+        13189.0,
+        14388.0,
+        15587.0,
+        16786.0,
+        17985.0,
+        19184.0,
+        20383.0,
+        21582.0,
+        22781.0,
+        23980.0,
+        25179.0,
+        26378.0,
+        27577.0,
+        28776.0,
+        29975.0,
+        31174.0,
+        32373.0,
+        33572.0,
+        34771.0,
+        35970.0,
+        37169.0,
+        38368.0,
+        39567.0,
+        40766.0,
+        41965.0,
+        43164.0,
+        44363.0,
+        45562.0,
+        46761.0,
+        47960.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3629690.0,
+        7277508.0,
+        10916022.0,
+        14506262.0,
+        18167180.0,
+        21781797.0,
+        25467403.0,
+        29035419.0,
+        32692922.0,
+        36332748.0,
+        39938912.0,
+        43610365.0,
+        47211492.0,
+        50865109.0,
+        54465586.0,
+        58097530.0,
+        61712307.0,
+        65347746.0,
+        69820670.0,
+        75438382.0,
+        76442468.0,
+        79996144.0,
+        83643881.0,
+        87223726.0,
+        90843031.0,
+        94487974.0,
+        98184025.0,
+        101844311.0,
+        105434472.0,
+        110470396.0,
+        114179405.0,
+        116269632.0,
+        119992092.0,
+        123727522.0,
+        127281127.0,
+        130878638.0,
+        134586287.0,
+        138378022.0,
+        176312408.0,
+        145933079.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/tree/commit, to a tree of 1,024 members/a transaction of 512 changes": {
+    "benchmark": {
+      "directory_name": "commit, to a tree of 1,024 members/a transaction of 512 changes",
+      "full_id": "commit, to a tree of 1,024 members/a transaction of 512 changes",
+      "function_id": "a transaction of 512 changes",
+      "group_id": "commit, to a tree of 1,024 members",
+      "throughput": {
+        "Elements": 512
+      },
+      "title": "commit, to a tree of 1,024 members/a transaction of 512 changes",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 4997576.310555553,
+          "upper_bound": 5083543.504930555
+        },
+        "point_estimate": 5036578.941666666,
+        "standard_error": 22048.38324829186
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 4978791.166666667,
+          "upper_bound": 5033877.666666666
+        },
+        "point_estimate": 5012213.277777778,
+        "standard_error": 16309.567286757008
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 50498.97566763137,
+          "upper_bound": 123936.69694468277
+        },
+        "point_estimate": 92895.76075077149,
+        "standard_error": 19432.47867741382
+      },
+      "slope": null,
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 75973.6550957911,
+          "upper_bound": 202313.03227274696
+        },
+        "point_estimate": 141163.3251744057,
+        "standard_error": 34862.33890550195
+      }
+    },
+    "sample": {
+      "iters": [
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0,
+        9.0
+      ],
+      "sampling_mode": "Flat",
+      "times": [
+        45708787.0,
+        48213217.0,
+        45204737.0,
+        45321194.0,
+        45127181.0,
+        45125409.0,
+        45094430.0,
+        44867507.0,
+        46615698.0,
+        45806103.0,
+        46210845.0,
+        46696939.0,
+        45491511.0,
+        45181712.0,
+        45288604.0,
+        45247774.0,
+        45709739.0,
+        44578363.0,
+        44513644.0,
+        44775371.0,
+        44333393.0,
+        44891784.0,
+        43687387.0,
+        44412752.0,
+        44777912.0,
+        44981250.0,
+        44007810.0,
+        46505733.0,
+        45847611.0,
+        44864102.0,
+        44580375.0,
+        44326511.0,
+        44607946.0,
+        45963362.0,
+        50913922.0,
+        46263766.0,
+        44584993.0,
+        43671523.0,
+        44327193.0,
+        44840329.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a member moved to another key": {
+    "benchmark": {
+      "directory_name": "commit, to a tree of 16,384 members/a member moved to another key",
+      "full_id": "commit, to a tree of 16,384 members/a member moved to another key",
+      "function_id": "a member moved to another key",
+      "group_id": "commit, to a tree of 16,384 members",
+      "throughput": {
+        "Elements": 1
+      },
+      "title": "commit, to a tree of 16,384 members/a member moved to another key",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 37106.79130541774,
+          "upper_bound": 38124.667677034915
+        },
+        "point_estimate": 37620.59518244577,
+        "standard_error": 258.892707622144
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 37031.15731292517,
+          "upper_bound": 38244.59597163041
+        },
+        "point_estimate": 37856.86608251996,
+        "standard_error": 298.17485891352527
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 1046.1598289059348,
+          "upper_bound": 2158.2871001981493
+        },
+        "point_estimate": 1632.4864692736016,
+        "standard_error": 278.68464552739
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 36753.79960340544,
+          "upper_bound": 38457.14688479337
+        },
+        "point_estimate": 37633.28300287595,
+        "standard_error": 435.810174016389
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 1267.710106955562,
+          "upper_bound": 1990.5130204849797
+        },
+        "point_estimate": 1658.123890284155,
+        "standard_error": 184.26201743589792
+      }
+    },
+    "sample": {
+      "iters": [
+        98.0,
+        196.0,
+        294.0,
+        392.0,
+        490.0,
+        588.0,
+        686.0,
+        784.0,
+        882.0,
+        980.0,
+        1078.0,
+        1176.0,
+        1274.0,
+        1372.0,
+        1470.0,
+        1568.0,
+        1666.0,
+        1764.0,
+        1862.0,
+        1960.0,
+        2058.0,
+        2156.0,
+        2254.0,
+        2352.0,
+        2450.0,
+        2548.0,
+        2646.0,
+        2744.0,
+        2842.0,
+        2940.0,
+        3038.0,
+        3136.0,
+        3234.0,
+        3332.0,
+        3430.0,
+        3528.0,
+        3626.0,
+        3724.0,
+        3822.0,
+        3920.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3737092.0,
+        7358971.0,
+        11110324.0,
+        14965354.0,
+        18909368.0,
+        22808305.0,
+        26800211.0,
+        30722714.0,
+        34080723.0,
+        37072971.0,
+        39308135.0,
+        46168413.0,
+        44811715.0,
+        49013268.0,
+        54184625.0,
+        56431417.0,
+        61375682.0,
+        66679129.0,
+        66960554.0,
+        72930608.0,
+        71755884.0,
+        79283800.0,
+        85390919.0,
+        89446232.0,
+        96385718.0,
+        97469004.0,
+        100413139.0,
+        104919723.0,
+        97230795.0,
+        105758699.0,
+        123219982.0,
+        130612343.0,
+        117839128.0,
+        120102766.0,
+        133686844.0,
+        139171986.0,
+        140972614.0,
+        145756557.0,
+        129708949.0,
+        145831940.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a payload replaced under its key": {
+    "benchmark": {
+      "directory_name": "commit, to a tree of 16,384 members/a payload replaced under its key",
+      "full_id": "commit, to a tree of 16,384 members/a payload replaced under its key",
+      "function_id": "a payload replaced under its key",
+      "group_id": "commit, to a tree of 16,384 members",
+      "throughput": {
+        "Elements": 1
+      },
+      "title": "commit, to a tree of 16,384 members/a payload replaced under its key",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 17773.035246629126,
+          "upper_bound": 18384.691977080107
+        },
+        "point_estimate": 18067.57782301488,
+        "standard_error": 156.6532856754333
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 17377.241706161138,
+          "upper_bound": 17805.370756538527
+        },
+        "point_estimate": 17467.192831753557,
+        "standard_error": 125.01352040936433
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 72.9899061215703,
+          "upper_bound": 707.9483708384568
+        },
+        "point_estimate": 203.9268603512662,
+        "standard_error": 175.84270135642663
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 18333.065508836575,
+          "upper_bound": 19200.197524909632
+        },
+        "point_estimate": 18828.247581097454,
+        "standard_error": 222.57367579130053
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 781.866596220796,
+          "upper_bound": 1137.148198465307
+        },
+        "point_estimate": 1006.697049148829,
+        "standard_error": 91.44727112751032
+      }
+    },
+    "sample": {
+      "iters": [
+        211.0,
+        422.0,
+        633.0,
+        844.0,
+        1055.0,
+        1266.0,
+        1477.0,
+        1688.0,
+        1899.0,
+        2110.0,
+        2321.0,
+        2532.0,
+        2743.0,
+        2954.0,
+        3165.0,
+        3376.0,
+        3587.0,
+        3798.0,
+        4009.0,
+        4220.0,
+        4431.0,
+        4642.0,
+        4853.0,
+        5064.0,
+        5275.0,
+        5486.0,
+        5697.0,
+        5908.0,
+        6119.0,
+        6330.0,
+        6541.0,
+        6752.0,
+        6963.0,
+        7174.0,
+        7385.0,
+        7596.0,
+        7807.0,
+        8018.0,
+        8229.0,
+        8440.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        3657991.0,
+        7299167.0,
+        10999792.0,
+        14627248.0,
+        18362075.0,
+        21935558.0,
+        25707112.0,
+        29370830.0,
+        32999388.0,
+        36615826.0,
+        40299176.0,
+        43931197.0,
+        49804312.0,
+        54501501.0,
+        56943768.0,
+        59037738.0,
+        62134493.0,
+        65799855.0,
+        69469674.0,
+        73181376.0,
+        76851055.0,
+        80680324.0,
+        84257053.0,
+        88351122.0,
+        92531892.0,
+        96396466.0,
+        100375612.0,
+        103644125.0,
+        107186171.0,
+        118232695.0,
+        124723197.0,
+        131349055.0,
+        136228161.0,
+        141578469.0,
+        147567921.0,
+        151015587.0,
+        154155768.0,
+        157978389.0,
+        163253372.0,
+        168833186.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a transaction of 100 changes": {
+    "benchmark": {
+      "directory_name": "commit, to a tree of 16,384 members/a transaction of 100 changes",
+      "full_id": "commit, to a tree of 16,384 members/a transaction of 100 changes",
+      "function_id": "a transaction of 100 changes",
+      "group_id": "commit, to a tree of 16,384 members",
+      "throughput": {
+        "Elements": 100
+      },
+      "title": "commit, to a tree of 16,384 members/a transaction of 100 changes",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 1569717.6327123032,
+          "upper_bound": 1612502.079284583
+        },
+        "point_estimate": 1587904.4633604286,
+        "standard_error": 11142.746755988326
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 1569970.466235632,
+          "upper_bound": 1584099.655214425
+        },
+        "point_estimate": 1576763.78988604,
+        "standard_error": 4096.2722467598605
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 13005.695015654468,
+          "upper_bound": 30515.203336188162
+        },
+        "point_estimate": 22963.22755627966,
+        "standard_error": 4612.133250476511
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 1568801.1067420645,
+          "upper_bound": 1580032.6272950266
+        },
+        "point_estimate": 1574512.0428485395,
+        "standard_error": 2846.3783763663037
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 17593.78631548713,
+          "upper_bound": 107846.21441827464
+        },
+        "point_estimate": 71386.84402368013,
+        "standard_error": 24447.77753629849
+      }
+    },
+    "sample": {
+      "iters": [
+        3.0,
+        6.0,
+        9.0,
+        12.0,
+        15.0,
+        18.0,
+        21.0,
+        24.0,
+        27.0,
+        30.0,
+        33.0,
+        36.0,
+        39.0,
+        42.0,
+        45.0,
+        48.0,
+        51.0,
+        54.0,
+        57.0,
+        60.0,
+        63.0,
+        66.0,
+        69.0,
+        72.0,
+        75.0,
+        78.0,
+        81.0,
+        84.0,
+        87.0,
+        90.0,
+        93.0,
+        96.0,
+        99.0,
+        102.0,
+        105.0,
+        108.0,
+        111.0,
+        114.0,
+        117.0,
+        120.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        4787298.0,
+        9615858.0,
+        17197925.0,
+        22262150.0,
+        24052243.0,
+        28013123.0,
+        32277070.0,
+        37043787.0,
+        42570781.0,
+        47587065.0,
+        52474354.0,
+        56086707.0,
+        60034047.0,
+        66459007.0,
+        71618356.0,
+        74122577.0,
+        81555555.0,
+        85758505.0,
+        88445520.0,
+        92977210.0,
+        99080880.0,
+        101281761.0,
+        108444440.0,
+        112281931.0,
+        116532546.0,
+        122992895.0,
+        127866279.0,
+        133453450.0,
+        136476122.0,
+        143022291.0,
+        146726040.0,
+        149812037.0,
+        156449924.0,
+        158991930.0,
+        164998084.0,
+        171177199.0,
+        174432100.0,
+        180487678.0,
+        187278136.0,
+        188549985.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/tree/create/1024 members": {
+    "benchmark": {
+      "directory_name": "create/1024 members",
+      "full_id": "create/1024 members",
+      "function_id": "1024 members",
+      "group_id": "create",
+      "throughput": {
+        "Elements": 1024
+      },
+      "title": "create/1024 members",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3235157.7683223854,
+          "upper_bound": 3252791.4059744934
+        },
+        "point_estimate": 3243515.9609652767,
+        "standard_error": 4517.9931265262785
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3225411.794270833,
+          "upper_bound": 3246553.8601190476
+        },
+        "point_estimate": 3232440.024159664,
+        "standard_error": 5395.928646439057
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 9260.092117799415,
+          "upper_bound": 31641.514965456383
+        },
+        "point_estimate": 18235.381272041694,
+        "standard_error": 6141.420875919194
+      },
+      "slope": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 3239219.802303246,
+          "upper_bound": 3266669.945745649
+        },
+        "point_estimate": 3253129.4826558265,
+        "standard_error": 7009.949237020363
+      },
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 20038.03602377593,
+          "upper_bound": 35748.90578024462
+        },
+        "point_estimate": 28903.94024052528,
+        "standard_error": 4038.951473652747
+      }
+    },
+    "sample": {
+      "iters": [
+        2.0,
+        4.0,
+        6.0,
+        8.0,
+        10.0,
+        12.0,
+        14.0,
+        16.0,
+        18.0,
+        20.0,
+        22.0,
+        24.0,
+        26.0,
+        28.0,
+        30.0,
+        32.0,
+        34.0,
+        36.0,
+        38.0,
+        40.0,
+        42.0,
+        44.0,
+        46.0,
+        48.0,
+        50.0,
+        52.0,
+        54.0,
+        56.0,
+        58.0,
+        60.0,
+        62.0,
+        64.0,
+        66.0,
+        68.0,
+        70.0,
+        72.0,
+        74.0,
+        76.0,
+        78.0,
+        80.0
+      ],
+      "sampling_mode": "Linear",
+      "times": [
+        6452872.0,
+        12867547.0,
+        19294179.0,
+        25717025.0,
+        32199833.0,
+        39000599.0,
+        45171179.0,
+        52164682.0,
+        58222118.0,
+        65434955.0,
+        71585712.0,
+        79217986.0,
+        83907185.0,
+        90500028.0,
+        96569312.0,
+        103115144.0,
+        110172847.0,
+        115930712.0,
+        122376203.0,
+        129234836.0,
+        137048509.0,
+        143605226.0,
+        148000328.0,
+        154724649.0,
+        161737955.0,
+        167686538.0,
+        174944002.0,
+        181611237.0,
+        193169741.0,
+        193561180.0,
+        199731807.0,
+        206387451.0,
+        214791063.0,
+        219826061.0,
+        231845229.0,
+        231874183.0,
+        241600584.0,
+        247334668.0,
+        256817288.0,
+        263386573.0
+      ]
+    }
+  },
+  "ankurah-digest-tree/tree/create/16384 members": {
+    "benchmark": {
+      "directory_name": "create/16384 members",
+      "full_id": "create/16384 members",
+      "function_id": "16384 members",
+      "group_id": "create",
+      "throughput": {
+        "Elements": 16384
+      },
+      "title": "create/16384 members",
+      "value_str": null
+    },
+    "estimates": {
+      "mean": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 57585870.230000004,
+          "upper_bound": 60847847.8771875
+        },
+        "point_estimate": 59206224.5875,
+        "standard_error": 832351.5068829396
+      },
+      "median": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 54379164.5,
+          "upper_bound": 63519672.0
+        },
+        "point_estimate": 56337494.25,
+        "standard_error": 3438905.589885821
+      },
+      "median_abs_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 790804.3706104159,
+          "upper_bound": 8489321.118034422
+        },
+        "point_estimate": 4073199.539986253,
+        "standard_error": 2615419.497824571
+      },
+      "slope": null,
+      "std_dev": {
+        "confidence_interval": {
+          "confidence_level": 0.95,
+          "lower_bound": 4782254.422068236,
+          "upper_bound": 5662664.597821517
+        },
+        "point_estimate": 5329231.505907646,
+        "standard_error": 224407.919113929
+      }
+    },
+    "sample": {
+      "iters": [
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0,
+        2.0
+      ],
+      "sampling_mode": "Flat",
+      "times": [
+        128349037.0,
+        131163195.0,
+        126818168.0,
+        126092447.0,
+        127838052.0,
+        123327624.0,
+        129603272.0,
+        134087775.0,
+        125680536.0,
+        123628653.0,
+        129546800.0,
+        127260520.0,
+        132905941.0,
+        130335622.0,
+        128918613.0,
+        130240678.0,
+        130952723.0,
+        131452377.0,
+        135772377.0,
+        115319333.0,
+        109555918.0,
+        108779185.0,
+        108664753.0,
+        108114532.0,
+        108112769.0,
+        107696111.0,
+        107584462.0,
+        109196395.0,
+        108110055.0,
+        108571832.0,
+        108737473.0,
+        107941291.0,
+        107906598.0,
+        108027291.0,
+        107645274.0,
+        109312074.0,
+        108856932.0,
+        110030644.0,
+        106988904.0,
+        107371731.0
+      ]
+    }
+  }
+}
