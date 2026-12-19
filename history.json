@@ -49081,8 +49081,7 @@
     {
       "id": "ankurah-core/event_dag",
       "package": "ankurah-core",
-      "reason": "Cannot compile event_dag with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "registered",
       "target": "event_dag",
       "workloads": [
         {
@@ -49220,8 +49219,7 @@
     {
       "id": "ankurah-tests/lane_perf",
       "package": "ankurah-tests",
-      "reason": "Command '['/tmp/ankurah-measure-4wpwum5b/target/release/deps/lane_perf-3973cb6bdd9cef9a', '--bench', '--warm-up-time', '1', '--measurement-time', '3', '--sample-size', '40', '--confidence-level', '0.95', '--noplot']' timed out after 1800 seconds",
-      "status": "failed",
+      "status": "registered",
       "target": "lane_perf",
       "workloads": [
         {
@@ -84101,9 +84099,9 @@
       "harness_sha256": "d0d4b004b548e139e6d1465eaef5c867d0bacf0ca4e51a7ce46d3e39c91aca1e",
       "kind": "hosted",
       "last_failure": {
-        "id": "50336436995-1",
-        "reason": "Some benchmark targets remain incomplete",
-        "recorded_at": "2026-12-18T16:19:39.925754+00:00"
+        "id": "50419222804-1",
+        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
+        "recorded_at": "2026-12-19T00:36:53.239091+00:00"
       },
       "markers": [
         {
@@ -84112,7 +84110,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/547"
         }
       ],
-      "retry_after": "2026-12-19T00:19:39.925754+00:00",
+      "retry_after": "2026-12-19T16:36:53.239091+00:00",
       "source": {
         "committed_at": "2026-12-14T10:07:23-08:00",
         "label": "PR #547",
