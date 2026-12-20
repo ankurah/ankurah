@@ -34,6 +34,18 @@ async fn a_shared_property_resolves_bare_and_a_colliding_name_is_refused() -> an
     Ok(())
 }
 
+#[tokio::test]
+async fn typed_queries_resolve_missing_names_on_required_components() -> anyhow::Result<()> {
+    let f = Fixture::new().await?;
+    // Only Task declares `status`. Both declare `note`, so Assignment's own wins.
+    let selection = "MEMBEROF('task') AND status = 'open' AND note = 'assignment note ada'";
+    let assignments = f.ctx.fetch::<AssignmentView>(selection).await?;
+    assert_eq!(f.names(assignments.iter().map(View::id)), ["ada"]);
+    let live = f.ctx.query_wait::<AssignmentView>(selection).await?;
+    assert_eq!(f.names(live.ids()), ["ada"]);
+    Ok(())
+}
+
 /// `Component::name` names the component a property belongs to, in a predicate and in ORDER BY: a component
 /// of the tuple by display name or label. A qualifier naming no such component and no label, a property its
 /// component does not declare, or an ORDER BY key on a component outside the tuple, is refused.

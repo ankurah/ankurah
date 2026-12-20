@@ -11,10 +11,12 @@ use futures::future::BoxFuture;
 /// ctx.query::<AlbumView>("year > 2020")   catalog loaded and has Album    =>  Resolved(selection)
 /// ctx.query::<AlbumView>("year > 2020")   catalog loading, or no Album    =>  Pending(future)
 /// ctx.query::<AlbumView>("bogus = 1")     unknown field                   =>  Err(..) immediately
+/// ctx.query::<EntityView>("MEMBEROF('tag')")  a component no view brings      =>  Pending(future)
 /// ```
 ///
 /// A `Pending` future waits for the catalog only if IDs are missing, then installs or registers
-/// declarations as needed. The livequery ignores its result if a newer selection has replaced it.
+/// declarations as needed and preflights policy for additional components named by the selection.
+/// The livequery ignores its result if a newer selection has replaced it.
 pub(crate) enum QueryResolution {
     /// Ready to subscribe immediately.
     Resolved(Selection<Resolved>),

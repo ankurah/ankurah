@@ -8,6 +8,7 @@ use ankql::ast::{Parsed, Resolved, Selection};
 use ankurah_derive::cancel_on_halt;
 use ankurah_signals::Wait;
 use async_trait::async_trait;
+use std::collections::BTreeSet;
 
 use super::{ContextAuth, ContextInner};
 
@@ -29,20 +30,19 @@ pub(crate) trait SchemaResolver: Send + Sync {
         Ok(())
     }
 
-    /// Check entity ownership and bind the given descriptor locally, without registration or network access.
-    /// Used by synchronous `Transaction::edit`.
-    fn bind_descriptor_local(&self, schema: &'static ComponentStructDescriptor, entity: &Entity) -> Result<ComponentId, RetrievalError>;
+    /// Check node ownership and any required component membership without registration or network access.
+    fn check_edit_model(&self, schema: Option<&'static ComponentStructDescriptor>, entity: &Entity) -> Result<(), RetrievalError>;
 
-    /// Resolve names and literal types against a query's components for `Context::fetch` after schema registration.
-    /// Read-policy filtering is applied separately by `fetch_entities`.
-    fn resolve_selection_with_descriptors(
+    /// Register a query's components, resolve its selection, and preflight policy for each additional
+    /// component the selection names. Read-policy filtering is applied separately.
+    async fn register_and_resolve(
         &self,
         components: &[&'static ComponentStructDescriptor],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError>;
 
-    /// Resolve and policy-filter a live query now, or return a future if it needs the catalog or registration.
-    /// The live query owns and cancels any pending work.
+    /// Resolve and policy-filter a live query now, or return a future if it needs the catalog, registration,
+    /// or policy for a component only its selection names. The live query owns and cancels any pending work.
     fn resolve_query_selection(
         &self,
         components: Vec<&'static ComponentStructDescriptor>,
@@ -84,6 +84,42 @@ where
     Ok((model, epoch))
 }
 
+#[cancel_on_halt(node)]
+async fn preflight_selected_components<SE, PA>(
+    node: &Node<SE, PA>,
+    auth: &ContextAuth<SessionSet<PA::ContextData>>,
+    components: &[&'static ComponentStructDescriptor],
+    selection: &Selection<Resolved>,
+) -> Result<(), RetrievalError>
+where
+    SE: StorageEngine + Send + Sync + 'static,
+    PA: PolicyAgent + Send + Sync + 'static,
+{
+    for component in components_to_preflight(node.epoch(), auth, components, selection)? {
+        node.policy_agent.preflight(node, component).await?;
+    }
+    Ok(())
+}
+
+/// The components a resolved selection names whose policy `ensure_registered` has not preflighted: neither one of
+/// `components` nor a system component, and none for the privileged context.
+fn components_to_preflight<C>(
+    epoch: NodeEpoch,
+    auth: &ContextAuth<C>,
+    components: &[&'static ComponentStructDescriptor],
+    selection: &Selection<Resolved>,
+) -> Result<BTreeSet<ComponentId>, RetrievalError> {
+    if matches!(auth, ContextAuth::Privileged) {
+        return Ok(BTreeSet::new());
+    }
+    let mut selected = selection.predicate.referenced_models();
+    selected.retain(|component| !matches!(component, ComponentId::System(_)));
+    for schema in components {
+        selected.remove(&schema.component_id(epoch)?);
+    }
+    Ok(selected)
+}
+
 #[async_trait]
 impl<SE, PA> SchemaResolver for ContextInner<SE, PA>
 where
@@ -100,28 +136,31 @@ where
         ensure_registered(node.as_ref(), &self.auth, schema).await
     }
 
-    /// Check entity ownership and bind the given descriptor locally, without registration or network access.
-    /// Used by synchronous `Transaction::edit`.
-    fn bind_descriptor_local(&self, schema: &'static ComponentStructDescriptor, entity: &Entity) -> Result<ComponentId, RetrievalError> {
+    fn check_edit_model(&self, schema: Option<&'static ComponentStructDescriptor>, entity: &Entity) -> Result<(), RetrievalError> {
         let node = self.node.upgrade()?;
         let epoch = node.entities.node_epoch();
         entity.check_epoch(epoch)?;
+        let Some(schema) = schema else { return Ok(()) };
         let model = schema.bind_local(&node.catalog, epoch)?;
         if !entity.has_membership(&model) {
             return Err(RetrievalError::MissingComponent { entity_id: entity.id(), model_id: model });
         }
-        Ok(model)
+        Ok(())
     }
 
-    /// Resolve names and literal types against a query's components for `Context::fetch` after schema registration.
-    /// Read-policy filtering is applied separately by `fetch_entities`.
-    fn resolve_selection_with_descriptors(
+    async fn register_and_resolve(
         &self,
         components: &[&'static ComponentStructDescriptor],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError> {
+        self.ensure_components_registered(components).await?;
+
+        let selection = self.resolve_selection_with_descriptors(components, &selection)?;
+
+        // Registration bound `components`, so the preflight can tell the selection's other components from them.
         let node = self.node.upgrade()?;
-        crate::schema::resolver::resolve_component_selection(components, &node.catalog, node.entities.node_epoch(), selection)
+        preflight_selected_components(node.as_ref(), &self.auth, components, &selection).await?;
+        Ok(selection)
     }
 
     fn resolve_query_selection(
@@ -141,8 +180,12 @@ where
             (!node.catalog.is_ready() && components.iter().any(|schema| schema.needs_resolution(epoch))).then(|| node.catalog.wait_ready());
 
         if catalog_wait.is_none() {
-            match resolve_and_scope(self, &components, selection.clone()) {
-                Ok(selection) => return Ok(QueryResolution::Resolved(selection)),
+            match self.resolve_selection_with_descriptors(&components, &selection) {
+                Ok(resolved) if components_to_preflight(epoch, &self.auth, &components, &resolved)?.is_empty() => {
+                    return Ok(QueryResolution::Resolved(filter_by_read_policy(self, resolved)?));
+                }
+                // Preflighting policy for a component only the selection names is asynchronous.
+                Ok(_) => {}
                 // A mint can have all its IDs and still need local installation.
                 Err(RetrievalError::UnboundDeclaration { .. }) => {}
                 Err(error) => return Err(error),
@@ -165,24 +208,39 @@ where
                     () = catalog_ready => {}
                 }
             }
-            context.ensure_components_registered(&components).await?;
-            resolve_and_scope(&context, &components, selection)
+            let selection = context.register_and_resolve(&components, selection).await?;
+            filter_by_read_policy(&context, selection)
         })))
     }
 }
 
-/// Resolve names and literal types from local schema state and enforce this context's read policy.
-fn resolve_and_scope<SE, PA>(
+impl<SE, PA> ContextInner<SE, PA>
+where
+    SE: StorageEngine + Send + Sync + 'static,
+    PA: PolicyAgent + Send + Sync + 'static,
+{
+    /// Resolve names and known literal types. Read-policy filtering is applied separately.
+    fn resolve_selection_with_descriptors(
+        &self,
+        components: &[&'static ComponentStructDescriptor],
+        selection: &Selection<Parsed>,
+    ) -> Result<Selection<Resolved>, RetrievalError> {
+        let node = self.node.upgrade()?;
+        let epoch = node.entities.node_epoch();
+        crate::schema::resolver::resolve_component_selection(components, &node.catalog, epoch, selection)
+    }
+}
+
+/// Enforce this context's read policy on a resolved selection.
+fn filter_by_read_policy<SE, PA>(
     context: &ContextInner<SE, PA>,
-    components: &[&'static ComponentStructDescriptor],
-    selection: Selection<Parsed>,
+    mut selection: Selection<Resolved>,
 ) -> Result<Selection<Resolved>, RetrievalError>
 where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
 {
     let node = context.node.upgrade()?;
-    let mut selection = context.resolve_selection_with_descriptors(components, selection)?;
     let policy = crate::policy::ContextPolicy::new(&node.policy_agent, context.auth.clone());
     selection.predicate = policy.filter_predicate(selection.predicate)?;
     Ok(selection)

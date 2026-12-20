@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use ankurah_derive::cancel_on_halt;
 use ankurah_proto::{Attested, EntityId, EntityState, Event, PropertyId};
 
-use crate::component::{Component, Components, MutableBorrow};
+use crate::component::{Components, Model, MutableBorrow};
 use crate::context::{ContextAuth, DynContextInner};
 use crate::entity::{LocalTrxEntity, RemoteTrxEntity};
 use crate::node::event_admissibility::check_genesis_membership;
@@ -176,37 +176,28 @@ impl Transaction {
 
     /// Retrieve an entity for editing, registering the model locally or remotely if needed.
     /// Reuses this transaction's existing snapshot when present.
-    pub async fn get<'rec, 'trx: 'rec, M: Component>(&'trx self, id: &EntityId) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
-        let (model, _) = self.dyncontext.schema_resolver().ensure_registered(M::descriptor()).await?;
-        let source = self.get_entity(id).await?;
-        self.authorize_edit(&model, &source)?;
-        let entity = {
-            let _guard = self.snapshot_creation_lock.lock().unwrap();
-            match self.get_trx_entity(id) {
-                Some(entity) => entity,
-                None => self.add_entity(LocalTrxEntity::edit(&source, proto::AuthorId::Unknown, self.alive.clone())?),
-            }
-        };
-        MutableBorrow::new(self, entity.clone())
+    pub async fn get<'rec, 'trx: 'rec, M: Model>(&'trx self, id: &EntityId) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
+        if let Some(schema) = M::component() {
+            self.dyncontext.schema_resolver().ensure_registered(schema).await?;
+        }
+        self.edit::<M>(&self.get_entity(id).await?)
     }
 
     /// Edit a committed entity or this transaction's own pending View using local model bindings.
     /// Fails if registration is needed.
     /// Reuses this transaction's existing snapshot when present.
     /// Local edits may outlive node halt; committing them cannot.
-    pub fn edit<'rec, 'trx: 'rec, M: Component>(&'trx self, source: &Entity) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
+    pub fn edit<'rec, 'trx: 'rec, M: Model>(&'trx self, source: &Entity) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
         if let Some(entity) = source.local_trx_entity() {
             if !entity.belongs_to(self) {
                 return Err(crate::property::PropertyAccessError::Uncommitted.into());
             }
-            let model = self.dyncontext.schema_resolver().bind_descriptor_local(M::descriptor(), source)?;
-            self.authorize_edit(&model, source)?;
+            self.authorize_edit::<M>(source)?;
             return MutableBorrow::new(self, entity);
         }
 
         let resident = Entity::from_resident(source.resident()?);
-        let model = self.dyncontext.schema_resolver().bind_descriptor_local(M::descriptor(), &resident)?;
-        self.authorize_edit(&model, &resident)?;
+        self.authorize_edit::<M>(&resident)?;
         let entity = if let Some(entity) = self.get_trx_entity(&resident.id()) {
             entity
         } else {
@@ -219,11 +210,9 @@ impl Transaction {
         MutableBorrow::new(self, entity.clone())
     }
 
-    /// Check that the typed view applies and this context may edit the entity.
-    fn authorize_edit(&self, model: &ComponentId, entity: &Entity) -> Result<(), RetrievalError> {
-        if !entity.has_membership(model) {
-            return Err(RetrievalError::MissingComponent { entity_id: entity.id(), model_id: *model });
-        }
+    /// All edits require the same node and write permission. Component edits also require membership.
+    fn authorize_edit<M: Model>(&self, entity: &Entity) -> Result<(), RetrievalError> {
+        self.dyncontext.schema_resolver().check_edit_model(M::component(), entity)?;
         self.dyncontext.check_write(entity)?;
         Ok(())
     }

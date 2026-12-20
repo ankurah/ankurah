@@ -100,7 +100,7 @@ async fn a_bare_entity_can_materialize_or_be_viewed_with_an_explicit_context() -
     let snapshot = Album::from_entity(&entity)?;
     assert_eq!(snapshot, Album { name: "Absolution".into(), artist: artist.into(), previous: None });
     let view = entity.cast::<AlbumView>(&ctx)?;
-    assert_eq!(view.to_component()?, snapshot);
+    assert_eq!(view.to_model()?, snapshot);
     assert_eq!(view.artist()?.await?.id(), artist);
     Ok(())
 }
@@ -116,7 +116,7 @@ async fn materialization_preserves_view_only_fields_and_plain_aliased_references
 
     let mut view = ctx.get::<CreditView>(credit).await?;
     view.note = "view only".into();
-    assert_eq!(view.to_component()?.note, "view only");
+    assert_eq!(view.to_model()?.note, "view only");
     assert!(Credit::from_entity(view.entity())?.note.is_empty());
     let reference: Ref<Artist> = view.artist()?;
     assert_eq!(reference.get(&ctx).await?.name()?, "Muse");
@@ -142,5 +142,43 @@ async fn contexts_reading_one_cached_entity_keep_their_own_authority() -> anyhow
     assert!(denied(full_album.entity().cast::<AlbumView>(&restricted)?.artist()?.await));
     assert!(denied(restricted_album.cast::<AlbumView>()?.artist()?.await));
     assert_eq!(full_album.cast::<AlbumView>()?.artist()?.await?.name()?, "Muse");
+    Ok(())
+}
+
+#[tokio::test]
+async fn entity_references_keep_their_context_across_hops_and_casts() -> anyhow::Result<()> {
+    use ankurah::{
+        property::{PropertyAccessError, PropertyError},
+        EntityView,
+    };
+
+    let (node, agent) = node().await?;
+    let full = node.context_async(Access::Full).await?;
+    let (artist, first) = album(&full).await?;
+    let trx = full.begin();
+    let second = trx.create(&Album { name: "Black Holes".into(), artist: artist.into(), previous: Some(first.into()) }).await?.id();
+    trx.commit().await?;
+
+    let view = full.get::<EntityView>(second).await?;
+    let fields = view.properties()?;
+    let field = |name: &str| fields.iter().find(|p| p.name().unwrap() == name).unwrap().id;
+    assert!(matches!(view.reference(&field("name")), Err(PropertyAccessError::Property(PropertyError::InvalidVariant { .. }))));
+    let first_ref = view.reference(&field("previous"))?.unwrap();
+    assert_eq!(first_ref.id()?, first);
+    drop(full);
+    let previous = first_ref.await?;
+    assert!(previous.reference(&field("previous"))?.is_none());
+    let target = previous.reference(&field("artist"))?.unwrap().await?;
+    assert_eq!(target.id(), artist);
+    assert_eq!(target.cast::<ArtistView>()?.name()?, "Muse");
+
+    agent.hide(artist);
+    let restricted = node.context_async(Access::Restricted).await?;
+    let limited = restricted.get::<AlbumView>(second).await?.cast::<EntityView>()?;
+    let previous = limited.reference(&field("previous"))?.unwrap().await?;
+    let reference = previous.reference(&field("artist"))?.unwrap();
+    assert_eq!(reference.id()?, artist);
+    assert!(matches!(reference.await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(view.edit(&restricted.begin()), Err(RetrievalError::AccessDenied(_))));
     Ok(())
 }

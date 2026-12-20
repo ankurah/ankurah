@@ -109,10 +109,10 @@ pub fn view_impl(model: &crate::component::description::ComponentDescription, co
             }
 
             impl #core::component::View for #view_name {
-                type Component = #name;
+                type Model = #name;
                 type Mutable = #mutable_name;
 
-                fn to_component(&self) -> Result<Self::Component, #core::property::PropertyAccessError> {
+                fn to_model(&self) -> Result<Self::Model, #core::property::PropertyAccessError> {
                     self.track();
                     __ankurah_materialize(&self.entity, #( self.#ephemeral_field_names.clone(), )*)
                 }
@@ -158,8 +158,8 @@ pub fn view_impl(model: &crate::component::description::ComponentDescription, co
             }
 
             impl #view_name {
-                /// Read one component or a tuple of components of this entity through the same context.
-                pub fn #cast<V: #core::component::ComponentViews>(&self) -> Result<V, #core::error::RetrievalError> {
+                /// Read the whole entity, a component or a tuple of views through the same context.
+                pub fn #cast<V: #core::component::Views>(&self) -> Result<V, #core::error::RetrievalError> {
                     V::views_of(self.entity.clone())
                 }
 

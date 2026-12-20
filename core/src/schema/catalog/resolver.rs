@@ -2,21 +2,38 @@
 
 use crate::schema::{ComponentDescriptorExt, StructPropertyExt};
 use ankql::ast::{Expr, ModelRef, OrderByItem, Parsed, PathExpr, Predicate, PropertyPath, Resolved, Selection};
-use ankurah_proto::{ComponentId, PropertyId, SystemComponent, SystemProperty};
+use ankurah_proto::{ComponentId, EntityId, PropertyId, SystemComponent, SystemProperty};
 use thiserror::Error;
 
+use super::SysPropertyRow;
 use crate::internal::prelude::*;
 use crate::value::ValueType;
 
 mod component_scope;
 pub(crate) use component_scope::validate_selection_names;
 pub use component_scope::ComponentScopeError;
-use component_scope::{locate_property, locate_sort_key, ComponentNames, QueryComponent};
+use component_scope::{locate_property, locate_sort_key, ComponentNames, ComponentScope, QueryComponent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolvedProperty {
     pub id: PropertyId,
     pub value_type: ValueType,
+}
+
+/// A registered property's name and value type, as the catalog records them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropertyRecord {
+    pub name: String,
+    pub value_type: ValueType,
+}
+
+impl PropertyRecord {
+    /// What the catalog row of `property` records of it, for a selection that gives the property by id.
+    pub(crate) fn from_row(property: EntityId, row: &SysPropertyRow) -> Result<Self, ModelResolutionError> {
+        // The value type is read from the property's own record, which belongs to the system property component.
+        let value_type = recorded_value_type(row, &ComponentId::System(SystemComponent::Property), &PropertyId::EntityId(property))?;
+        Ok(Self { name: row.name.clone(), value_type })
+    }
 }
 
 #[derive(Debug, Error)]
@@ -31,13 +48,17 @@ pub enum ModelResolutionError {
     UnknownProperty { model: ComponentId, name: String },
     #[error(transparent)]
     ComponentScope(#[from] ComponentScopeError),
-    #[error("unsupported subpath '{path}' in model '{model}': {reason}")]
-    UnsupportedSubpath { model: ComponentId, path: String, reason: String },
-    #[error("comparison canonicalization in model '{model}' failed: {message}")]
-    Canonicalization { model: ComponentId, message: String },
+    /// `model` is the component the property was found in, and none for a property given by id.
+    #[error("unsupported subpath '{path}'{}: {reason}", in_model(.model))]
+    UnsupportedSubpath { model: Option<ComponentId>, path: String, reason: String },
+    /// `model` is the component the property was found in, and none for a property given by id.
+    #[error("comparison canonicalization{} failed: {message}", in_model(.model))]
+    Canonicalization { model: Option<ComponentId>, message: String },
     #[error("value-type lookup for property '{property}' in model '{model}' failed: {message}")]
     ValueTypeLookup { model: ComponentId, property: PropertyId, message: String },
 }
+
+fn in_model(model: &Option<ComponentId>) -> String { model.map_or_else(String::new, |model| format!(" in model '{model}'")) }
 
 impl From<ModelResolutionError> for RetrievalError {
     fn from(error: ModelResolutionError) -> Self {
@@ -55,6 +76,9 @@ pub trait ModelResolver {
     fn resolve_model(&self, _name: &str) -> Result<Option<ComponentId>, ModelResolutionError> { Ok(None) }
 
     fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError>;
+
+    /// Optional local metadata for displaying a property and coercing comparison literals.
+    fn property_record(&self, _property: &EntityId) -> Result<Option<PropertyRecord>, ModelResolutionError> { Ok(None) }
 }
 
 /// Canonical types for the bootstrap system properties, which have no catalog rows.
@@ -70,6 +94,20 @@ pub(crate) fn system_property_value_type(property: SystemProperty) -> ValueType 
         SystemProperty::Property => ValueType::Ref,
         SystemProperty::Optional => ValueType::Bool,
     }
+}
+
+/// The value type a registered property's catalog row records; an unparseable one is refused as read for `property`
+/// in `model`.
+pub(super) fn recorded_value_type(
+    row: &SysPropertyRow,
+    model: &ComponentId,
+    property: &PropertyId,
+) -> Result<ValueType, ModelResolutionError> {
+    ValueType::from_property_str(&row.value_type).ok_or_else(|| ModelResolutionError::ValueTypeLookup {
+        model: *model,
+        property: *property,
+        message: format!("unparseable registered type '{}'", row.value_type),
+    })
 }
 
 pub(crate) fn resolve_system_property(model: SystemComponent, name: &str) -> Option<SystemProperty> {
@@ -95,6 +133,10 @@ impl ModelResolver for CatalogManager {
         let found = self.try_resolve(model, name)?;
         let Some(id) = found else { return Ok(None) };
         Ok(Some(ResolvedProperty { id, value_type: self.registered_value_type(model, &id)? }))
+    }
+
+    fn property_record(&self, property: &EntityId) -> Result<Option<PropertyRecord>, ModelResolutionError> {
+        self.with_property_by_id(property, |row| PropertyRecord::from_row(*property, row))?.transpose()
     }
 }
 
@@ -133,6 +175,10 @@ impl ModelResolver for DescriptorResolver<'_> {
         }
         self.catalog.resolve_property(model, name)
     }
+
+    fn property_record(&self, property: &EntityId) -> Result<Option<PropertyRecord>, ModelResolutionError> {
+        self.catalog.property_record(property)
+    }
 }
 
 /// Resolve names and literal types against a query's components, restricting the selection to entities
@@ -141,14 +187,15 @@ pub(crate) fn resolve_component_selection(
     schemas: &[&'static ComponentStructDescriptor],
     catalog: &CatalogManager,
     epoch: NodeEpoch,
-    selection: Selection<Parsed>,
+    selection: &Selection<Parsed>,
 ) -> Result<Selection<Resolved>, RetrievalError> {
     let components = schemas
         .iter()
         .map(|schema| Ok(QueryComponent { model: schema.bind_local(catalog, epoch)?, names: Some(ComponentNames::from(*schema)) }))
         .collect::<Result<Vec<_>, RetrievalError>>()?;
     let resolver = DescriptorResolver { schemas, epoch, catalog };
-    let selection = resolve_names_across(&components, &resolver, selection)?;
+    let scope = ComponentScope::new(&components, &resolver, &selection.predicate)?;
+    let selection = resolve_names_across(&scope, &resolver, selection)?;
     // The first component's `MemberOf` ends up outermost: the reactor watches the query under that membership,
     // and sled and IndexedDB scan that component's materialization.
     Ok(components.iter().rev().fold(selection, |selection, component| selection.and_member_of(component.model)))
@@ -196,60 +243,58 @@ pub fn resolve_selection<R: ModelResolver + ?Sized>(
     resolver: &R,
     selection: Selection<Parsed>,
 ) -> Result<Selection<Resolved>, ModelResolutionError> {
-    resolve_names_across(&[QueryComponent { model: *model, names: None }], resolver, selection)
+    resolve_names_across(&ComponentScope::own_only(&[QueryComponent { model: *model, names: None }]), resolver, &selection)
 }
 
-/// Resolve model labels and property paths across `components`, and canonicalize comparison literals.
+/// Resolve model labels and property paths across `scope`, and canonicalize comparison literals.
 fn resolve_names_across<R: ModelResolver + ?Sized>(
-    components: &[QueryComponent<'_>],
+    scope: &ComponentScope<'_>,
     resolver: &R,
-    selection: Selection<Parsed>,
+    selection: &Selection<Parsed>,
 ) -> Result<Selection<Resolved>, ModelResolutionError> {
     let order_by = selection
         .order_by
         .as_ref()
-        .map(|items| items.iter().map(|item| resolve_order_by_item(components, resolver, item)).collect())
+        .map(|items| items.iter().map(|item| resolve_order_by_item(scope, resolver, item)).collect())
         .transpose()?;
-    Ok(Selection { predicate: resolve_predicate(components, resolver, &selection.predicate)?, order_by, limit: selection.limit })
+    Ok(Selection { predicate: resolve_predicate(scope, resolver, &selection.predicate)?, order_by, limit: selection.limit })
 }
 
 fn resolve_order_by_item<R: ModelResolver + ?Sized>(
-    components: &[QueryComponent<'_>],
+    scope: &ComponentScope<'_>,
     resolver: &R,
     item: &OrderByItem<Parsed>,
 ) -> Result<OrderByItem<Resolved>, ModelResolutionError> {
     let path = &item.path;
-    let found = locate_sort_key(components, resolver, path)?;
-    check_order_by_path(&found.model, path, found.subpath)?;
-    Ok(OrderByItem { path: resolved_property_path(found.property.id, found.name, vec![]), direction: item.direction.clone() })
+    let found = locate_sort_key(scope, resolver, path)?;
+    check_order_by_path(found.model, path, found.subpath)?;
+    Ok(OrderByItem { path: resolved_property_path(found.id, found.name, vec![]), direction: item.direction.clone() })
 }
 
 fn resolve_predicate<R: ModelResolver + ?Sized>(
-    components: &[QueryComponent<'_>],
+    scope: &ComponentScope<'_>,
     resolver: &R,
     predicate: &Predicate<Parsed>,
 ) -> Result<Predicate<Resolved>, ModelResolutionError> {
     Ok(match predicate {
         Predicate::Comparison { left, operator, right } => {
-            let (left, left_type) = resolve_expr(components, resolver, left)?;
-            let (right, right_type) = resolve_expr(components, resolver, right)?;
+            let (left, left_type) = resolve_expr(scope, resolver, left)?;
+            let (right, right_type) = resolve_expr(scope, resolver, right)?;
             let (left, right) = match (left_type, right_type) {
-                (Some((model, target)), None) => (left, cast_comparison_value(&model, right, target)?),
-                (None, Some((model, target))) => (cast_comparison_value(&model, left, target)?, right),
+                (Some((model, target)), None) => (left, cast_comparison_value(model, right, target)?),
+                (None, Some((model, target))) => (cast_comparison_value(model, left, target)?, right),
                 _ => (left, right),
             };
             Predicate::Comparison { left: Box::new(left), operator: operator.clone(), right: Box::new(right) }
         }
-        Predicate::And(left, right) => Predicate::And(
-            Box::new(resolve_predicate(components, resolver, left)?),
-            Box::new(resolve_predicate(components, resolver, right)?),
-        ),
-        Predicate::Or(left, right) => Predicate::Or(
-            Box::new(resolve_predicate(components, resolver, left)?),
-            Box::new(resolve_predicate(components, resolver, right)?),
-        ),
-        Predicate::Not(inner) => Predicate::Not(Box::new(resolve_predicate(components, resolver, inner)?)),
-        Predicate::IsNull(expr) => Predicate::IsNull(Box::new(resolve_expr(components, resolver, expr)?.0)),
+        Predicate::And(left, right) => {
+            Predicate::And(Box::new(resolve_predicate(scope, resolver, left)?), Box::new(resolve_predicate(scope, resolver, right)?))
+        }
+        Predicate::Or(left, right) => {
+            Predicate::Or(Box::new(resolve_predicate(scope, resolver, left)?), Box::new(resolve_predicate(scope, resolver, right)?))
+        }
+        Predicate::Not(inner) => Predicate::Not(Box::new(resolve_predicate(scope, resolver, inner)?)),
+        Predicate::IsNull(expr) => Predicate::IsNull(Box::new(resolve_expr(scope, resolver, expr)?.0)),
         Predicate::MemberOf(reference) => Predicate::MemberOf(match reference {
             ModelRef::Id(id) => *id,
             ModelRef::Label(label) => resolver.resolve_model(label)?.ok_or_else(|| ModelResolutionError::UnknownModel(label.clone()))?,
@@ -260,23 +305,22 @@ fn resolve_predicate<R: ModelResolver + ?Sized>(
     })
 }
 
-/// A resolved expression, and for a property path, the model it was found in and its value type.
-type ResolvedExpr = (Expr<Resolved>, Option<(ComponentId, ValueType)>);
+/// A resolved expression and its comparison target, if the property's type is known.
+type ResolvedExpr = (Expr<Resolved>, Option<(Option<ComponentId>, ValueType)>);
 
 fn resolve_expr<R: ModelResolver + ?Sized>(
-    components: &[QueryComponent<'_>],
+    scope: &ComponentScope<'_>,
     resolver: &R,
     expr: &Expr<Parsed>,
 ) -> Result<ResolvedExpr, ModelResolutionError> {
     Ok(match expr {
         Expr::Path(path) => {
-            let found = locate_property(components, resolver, path)?;
-            let value_type = found.property.value_type;
+            let found = locate_property(scope, resolver, path)?;
             if !found.subpath.is_empty() {
-                if found.property.id == PropertyId::Id {
-                    return Err(id_subpath_error(&found.model, path));
+                if found.id == PropertyId::Id {
+                    return Err(id_subpath_error(found.model, path));
                 }
-                if value_type != ValueType::Json {
+                if found.value_type.is_some_and(|ty| ty != ValueType::Json) {
                     return Err(ModelResolutionError::UnsupportedSubpath {
                         model: found.model,
                         path: path.to_string(),
@@ -284,32 +328,37 @@ fn resolve_expr<R: ModelResolver + ?Sized>(
                     });
                 }
             }
-            (Expr::Path(resolved_property_path(found.property.id, found.name, found.subpath.to_vec())), Some((found.model, value_type)))
+            let path = resolved_property_path(found.id, found.name, found.subpath.to_vec());
+            (Expr::Path(path), found.value_type.map(|ty| (found.model, ty)))
         }
         Expr::Literal(value) => (Expr::Literal(value.clone()), None),
         Expr::Placeholder => (Expr::Placeholder, None),
         Expr::ExprList(items) => (
             Expr::ExprList(
-                items.iter().map(|item| resolve_expr(components, resolver, item).map(|(expr, _)| expr)).collect::<Result<Vec<_>, _>>()?,
+                items.iter().map(|item| resolve_expr(scope, resolver, item).map(|(expr, _)| expr)).collect::<Result<Vec<_>, _>>()?,
             ),
             None,
         ),
-        Expr::Predicate(predicate) => (Expr::Predicate(resolve_predicate(components, resolver, predicate)?), None),
+        Expr::Predicate(predicate) => (Expr::Predicate(resolve_predicate(scope, resolver, predicate)?), None),
         Expr::InfixExpr { left, operator, right } => (
             Expr::InfixExpr {
-                left: Box::new(resolve_expr(components, resolver, left)?.0),
+                left: Box::new(resolve_expr(scope, resolver, left)?.0),
                 operator: operator.clone(),
-                right: Box::new(resolve_expr(components, resolver, right)?.0),
+                right: Box::new(resolve_expr(scope, resolver, right)?.0),
             },
             None,
         ),
     })
 }
 
-fn cast_comparison_value(model: &ComponentId, expr: Expr<Resolved>, target: ValueType) -> Result<Expr<Resolved>, ModelResolutionError> {
+fn cast_comparison_value(
+    model: Option<ComponentId>,
+    expr: Expr<Resolved>,
+    target: ValueType,
+) -> Result<Expr<Resolved>, ModelResolutionError> {
     Ok(match expr {
         Expr::Literal(value) => Expr::Literal(
-            value.cast_to(target).map_err(|error| ModelResolutionError::Canonicalization { model: *model, message: error.to_string() })?,
+            value.cast_to(target).map_err(|error| ModelResolutionError::Canonicalization { model, message: error.to_string() })?,
         ),
         Expr::ExprList(values) => {
             Expr::ExprList(values.into_iter().map(|value| cast_comparison_value(model, value, target)).collect::<Result<Vec<_>, _>>()?)
@@ -318,7 +367,7 @@ fn cast_comparison_value(model: &ComponentId, expr: Expr<Resolved>, target: Valu
     })
 }
 
-fn resolved_property_path(property: PropertyId, label: &str, subpath: Vec<String>) -> PropertyPath {
+fn resolved_property_path(property: PropertyId, label: impl Into<String>, subpath: Vec<String>) -> PropertyPath {
     match property {
         PropertyId::Id => PropertyPath::id(),
         PropertyId::EntityId(id) => PropertyPath::registered(id, label, subpath),
@@ -326,20 +375,20 @@ fn resolved_property_path(property: PropertyId, label: &str, subpath: Vec<String
     }
 }
 
-fn check_order_by_path(model: &ComponentId, path: &PathExpr, rest: &[String]) -> Result<(), ModelResolutionError> {
+fn check_order_by_path(model: Option<ComponentId>, path: &PathExpr, rest: &[String]) -> Result<(), ModelResolutionError> {
     if rest.is_empty() {
         return Ok(());
     }
     Err(ModelResolutionError::UnsupportedSubpath {
-        model: *model,
+        model,
         path: path.to_string(),
         reason: "ORDER BY keys name whole properties; JSON subpaths are not sortable".to_owned(),
     })
 }
 
-fn id_subpath_error(model: &ComponentId, path: &PathExpr) -> ModelResolutionError {
+fn id_subpath_error(model: Option<ComponentId>, path: &PathExpr) -> ModelResolutionError {
     ModelResolutionError::UnsupportedSubpath {
-        model: *model,
+        model,
         path: path.to_string(),
         reason: "the id pseudo-property is the entity id and has no subfields".to_owned(),
     }
@@ -448,7 +497,7 @@ mod tests {
             &model(),
             &WarmResolver,
             comparison(
-                PathExpr { component: None, steps: vec!["document".to_owned(), "nested".to_owned()] },
+                PathExpr::Named { component: None, steps: vec!["document".to_owned(), "nested".to_owned()] },
                 Value::String("hello".to_owned()),
             ),
         )
@@ -459,9 +508,95 @@ mod tests {
 
     #[test]
     fn scalar_subpaths_are_rejected() {
-        let path = PathExpr { component: None, steps: vec!["value".to_owned(), "nested".to_owned()] };
+        let path = PathExpr::Named { component: None, steps: vec!["value".to_owned(), "nested".to_owned()] };
         let error = resolve_selection(&model(), &WarmResolver, comparison(path, Value::I64(1))).unwrap_err();
         assert!(matches!(error, ModelResolutionError::UnsupportedSubpath { .. }));
+    }
+
+    /// Records two registered properties by id, `year` and `notes`, and declares nothing by name.
+    struct Recorded;
+
+    fn year() -> EntityId { EntityId::from_bytes([0x33; 32]) }
+    fn notes() -> EntityId { EntityId::from_bytes([0x44; 32]) }
+
+    impl ModelResolver for Recorded {
+        fn resolve_property(&self, _model: &ComponentId, _name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> { Ok(None) }
+
+        fn property_record(&self, property: &EntityId) -> Result<Option<PropertyRecord>, ModelResolutionError> {
+            Ok(match property {
+                id if *id == year() => Some(PropertyRecord { name: "year".into(), value_type: ValueType::I64 }),
+                id if *id == notes() => Some(PropertyRecord { name: "notes".into(), value_type: ValueType::Json }),
+                _ => None,
+            })
+        }
+    }
+
+    /// The left operand of the one comparison `selection` resolves to over `model()`, and its right operand.
+    fn resolve_comparison(selection: Selection<Parsed>) -> Result<(Expr<Resolved>, Expr<Resolved>), ModelResolutionError> {
+        let Predicate::Comparison { left, right, .. } = resolve_selection(&model(), &Recorded, selection)?.predicate else {
+            panic!("expected comparison")
+        };
+        Ok((*left, *right))
+    }
+
+    #[test]
+    fn a_property_given_by_id_resolves_with_its_recorded_name_and_type() {
+        let (left, right) =
+            resolve_comparison(ankurah_derive::selection!("{} = {}", PropertyId::EntityId(year()), Value::I32(1990))).unwrap();
+        let Expr::Path(path) = left else { panic!("expected a path") };
+        assert_eq!((path.property_id(), path.label()), (PropertyId::EntityId(year()), "year"));
+        assert_eq!(right, Expr::Literal(Value::I64(1990)));
+
+        let label = PropertyId::System(SystemProperty::Label);
+        let (left, _) = resolve_comparison(ankurah_derive::selection!("{} = 'album'", label)).unwrap();
+        assert_eq!(left, Expr::Path(PropertyPath::system(SystemProperty::Label, vec![])));
+
+        let entity = EntityId::from_bytes([0x55; 32]);
+        let (left, right) = resolve_comparison(ankurah_derive::selection!("{} = {}", PropertyId::Id, entity)).unwrap();
+        assert_eq!((left, right), (Expr::Path(PropertyPath::id()), Expr::Literal(Value::Ref(entity))));
+    }
+
+    #[test]
+    fn an_unknown_property_id_keeps_the_supplied_literal() {
+        let property = PropertyId::EntityId(EntityId::from_bytes([0x77; 32]));
+        let (left, right) = resolve_comparison(ankurah_derive::selection!("{} = {}", property, Value::I32(1990))).unwrap();
+        assert_eq!(left, Expr::Path(property.into()));
+        assert_eq!(right, Expr::Literal(Value::I32(1990)));
+    }
+
+    #[test]
+    fn a_subpath_after_a_property_given_by_id_needs_a_json_property() {
+        let with_subpath =
+            |property| comparison(PathExpr::Id { property, subpath: vec!["nested".to_owned()] }, Value::String("x".to_owned()));
+        let (_, right) = resolve_comparison(with_subpath(PropertyId::EntityId(notes()))).unwrap();
+        assert_eq!(right, Expr::Literal(Value::Json(serde_json::json!("x"))));
+
+        for property in [PropertyId::EntityId(year()), PropertyId::Id] {
+            let refused = resolve_comparison(with_subpath(property)).unwrap_err();
+            assert!(matches!(refused, ModelResolutionError::UnsupportedSubpath { model: None, .. }), "{refused:?}");
+            assert!(!refused.to_string().contains("in model"), "{refused}");
+        }
+    }
+
+    /// A one-component selection, such as a policy predicate, reads only its own component's names, so a bare name
+    /// it lacks is unknown even when a component its membership tests declares it.
+    #[test]
+    fn over_one_component_a_membership_anchors_no_bare_name() {
+        struct AlbumDeclaresValue;
+        impl ModelResolver for AlbumDeclaresValue {
+            fn resolve_model(&self, label: &str) -> Result<Option<ComponentId>, ModelResolutionError> { Ok((label == "album").then(model)) }
+
+            fn resolve_property(&self, component: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
+                Ok((*component == model() && name == "value").then(|| ResolvedProperty { id: property(), value_type: ValueType::I64 }))
+            }
+        }
+        let other = ComponentId::EntityId(EntityId::from_bytes([0x77; 32]));
+        let selection = ankql::parser::parse_selection("MEMBEROF('album') AND value = 1").unwrap();
+        let refused = resolve_selection(&other, &AlbumDeclaresValue, selection).unwrap_err();
+        assert!(
+            matches!(refused, ModelResolutionError::UnknownProperty { model, ref name } if model == other && name == "value"),
+            "{refused:?}"
+        );
     }
 
     #[test]

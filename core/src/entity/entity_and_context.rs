@@ -13,7 +13,7 @@ use ankurah_core_types::{Ref, ViewRef};
 pub struct EntityAndContext<E = Entity> {
     entity: E,
     // Custom views can forward the pair without gaining direct access to the session.
-    context: Context,
+    pub(super) context: Context,
 }
 
 impl<E> EntityAndContext<E> {
@@ -34,7 +34,9 @@ impl<E: PartialEq> PartialEq for EntityAndContext<E> {
 // it construct a view while keeping the transaction's context private.
 impl EntityAndContext<LocalTrxEntity> {
     /// Read the pending entity through its transaction's context.
-    pub fn view<V: View>(&self) -> Result<V, RetrievalError> { self.entity.read().cast(&self.context) }
+    pub fn view<V: View>(&self) -> Result<V, RetrievalError> {
+        V::from_entity(EntityAndContext::new(self.entity.read(), self.context.clone()))
+    }
 }
 
 impl EntityAndContext {

@@ -4,7 +4,7 @@ use std::{marker::PhantomData, sync::Arc};
 use crate::entity::LocalTrxEntity;
 use crate::property::backend::{PropertyBackend, YrsBackend};
 use crate::property::traits::{FromLocalTrxEntity, InitializeWith, PropertyAccessError};
-use crate::property::PropertyId;
+use crate::property::{ActiveProperty, ActiveValueFactory, Property, PropertyId};
 
 use ankurah_signals::{
     signal::{Listener, ListenerGuard},
@@ -64,6 +64,15 @@ impl<Projected> YrsStringMut<Projected> {
 
 impl<Projected> crate::property::traits::ActiveType for YrsStringMut<Projected> {
     const BACKEND: &'static str = "yrs";
+}
+
+impl ActiveValueFactory for YrsStringMut<String> {
+    fn open(property: ActiveProperty<'_>) -> Result<Self, MutationError> {
+        if property.definition.value_type != String::VALUE_TYPE {
+            return Err(property.unsupported());
+        }
+        Ok(Self::from_local_entity(property.id, property.entity)?)
+    }
 }
 
 impl<Projected> FromLocalTrxEntity for YrsStringMut<Projected> {

@@ -4,7 +4,7 @@ pub mod tsify;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
-pub use component_views::ComponentViews;
+pub use component_views::Views;
 pub use components::Components;
 
 use std::sync::Arc;
@@ -24,11 +24,23 @@ use js_sys;
 #[cfg(feature = "wasm")]
 use wasm_bindgen;
 
+/// A component struct or a snapshot of the entire entity.
+pub trait Model: Sized {
+    type Mutable: Mutable<Model = Self>;
+    /// The membership this model requires, if any.
+    fn component() -> Option<&'static crate::schema::ComponentStructDescriptor>;
+}
+
+impl<C: Component> Model for C {
+    type Mutable = C::Mutable;
+    fn component() -> Option<&'static crate::schema::ComponentStructDescriptor> { Some(C::descriptor()) }
+}
+
 /// A Rust struct whose fields represent one component of an entity.
 /// Its descriptor binds the struct and its fields to catalog model and property identities.
 pub trait Component: ankurah_core_types::BaseComponent {
-    type View: View<Component = Self>;
-    type Mutable: Mutable;
+    type View: View<Model = Self, Mutable = Self::Mutable>;
+    type Mutable: Mutable<Model = Self, View = Self::View>;
 
     /// Materialize this component from an entity without requiring a context.
     /// References remain unresolved. Ephemeral fields start with their default values.
@@ -62,11 +74,12 @@ pub trait UniffiComponent: Component {
     type RefObject: Clone + From<crate::property::Ref<Self>> + Into<crate::property::Ref<Self>>;
 }
 
-/// A read-only view of an entity with typed accessors. Generated views retain
-/// the originating context and keep its node alive for reference traversal.
+/// A read-only view of an entity or one of its components.
+/// Views retain the originating context to follow references.
 pub trait View {
-    type Component: Component;
-    type Mutable: Mutable;
+    /// The snapshot this view produces, such as a component struct or all of an entity's fields.
+    type Model;
+    type Mutable: Mutable<Model = Self::Model>;
     fn id(&self) -> EntityId { self.entity().id() }
 
     fn entity(&self) -> &Entity;
@@ -74,10 +87,10 @@ pub trait View {
     fn from_entity(entity: EntityAndContext) -> Result<Self, RetrievalError>
     where Self: Sized;
     /// Materialize the current field values, including this view's ephemeral fields.
-    fn to_component(&self) -> Result<Self::Component, PropertyAccessError>;
+    fn to_model(&self) -> Result<Self::Model, PropertyAccessError>;
 }
 
-/// A mutable component borrowed from a transaction.
+/// A mutable entity or component borrowed from a transaction.
 pub struct MutableBorrow<'rec, T: Mutable> {
     mutable: T,
     transaction: &'rec Transaction,
@@ -115,11 +128,11 @@ impl<'rec, T: Mutable> std::ops::DerefMut for MutableBorrow<'rec, T> {
     fn deref_mut(&mut self) -> &mut Self::Target { &mut self.mutable }
 }
 
-/// A mutable component instance for an Entity with typed accessors.
-/// It is associated with a transaction, and may not outlive said transaction.
+/// A handle for editing an entity or one of its components within a transaction.
 pub trait Mutable {
-    type Component: Component;
-    type View: View;
+    /// The snapshot produced by the corresponding view.
+    type Model;
+    type View: View<Model = Self::Model>;
     fn id(&self) -> EntityId { self.entity().id() }
 
     fn entity(&self) -> &LocalTrxEntity;
@@ -257,7 +270,7 @@ fn js_entity_id(value: &wasm_bindgen::JsValue) -> Option<ankurah_proto::EntityId
 #[doc(hidden)]
 #[cfg(feature = "wasm")]
 pub fn js_resultset_map<V>(resultset: &crate::resultset::ResultSet<V>, callback: &js_sys::Function) -> js_sys::Array
-where V: View + Clone + 'static + Into<wasm_bindgen::JsValue> {
+where V: View + Views + Clone + 'static + Into<wasm_bindgen::JsValue> {
     use ankurah_signals::Get;
     let items = resultset.get();
     let result_array = js_sys::Array::new();
@@ -282,7 +295,7 @@ pub fn js_livequery_subscribe<V, W, F>(
     wrap_changeset: F,
 ) -> ankurah_signals::SubscriptionGuard
 where
-    V: View + Clone + Send + Sync + 'static,
+    V: View + Views + Clone + Send + Sync + 'static,
     W: Into<wasm_bindgen::JsValue>,
     F: Fn(crate::changes::ChangeSet<V>) -> W + Send + Sync + 'static,
 {

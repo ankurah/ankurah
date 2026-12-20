@@ -1158,7 +1158,10 @@ mod tests {
         builder
             .selection(&ankql::selection::map_references(
                 &selection,
-                &|path| ColumnPath::new(path.steps[0].clone(), path.steps[1..].to_vec()),
+                &|path| {
+                    let ankql::ast::PathExpr::Named { steps, .. } = path else { unreachable!("parsed text names its properties") };
+                    ColumnPath::new(&steps[0], steps[1..].to_vec())
+                },
                 &|model| *model.as_id().expect("model ID in physical-column fixture"),
             ))
             .map_err(|e| SqliteError::SqlGeneration(e.to_string()))?;

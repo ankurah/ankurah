@@ -145,6 +145,7 @@ where
 
     fn reactor(&self) -> &Reactor { &self.reactor }
     fn live_queries(&self) -> &crate::livequery::LiveQueryRegistry { &self.live_queries }
+    fn catalog(&self) -> &CatalogManager { &self.catalog }
 
     fn unsubscribe_remote_query(&self, query_id: proto::QueryId) {
         if let Some(relay) = &self.subscription_relay {

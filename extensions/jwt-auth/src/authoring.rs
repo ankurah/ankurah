@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use ankql::ast::{Expr, Parsed, Predicate, Resolved};
+use ankql::ast::{Expr, Parsed, PathExpr, Predicate, Resolved};
 use ankurah::proto::{ComponentId, PropertyId};
 use ankurah::transaction::Transaction;
 use ankurah::{CachePolicy, Context, Ref};
@@ -323,9 +323,9 @@ fn collect_property_labels(predicate: &Predicate<Parsed>, model: &str, labels: &
 
 fn collect_expr_labels(expr: &Expr<Parsed>, model: &str, labels: &mut BTreeSet<String>) {
     match expr {
-        Expr::Path(path) => {
-            let index = usize::from(path.steps.len() > 1 && path.steps[0] == model);
-            if let Some(name) = path.steps.get(index).filter(|name| *name != "id") {
+        Expr::Path(PathExpr::Named { steps, .. }) => {
+            let index = usize::from(steps.len() > 1 && steps[0] == model);
+            if let Some(name) = steps.get(index).filter(|name| *name != "id") {
                 labels.insert(name.clone());
             }
         }
@@ -367,7 +367,7 @@ fn first_qualifier(predicate: &Predicate<Parsed>) -> Option<String> {
 
 fn expr_qualifier(expr: &Expr<Parsed>) -> Option<String> {
     match expr {
-        Expr::Path(path) => path.component.clone(),
+        Expr::Path(PathExpr::Named { component, .. }) => component.clone(),
         Expr::ExprList(items) => items.iter().find_map(expr_qualifier),
         Expr::InfixExpr { left, right, .. } => expr_qualifier(left).or_else(|| expr_qualifier(right)),
         Expr::Predicate(predicate) => first_qualifier(predicate),

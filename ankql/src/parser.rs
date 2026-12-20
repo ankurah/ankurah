@@ -225,7 +225,7 @@ fn parse_path_expr(pair: Pair<grammar::Rule>) -> Result<ast::Expr<ast::Parsed>, 
         return Err(ParseError::InvalidPredicate("Empty path expression".into()));
     }
 
-    Ok(ast::Expr::Path(ast::PathExpr { component, steps }))
+    Ok(ast::Expr::Path(ast::PathExpr::Named { component, steps }))
 }
 
 /// The optional `Component::` qualifier and the identifiers after it.
@@ -337,7 +337,7 @@ fn parse_order_by_item(pair: Pair<grammar::Rule>) -> Result<ast::OrderByItem<ast
     if steps.is_empty() {
         return Err(ParseError::InvalidPredicate("Missing property name in ORDER BY item".into()));
     }
-    let path = ast::PathExpr { component, steps };
+    let path = ast::PathExpr::Named { component, steps };
 
     let direction = inner_pairs
         .iter()
@@ -771,7 +771,7 @@ mod tests {
     }
 
     fn qualified(component: &str, steps: &[&str]) -> ast::PathExpr {
-        ast::PathExpr { component: Some(component.to_owned()), steps: steps.iter().map(|step| step.to_string()).collect() }
+        ast::PathExpr::Named { component: Some(component.to_owned()), steps: steps.iter().map(|step| step.to_string()).collect() }
     }
 
     #[test]
@@ -789,7 +789,7 @@ mod tests {
         );
         assert_eq!(
             path("licensing.territory = 'x'"),
-            ast::Expr::Path(ast::PathExpr { component: None, steps: vec!["licensing".into(), "territory".into()] })
+            ast::Expr::Path(ast::PathExpr::Named { component: None, steps: vec!["licensing".into(), "territory".into()] })
         );
         assert!(parse_selection("Assignment::assignee::name = 'x'").is_err(), "one qualifier per path");
     }

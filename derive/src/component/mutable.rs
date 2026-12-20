@@ -59,7 +59,7 @@ pub fn mutable_impl(model: &crate::component::description::ComponentDescription,
         }
 
         impl #core::component::Mutable for #mutable_name {
-            type Component = #name;
+            type Model = #name;
             type View = #view_name;
 
             fn entity(&self) -> &#core::entity::LocalTrxEntity {

@@ -1,4 +1,4 @@
-use super::{Component, ComponentViews, MutableBorrow};
+use super::{Component, MutableBorrow, Views};
 use crate::{
     context::Context,
     entity::{Entity, LocalTrxEntity},
@@ -12,7 +12,7 @@ use crate::{
 /// One component or a tuple of up to twelve components on a single entity.
 pub trait Components: sealed::Sealed + Sized {
     /// The corresponding view or tuple of views.
-    type Views: ComponentViews;
+    type Views: Views;
     /// The corresponding mutable borrow or tuple of mutable borrows.
     type Mutables<'trx>;
 

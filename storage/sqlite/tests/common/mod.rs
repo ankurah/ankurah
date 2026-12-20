@@ -5,7 +5,7 @@ use tracing::Level;
 #[allow(unused)]
 pub use ankurah::{
     changes::{ChangeKind, ChangeSet},
-    component::View,
+    component::{View, Views},
     error::MutationError,
     policy::DEFAULT_CONTEXT,
     proto,
@@ -59,7 +59,7 @@ impl<T, U> TestWatcher<T, U> {
     }
 }
 
-impl<R: View + Send + Sync + 'static> TestWatcher<ChangeSet<R>, Vec<(proto::EntityId, ChangeKind)>> {
+impl<R: View + Views + Send + Sync + 'static> TestWatcher<ChangeSet<R>, Vec<(proto::EntityId, ChangeKind)>> {
     /// Creates a new changeset watcher that transforms ChangeSet<R> to Vec<(EntityId, ChangeKind)>
     pub fn changeset() -> TestWatcher<ChangeSet<R>, Vec<(proto::EntityId, ChangeKind)>> {
         TestWatcher {

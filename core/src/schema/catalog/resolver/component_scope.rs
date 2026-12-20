@@ -1,6 +1,8 @@
 //! Which of a query's components a property name belongs to.
 
-use ankql::ast::{Parsed, PathExpr, Selection};
+use std::borrow::Cow;
+
+use ankql::ast::{ModelRef, Parsed, PathExpr, Predicate, Selection};
 use ankurah_proto::{ComponentId, PropertyId};
 use thiserror::Error;
 
@@ -9,8 +11,9 @@ use crate::internal::prelude::*;
 use crate::value::ValueType;
 
 /// A component whose property names a selection may write without a qualifier, and the names a `Component::`
-/// qualifier may use for it. A typed query also requires every match to be a member of each of its components;
-/// a one-model selection, such as a policy predicate, only reads its names.
+/// qualifier may use for it: one the query returns, or one its selection requires of every match. A typed query
+/// also requires every match to be a member of each of its own components; a one-model selection, such as a
+/// policy predicate, only reads its names.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct QueryComponent<'a> {
     pub model: ComponentId,
@@ -33,6 +36,60 @@ pub(super) struct ComponentNames<'a> {
 
 impl<'a> From<&'a ComponentStructDescriptor> for ComponentNames<'a> {
     fn from(schema: &'a ComponentStructDescriptor) -> Self { Self { name: schema.name, label: schema.label } }
+}
+
+/// The components a selection's names belong to: the query's own, which a bare name is asked of first, then the
+/// components its selection requires of every match, which a bare name none of its own declares is asked of.
+pub(super) struct ComponentScope<'a> {
+    own: &'a [QueryComponent<'a>],
+    required: Vec<QueryComponent<'a>>,
+}
+
+impl<'a> ComponentScope<'a> {
+    /// The query's own components, and each component `predicate` requires that is not one of them.
+    pub fn new<R: ModelResolver + ?Sized>(
+        own: &'a [QueryComponent<'a>],
+        resolver: &R,
+        predicate: &'a Predicate<Parsed>,
+    ) -> Result<Self, ModelResolutionError> {
+        let mut scope = Self::own_only(own);
+        for reference in predicate.required_memberships() {
+            let component = match reference {
+                ModelRef::Id(model) => QueryComponent { model: *model, names: None },
+                // Errors describe a component the selection requires by the label it was written with.
+                ModelRef::Label(label) => QueryComponent {
+                    model: resolver.resolve_model(label)?.ok_or_else(|| ModelResolutionError::UnknownModel(label.clone()))?,
+                    names: Some(ComponentNames { name: label, label }),
+                },
+            };
+            if !scope.has(&component.model) {
+                scope.required.push(component);
+            }
+        }
+        Ok(scope)
+    }
+
+    /// The query's own components alone, for a one-model selection such as a policy predicate, whose memberships
+    /// supply no names.
+    pub fn own_only(own: &'a [QueryComponent<'a>]) -> Self { Self { own, required: Vec::new() } }
+
+    fn components(&self) -> impl Iterator<Item = &QueryComponent<'a>> { self.own.iter().chain(&self.required) }
+
+    fn has(&self, model: &ComponentId) -> bool { self.components().any(|component| component.model == *model) }
+
+    /// A bare name no component declares: `Unanchored` across none, `UnknownProperty` for a one-component selection,
+    /// and `Undeclared` otherwise.
+    fn undeclared(&self, name: &str) -> ModelResolutionError {
+        match (self.own, self.required.as_slice()) {
+            ([], []) => ComponentScopeError::Unanchored { name: name.to_owned() }.into(),
+            ([only], []) => unknown_property(&only.model, name),
+            _ => ComponentScopeError::Undeclared {
+                name: name.to_owned(),
+                components: self.components().map(QueryComponent::describe).collect(),
+            }
+            .into(),
+        }
+    }
 }
 
 /// Which of `members` a `Component::` qualifier names, by display name or by label. A qualifier that names two
@@ -59,8 +116,7 @@ fn member_named<'a>(
     Ok(found.map(|(index, _)| index))
 }
 
-/// A name in a selection that the query's components refuse: an ambiguous or unknown name or qualifier, or a sort
-/// key outside the query's tuple.
+/// A name in a selection that the query's components cannot resolve.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ComponentScopeError {
     /// A bare name two of the query's components declare as different properties.
@@ -74,14 +130,21 @@ pub enum ComponentScopeError {
     /// A qualifier naming neither a component of the query by display name nor any component by label.
     #[error("unknown component '{0}': a qualifier names one of the query's components by name, or any component by its label")]
     UnknownComponent(String),
-    /// An ORDER BY key whose qualifier names no component in the query's tuple, whether a component outside it
-    /// or none at all. An entity without that component has no value to sort by, and some engines take sort
-    /// candidates only from entities that have one.
-    #[error("ORDER BY names '{name}' of component '{component}', which is not in the query's tuple; sort by a property of a component the query returns, or add that component's view to the tuple")]
+    /// An ORDER BY key whose qualifier names no component every match has, neither one the query returns nor one
+    /// its selection requires, whether a component outside them or none at all. An entity without that component
+    /// has no value to sort by, and some engines take sort candidates only from entities that have one.
+    #[error("ORDER BY names '{name}' of component '{component}', which not every match has; sort by a property of a component the query returns, or require that component with MEMBEROF")]
     SortKeyOutsideQuery { component: String, name: String },
+    /// An ORDER BY key in a query with no component every match has.
+    #[error("ORDER BY {key} needs a component every match has that declares it; require one, as in MEMBEROF('component') AND ... ORDER BY component::name")]
+    UnanchoredSortKey { key: String },
     /// A name that none of these components declares.
     #[error("no property '{name}' in {}", describe_components(.components))]
     Undeclared { name: String, components: Vec<String> },
+    /// A bare name in a query with no component to ask: it returns no component's view, and its selection
+    /// requires no membership.
+    #[error("'{name}' belongs to no component, because the query returns no component's view and its selection requires no membership; require one, as in MEMBEROF('component') AND ..., qualify it, as in component::{name}, or give the property by id")]
+    Unanchored { name: String },
 }
 
 fn describe_components(components: &[String]) -> String {
@@ -94,49 +157,81 @@ fn describe_components(components: &[String]) -> String {
 
 /// A path's property, the model it was found in, and the JSON subpath after its name.
 pub(super) struct LocatedProperty<'p> {
-    pub model: ComponentId,
-    pub name: &'p str,
-    pub property: ResolvedProperty,
+    /// None for a property given by id, and for `id` in a query with no component.
+    pub model: Option<ComponentId>,
+    pub name: Cow<'p, str>,
+    pub id: PropertyId,
+    pub value_type: Option<ValueType>,
     pub subpath: &'p [String],
 }
 
+impl<'p> LocatedProperty<'p> {
+    fn named(model: ComponentId, name: &'p str, property: ResolvedProperty, subpath: &'p [String]) -> Self {
+        Self { model: Some(model), name: name.into(), id: property.id, value_type: Some(property.value_type), subpath }
+    }
+}
+
 /// Find the property a path names:
-/// - `Q::name`: `Q` is one of `components`, by display name or label. Only if none has that name is it a
-///   component the resolver knows by label, which a match may lack. `Q` naming two of `components` is refused.
-/// - A bare name is asked of every one of `components`, and is refused when two declare it as different
-///   properties.
-/// - Over one component, a leading dotted label of that component is its qualifier (`album.name`), also when
+/// - A property given by ID needs no component or catalog entry.
+/// - `Q::name`: `Q` is one of the query's own components, by display name or label. Only if none has that name
+///   is it a component the resolver knows by label, which a match may lack. `Q` naming two of them is refused.
+/// - A bare name is asked of the query's own components, then, if none declares it, of the components the
+///   selection requires of every match; among either, it is refused when two declare it as different properties.
+/// - Over one own component, a leading dotted label of that component is its qualifier (`album.name`), also when
 ///   a property has that name. Over several, a dot only starts a subpath.
-/// - `id` is the entity's id under any qualifier or none, before any declared property.
+/// - `id` is the entity's id under any qualifier or none, before any declared property, in any query.
 ///
 /// A qualifier says which property is meant and adds no membership test: on an entity that lacks the
 /// component, its properties read as missing, except `id` and a property shared with a component it has.
 pub(super) fn locate_property<'p, R: ModelResolver + ?Sized>(
-    components: &[QueryComponent<'_>],
+    scope: &ComponentScope<'_>,
     resolver: &R,
     path: &'p PathExpr,
 ) -> Result<LocatedProperty<'p>, ModelResolutionError> {
-    let Some((first, rest)) = path.steps.split_first() else {
-        return Err(undeclared(components, ""));
+    let (qualifier, steps) = match path {
+        PathExpr::Id { property, subpath } => return locate_by_id(resolver, *property, subpath),
+        PathExpr::Named { component, steps } => (component, steps),
     };
-    if let Some(qualifier) = &path.component {
-        let model = match member_named(components.iter().map(|component| component.names), qualifier)? {
-            Some(index) => components[index].model,
+    let Some((first, rest)) = steps.split_first() else {
+        return Err(scope.undeclared(""));
+    };
+    let own = scope.own;
+    if let Some(qualifier) = qualifier {
+        let model = match member_named(own.iter().map(|component| component.names), qualifier)? {
+            Some(index) => own[index].model,
             None => resolver.resolve_model(qualifier)?.ok_or_else(|| ComponentScopeError::UnknownComponent(qualifier.clone()))?,
         };
         let property = lookup_property(&model, resolver, first)?
             .ok_or_else(|| ComponentScopeError::Undeclared { name: first.clone(), components: vec![qualifier.clone()] })?;
-        return Ok(LocatedProperty { model, name: first, property, subpath: rest });
+        return Ok(LocatedProperty::named(model, first, property, rest));
     }
-    if let ([only], [name, subpath @ ..]) = (components, rest) {
+    if let ([only], [name, subpath @ ..]) = (own, rest) {
         if resolver.resolve_model(first)?.as_ref() == Some(&only.model) {
             let property = lookup_property(&only.model, resolver, name)?.ok_or_else(|| unknown_property(&only.model, name.as_str()))?;
-            return Ok(LocatedProperty { model: only.model, name, property, subpath });
+            return Ok(LocatedProperty::named(only.model, name, property, subpath));
         }
     }
+
+    let found = match declared_among(own, resolver, first)? {
+        Some(found) => Some(found),
+        None => declared_among(&scope.required, resolver, first)?,
+    };
+    let Some((model, property)) = found else {
+        return if first == "id" { locate_by_id(resolver, PropertyId::Id, rest) } else { Err(scope.undeclared(first)) };
+    };
+    Ok(LocatedProperty::named(model, first, property, rest))
+}
+
+/// The component among `components` that declares the bare name `name`, and its property. Refused when two
+/// declare it as different properties.
+fn declared_among<R: ModelResolver + ?Sized>(
+    components: &[QueryComponent<'_>],
+    resolver: &R,
+    name: &str,
+) -> Result<Option<(ComponentId, ResolvedProperty)>, ModelResolutionError> {
     let mut found: Option<(&QueryComponent<'_>, ResolvedProperty)> = None;
     for component in components {
-        let Some(property) = lookup_property(&component.model, resolver, first)? else { continue };
+        let Some(property) = lookup_property(&component.model, resolver, name)? else { continue };
         match found {
             None => found = Some((component, property)),
             Some((earlier, earlier_property)) if earlier_property.id != property.id => {
@@ -145,30 +240,52 @@ pub(super) fn locate_property<'p, R: ModelResolver + ?Sized>(
                     (Some(earlier), Some(later)) if earlier.name == later.name => (earlier.label.to_owned(), later.label.to_owned()),
                     _ => (earlier.describe(), component.describe()),
                 };
-                return Err(ComponentScopeError::Ambiguous { name: first.clone(), first: first_component, second: second_component }.into());
+                return Err(ComponentScopeError::Ambiguous { name: name.into(), first: first_component, second: second_component }.into());
             }
             Some(_) => {}
         }
     }
-    let (component, property) = found.ok_or_else(|| undeclared(components, first))?;
-    Ok(LocatedProperty { model: component.model, name: first, property, subpath: rest })
+    Ok(found.map(|(component, property)| (component.model, property)))
 }
 
-/// Find the property an ORDER BY key names, which must belong to one of `components`.
+/// When a property ID has no local definition, display the ID and leave comparison literals as supplied.
+fn locate_by_id<'p, R: ModelResolver + ?Sized>(
+    resolver: &R,
+    property: PropertyId,
+    subpath: &'p [String],
+) -> Result<LocatedProperty<'p>, ModelResolutionError> {
+    let (name, value_type) = match property {
+        PropertyId::Id => (Cow::Borrowed("id"), Some(ValueType::Ref)),
+        PropertyId::System(system) => (Cow::Borrowed(system.as_str()), Some(system_property_value_type(system))),
+        PropertyId::EntityId(id) => match resolver.property_record(&id)? {
+            Some(record) => (Cow::Owned(record.name), Some(record.value_type)),
+            None => (Cow::Owned(id.to_string()), None),
+        },
+    };
+    Ok(LocatedProperty { model: None, name, id: property, value_type, subpath })
+}
+
+/// Only named sort keys need a component every match has. An ID identifies the property directly.
 pub(super) fn locate_sort_key<'p, R: ModelResolver + ?Sized>(
-    components: &[QueryComponent<'_>],
+    scope: &ComponentScope<'_>,
     resolver: &R,
     path: &'p PathExpr,
 ) -> Result<LocatedProperty<'p>, ModelResolutionError> {
-    if let Some(qualifier) = &path.component {
-        let Some(name) = path.steps.first() else { return Err(undeclared(components, "")) };
-        let in_query = member_named(components.iter().map(|component| component.names), qualifier)?.is_some()
-            || resolver.resolve_model(qualifier)?.is_some_and(|model| components.iter().any(|component| component.model == model));
+    let PathExpr::Named { component, steps } = path else {
+        return locate_property(scope, resolver, path);
+    };
+    if scope.components().next().is_none() {
+        return Err(ComponentScopeError::UnanchoredSortKey { key: path.to_string() }.into());
+    }
+    if let Some(qualifier) = component {
+        let Some(name) = steps.first() else { return Err(scope.undeclared("")) };
+        let in_query = member_named(scope.own.iter().map(|component| component.names), qualifier)?.is_some()
+            || resolver.resolve_model(qualifier)?.is_some_and(|model| scope.has(&model));
         if !in_query {
             return Err(ComponentScopeError::SortKeyOutsideQuery { component: qualifier.clone(), name: name.clone() }.into());
         }
     }
-    locate_property(components, resolver, path)
+    locate_property(scope, resolver, path)
 }
 
 /// The property `name` in `model`: the entity id, a system property, or a registered one.
@@ -187,38 +304,39 @@ fn lookup_property<R: ModelResolver + ?Sized>(
     })
 }
 
-/// A bare name no component declares: `UnknownProperty` for a one-component selection, `Undeclared` across several.
-fn undeclared(components: &[QueryComponent<'_>], name: &str) -> ModelResolutionError {
-    match components {
-        [only] => unknown_property(&only.model, name),
-        _ => {
-            ComponentScopeError::Undeclared { name: name.to_owned(), components: components.iter().map(QueryComponent::describe).collect() }
-                .into()
-        }
-    }
-}
-
 /// Check a live query's names against its components' declarations before their durable identities are
 /// bound, refusing what resolution would refuse by name alone. A predicate's qualifier naming no component of
 /// the query is left to resolution, which finds that component through the catalog; whether two components
-/// declare a bare name as one property or two is known only once their identities are bound.
+/// declare a bare name as one property or two is known only once their identities are bound. A property given
+/// by id, and a name no declaration has when the selection requires a component given by id or one the query
+/// does not return, are left to resolution too.
 pub(crate) fn validate_selection_names(
     schemas: &[&ComponentStructDescriptor],
     selection: &Selection<Parsed>,
 ) -> Result<(), RetrievalError> {
+    // A query with no component of its own waits for no binding, so it resolves at once and resolution checks its names.
+    if schemas.is_empty() {
+        return Ok(());
+    }
     let members: Vec<ComponentNames> = schemas.iter().map(|schema| ComponentNames::from(*schema)).collect();
     let declares = |schema: &ComponentStructDescriptor, name: &str| name == "id" || schema.field_by_name(name).is_some();
+    // Whether a component given by id is one of the query's own is known only once their identities are bound.
+    let requires_another = selection.predicate.required_memberships().into_iter().any(|component| match component {
+        ModelRef::Label(label) => !schemas.iter().any(|schema| schema.label == label),
+        ModelRef::Id(_) => true,
+    });
     let check = |path: &PathExpr, clause: Clause| -> Result<(), RetrievalError> {
+        let PathExpr::Named { component, steps } = path else { return Ok(()) };
         // A path with no steps names the property `` and is refused as undeclared.
-        let (first, rest) = path.steps.split_first().map_or(("", &[][..]), |(first, rest)| (first.as_str(), rest));
-        if let Some(qualifier) = &path.component {
+        let (first, rest) = steps.split_first().map_or(("", &[][..]), |(first, rest)| (first.as_str(), rest));
+        if let Some(qualifier) = component {
             return match member_named(members.iter().copied().map(Some), qualifier)? {
                 // Several of the query's descriptors may declare one component, and any of them may declare the property.
                 Some(index) if !schemas.iter().any(|schema| schema.label == schemas[index].label && declares(schema, first)) => {
                     Err(ComponentScopeError::Undeclared { name: first.to_owned(), components: vec![qualifier.clone()] }.into())
                 }
                 Some(_) => Ok(()),
-                None if clause == Clause::OrderBy => {
+                None if clause == Clause::OrderBy && !requires_another => {
                     Err(ComponentScopeError::SortKeyOutsideQuery { component: qualifier.clone(), name: first.to_owned() }.into())
                 }
                 None => Ok(()),
@@ -234,7 +352,7 @@ pub(crate) fn validate_selection_names(
                 };
             }
         }
-        if schemas.iter().any(|schema| declares(schema, first)) {
+        if requires_another || schemas.iter().any(|schema| declares(schema, first)) {
             return Ok(());
         }
         Err(match schemas {
@@ -253,7 +371,7 @@ pub(crate) fn validate_selection_names(
     Ok(())
 }
 
-/// The part of a selection a name stands in; an ORDER BY key must belong to a component of the query.
+/// The part of a selection a name stands in; an ORDER BY key must belong to a component every match has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Clause {
     Predicate,
@@ -272,6 +390,17 @@ mod tests {
     /// Task and Assignment share `project` and each declare their own `note`; Closure stays outside the tuples below.
     struct Catalog;
 
+    /// Each component's properties: the component, the property's name, and its id.
+    const DECLARED: [(u8, &str, u8); 7] = [
+        (1, "status", 10),
+        (1, "note", 11),
+        (1, "project", 12),
+        (2, "assignee", 20),
+        (2, "note", 21),
+        (2, "project", 12),
+        (3, "closed_at", 30),
+    ];
+
     impl ModelResolver for Catalog {
         fn resolve_model(&self, label: &str) -> Result<Option<ComponentId>, ModelResolutionError> {
             Ok(match label {
@@ -284,16 +413,8 @@ mod tests {
 
         fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
             let ComponentId::EntityId(model) = model else { return Ok(None) };
-            let id = match (model.to_bytes()[0], name) {
-                (1, "status") => 10,
-                (1, "note") => 11,
-                (1 | 2, "project") => 12,
-                (2, "assignee") => 20,
-                (2, "note") => 21,
-                (3, "closed_at") => 30,
-                _ => return Ok(None),
-            };
-            Ok(Some(ResolvedProperty { id: property(id), value_type: ValueType::String }))
+            let found = DECLARED.iter().find(|(component, declared, _)| *component == model.to_bytes()[0] && *declared == name);
+            Ok(found.map(|(_, _, id)| ResolvedProperty { id: property(*id), value_type: ValueType::String }))
         }
     }
 
@@ -305,12 +426,37 @@ mod tests {
     fn assignment() -> QueryComponent<'static> { component(2, "Assignment", "assignment") }
 
     fn path(component: Option<&str>, steps: &[&str]) -> PathExpr {
-        PathExpr { component: component.map(str::to_owned), steps: steps.iter().map(|step| step.to_string()).collect() }
+        PathExpr::Named { component: component.map(str::to_owned), steps: steps.iter().map(|step| step.to_string()).collect() }
     }
 
-    /// The model and property a path resolves to across `components`.
+    /// The model and property a named path in a predicate resolves to across `components`.
     fn locate(components: &[QueryComponent<'_>], path: &PathExpr) -> Result<(ComponentId, PropertyId), ModelResolutionError> {
-        locate_property(components, &Catalog, path).map(|found| (found.model, found.property.id))
+        let (model, property) = locate_in(components, "TRUE", Clause::Predicate, path)?;
+        Ok((model.expect("a named path in a query with components is found in one of them"), property))
+    }
+
+    /// The model and property a path in `clause` resolves to across `components` and those `selection` requires.
+    fn locate_in(
+        components: &[QueryComponent<'_>],
+        selection: &str,
+        clause: Clause,
+        path: &PathExpr,
+    ) -> Result<(Option<ComponentId>, PropertyId), ModelResolutionError> {
+        let predicate = ankql::parser::parse_selection(selection).unwrap().predicate;
+        let scope = ComponentScope::new(components, &Catalog, &predicate)?;
+        let found = match clause {
+            Clause::Predicate => locate_property(&scope, &Catalog, path)?,
+            Clause::OrderBy => locate_sort_key(&scope, &Catalog, path)?,
+        };
+        Ok((found.model, found.id))
+    }
+
+    /// The component-scope error `result` refuses with.
+    fn refusal<T: std::fmt::Debug>(result: Result<T, ModelResolutionError>) -> ComponentScopeError {
+        match result {
+            Err(ModelResolutionError::ComponentScope(error)) => error,
+            other => panic!("expected a component-scope refusal, got {other:?}"),
+        }
     }
 
     #[test]
@@ -347,7 +493,7 @@ mod tests {
     fn a_qualifier_reads_a_component_outside_the_tuple_by_label_but_never_sorts_by_it() {
         let outside = path(Some("records.closure"), &["closed_at"]);
         assert_eq!(locate(&[task(), assignment()], &outside).unwrap(), (model(3), property(30)));
-        let error = locate_sort_key(&[task(), assignment()], &Catalog, &outside).map(|_| ()).unwrap_err();
+        let error = locate_in(&[task(), assignment()], "TRUE", Clause::OrderBy, &outside).unwrap_err();
         assert!(matches!(error, ModelResolutionError::ComponentScope(ComponentScopeError::SortKeyOutsideQuery { .. })));
         let unknown = locate(&[task(), assignment()], &path(Some("Closure"), &["closed_at"])).unwrap_err();
         assert!(
@@ -375,9 +521,64 @@ mod tests {
             }
         }
         let components = [task(), component(4, "Task", "other.task")];
-        let error = locate_property(&components, &Shadowed, &path(None, &["note"])).map(|_| ()).unwrap_err();
+        let scope = ComponentScope::new(&components, &Shadowed, &Predicate::True).unwrap();
+        let error = locate_property(&scope, &Shadowed, &path(None, &["note"])).map(|_| ()).unwrap_err();
         let expected = ComponentScopeError::Ambiguous { name: "note".into(), first: "task".into(), second: "other.task".into() };
         assert!(matches!(error, ModelResolutionError::ComponentScope(ref found) if *found == expected), "{error:?}");
+    }
+
+    #[test]
+    fn with_no_components_a_bare_name_is_unanchored_but_a_qualified_name_and_id_resolve() {
+        assert_eq!(locate(&[], &path(Some("task"), &["status"])).unwrap(), (model(1), property(10)));
+        assert_eq!(locate_in(&[], "TRUE", Clause::Predicate, &path(None, &["id"])).unwrap(), (None, PropertyId::Id));
+        let refused = refusal(locate_in(&[], "TRUE", Clause::Predicate, &path(None, &["status"])));
+        assert_eq!(refused, ComponentScopeError::Unanchored { name: "status".into() });
+    }
+
+    #[test]
+    fn a_bare_name_no_own_component_declares_is_asked_of_the_components_the_selection_requires() {
+        let status = path(None, &["status"]);
+        for selection in ["MEMBEROF('task') AND TRUE", &format!("TRUE AND MEMBEROF('{}')", model(1))] {
+            assert_eq!(locate_in(&[], selection, Clause::Predicate, &status).unwrap(), (Some(model(1)), property(10)), "{selection}");
+            let found = locate_in(&[assignment()], selection, Clause::Predicate, &status).unwrap();
+            assert_eq!(found, (Some(model(1)), property(10)), "{selection}");
+        }
+
+        let undeclared = refusal(locate_in(&[], "MEMBEROF('task')", Clause::Predicate, &path(None, &["closed_at"])));
+        assert_eq!(undeclared, ComponentScopeError::Undeclared { name: "closed_at".into(), components: vec!["task".into()] });
+    }
+
+    #[test]
+    fn a_bare_name_two_required_components_declare_as_different_properties_is_ambiguous() {
+        let note = path(None, &["note"]);
+        let refused = refusal(locate_in(&[], "MEMBEROF('task') AND MEMBEROF('assignment')", Clause::Predicate, &note));
+        assert_eq!(refused, ComponentScopeError::Ambiguous { name: "note".into(), first: "task".into(), second: "assignment".into() });
+
+        let selection = format!("MEMBEROF('task') AND MEMBEROF('{}')", model(2));
+        let shared = locate_in(&[], &selection, Clause::Predicate, &path(None, &["project"]));
+        assert_eq!(shared.unwrap(), (Some(model(1)), property(12)));
+    }
+
+    #[test]
+    fn a_membership_under_or_or_not_anchors_nothing() {
+        for selection in ["MEMBEROF('task') OR MEMBEROF('assignment')", "NOT MEMBEROF('task')", "(MEMBEROF('task') OR FALSE) AND TRUE"] {
+            let refused = refusal(locate_in(&[], selection, Clause::Predicate, &path(None, &["status"])));
+            assert_eq!(refused, ComponentScopeError::Unanchored { name: "status".into() }, "{selection}");
+        }
+    }
+
+    #[test]
+    fn a_named_sort_key_belongs_to_a_component_every_match_has() {
+        for key in [path(None, &["status"]), path(Some("task"), &["status"]), path(None, &["id"])] {
+            assert!(locate_in(&[], "MEMBEROF('task')", Clause::OrderBy, &key).is_ok(), "{key}");
+        }
+
+        let outside = refusal(locate_in(&[], "MEMBEROF('task')", Clause::OrderBy, &path(Some("assignment"), &["assignee"])));
+        assert_eq!(outside, ComponentScopeError::SortKeyOutsideQuery { component: "assignment".into(), name: "assignee".into() });
+        for key in [path(None, &["id"]), path(Some("task"), &["status"])] {
+            let refused = refusal(locate_in(&[], "MEMBEROF('task') OR TRUE", Clause::OrderBy, &key));
+            assert_eq!(refused, ComponentScopeError::UnanchoredSortKey { key: key.to_string() });
+        }
     }
 
     #[test]

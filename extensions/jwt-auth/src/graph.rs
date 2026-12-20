@@ -139,8 +139,8 @@ impl PolicyQueries {
     }
 }
 
-fn decode<V: View>(views: Vec<V>) -> anyhow::Result<BTreeMap<EntityId, V::Component>> {
-    views.into_iter().map(|view| Ok((view.id(), view.to_component()?))).collect()
+fn decode<V: View>(views: Vec<V>) -> anyhow::Result<BTreeMap<EntityId, V::Model>> {
+    views.into_iter().map(|view| Ok((view.id(), view.to_model()?))).collect()
 }
 
 /// Bind every policy model from the local catalog without registering; fails while any cannot bind yet.

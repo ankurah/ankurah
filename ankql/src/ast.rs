@@ -23,37 +23,68 @@ pub enum Expr<S: Stage> {
     Placeholder,
 }
 
-/// A parsed property name and optional subpath, optionally qualified by the component declaring the property.
+/// A parsed property reference, by name or by id.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PathExpr {
-    /// The component written before `::`: a model label, or the display name of a component the query returns.
-    pub component: Option<String>,
-    pub steps: Vec<String>,
+pub enum PathExpr {
+    /// A property name and optional subpath, optionally qualified by the component declaring the property.
+    ///
+    /// Only `::` sets `component` during parsing. For compatibility, when a query returns
+    /// only the component labeled `album`, the resolver treats `album.name` as `album::name`
+    /// even if that component declares a property called `album`. In a multi-component
+    /// query, `album.name` means the subpath `name` of the property `album`.
+    Named {
+        /// The component written before `::`: a model label, or the display name of a component the query returns.
+        component: Option<String>,
+        steps: Vec<String>,
+    },
+    /// A property given by id, and an optional JSON subpath below it. It has no text syntax.
+    Id { property: PropertyId, subpath: Vec<String> },
 }
 
 impl PathExpr {
-    pub fn simple(name: impl Into<String>) -> Self { Self { component: None, steps: vec![name.into()] } }
-
-    pub fn is_simple(&self) -> bool { self.steps.len() == 1 }
-
-    pub fn first(&self) -> &str { &self.steps[0] }
-
-    pub fn property(&self) -> &str { self.steps.last().expect("PathExpr must have at least one step") }
+    pub fn simple(name: impl Into<String>) -> Self { Self::Named { component: None, steps: vec![name.into()] } }
 }
 
 impl std::fmt::Display for PathExpr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(component) = &self.component {
-            write!(f, "{component}::")?;
+        match self {
+            Self::Named { component, steps } => {
+                if let Some(component) = component {
+                    write!(f, "{component}::")?;
+                }
+                write!(f, "{}", steps.join("."))
+            }
+            Self::Id { property, subpath } => {
+                write!(f, "{property}")?;
+                subpath.iter().try_for_each(|step| write!(f, ".{step}"))
+            }
         }
-        write!(f, "{}", self.steps.join("."))
     }
 }
 
 impl ankurah_core_types::Path for PathExpr {
-    fn display_component(&self) -> Option<&str> { self.component.as_deref() }
+    fn display_component(&self) -> Option<&str> {
+        match self {
+            Self::Named { component, .. } => component.as_deref(),
+            Self::Id { .. } => None,
+        }
+    }
 
-    fn display_steps(&self) -> impl Iterator<Item = &str> { self.steps.iter().map(String::as_str) }
+    fn display_property_id(&self) -> Option<PropertyId> {
+        match self {
+            Self::Named { .. } => None,
+            Self::Id { property, .. } => Some(*property),
+        }
+    }
+
+    fn display_steps(&self) -> impl Iterator<Item = &str> {
+        match self {
+            Self::Named { steps, .. } => steps,
+            Self::Id { subpath, .. } => subpath,
+        }
+        .iter()
+        .map(String::as_str)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -235,6 +266,16 @@ impl<S: Stage> Predicate<S> {
             }
             models
         })
+    }
+
+    /// The memberships every match must have: each `MEMBEROF` reached from the root through `AND` only. One under
+    /// `OR` or `NOT` requires nothing.
+    pub fn required_memberships(&self) -> Vec<&S::ComponentId> {
+        match self {
+            Self::And(left, right) => [left.required_memberships(), right.required_memberships()].concat(),
+            Self::MemberOf(component) => vec![component],
+            _ => Vec::new(),
+        }
     }
 
     pub fn walk<T, F>(&self, accumulator: T, visitor: &mut F) -> T
@@ -745,12 +786,49 @@ mod tests {
     }
 
     #[test]
+    fn ids_cast_to_a_property_of_the_entity_and_a_membership() {
+        let property = PropertyId::EntityId(EntityId::from_bytes([7; 32]));
+        let component = ComponentId::EntityId(EntityId::from_bytes([8; 32]));
+        let membership = Predicate::<Parsed>::MemberOf(ModelRef::Id(component));
+
+        assert_eq!(Expr::<Parsed>::from(property), Expr::Path(PathExpr::Id { property, subpath: vec![] }));
+        assert_eq!(Predicate::<Parsed>::from(component), membership);
+        assert_eq!(Expr::<Parsed>::from(component), Expr::Predicate(membership));
+    }
+
+    #[test]
+    fn a_path_without_a_label_displays_its_property_id() {
+        let registered = PropertyId::EntityId(EntityId::from_bytes([7; 32]));
+        let path = PathExpr::Id { property: registered, subpath: vec!["a".into(), "b".into()] };
+        assert_eq!(path.to_string(), format!("{registered}.a.b"));
+
+        let selection = Selection::<Parsed> {
+            predicate: Predicate::Comparison {
+                left: Box::new(Expr::Path(path.clone())),
+                operator: ComparisonOperator::Equal,
+                right: Box::new(Expr::Literal(Value::I64(1))),
+            },
+            order_by: Some(vec![OrderByItem {
+                path: PathExpr::Id { property: registered, subpath: vec![] },
+                direction: OrderDirection::Desc,
+            }]),
+            limit: None,
+        };
+        assert_eq!(selection.to_string(), format!("\"{registered}\".\"a\".\"b\" = 1 ORDER BY \"{registered}\" DESC"));
+
+        for property in [PropertyId::Id, PropertyId::System(SystemProperty::Name)] {
+            let text = Predicate::<Parsed>::IsNull(Box::new(property.into())).to_string();
+            assert_eq!(text, format!("(\"{property}\" IS NULL)"));
+        }
+    }
+
+    #[test]
     fn identifier_display_matches_path() {
         let ident = PropertyPath::registered(EntityId::from_bytes([1u8; 32]), "licensing", vec!["territory".to_string()]);
         assert_eq!(ident.to_string(), "licensing.territory");
         assert_eq!(
             ident.to_string(),
-            PathExpr { component: None, steps: vec!["licensing".to_string(), "territory".to_string()] }.to_string()
+            PathExpr::Named { component: None, steps: vec!["licensing".to_string(), "territory".to_string()] }.to_string()
         );
 
         let simple = PropertyPath::registered(EntityId::from_bytes([1u8; 32]), "status", vec![]);
@@ -789,6 +867,33 @@ impl<S: Stage> From<EntityId> for Expr<S> {
 
 impl<S: Stage> From<&EntityId> for Expr<S> {
     fn from(id: &EntityId) -> Self { Expr::Literal(Value::Ref(*id)) }
+}
+
+/// That property of the entity.
+impl From<PropertyId> for Expr<Parsed> {
+    fn from(property: PropertyId) -> Self { Expr::Path(PathExpr::Id { property, subpath: Vec::new() }) }
+}
+
+impl From<&PropertyId> for Expr<Parsed> {
+    fn from(property: &PropertyId) -> Self { (*property).into() }
+}
+
+/// Whether the entity is a member of that component.
+impl From<ComponentId> for Predicate<Parsed> {
+    fn from(component: ComponentId) -> Self { Predicate::MemberOf(ModelRef::Id(component)) }
+}
+
+impl From<&ComponentId> for Predicate<Parsed> {
+    fn from(component: &ComponentId) -> Self { (*component).into() }
+}
+
+/// Whether the entity is a member of that component, as an expression.
+impl From<ComponentId> for Expr<Parsed> {
+    fn from(component: ComponentId) -> Self { Expr::Predicate(component.into()) }
+}
+
+impl From<&ComponentId> for Expr<Parsed> {
+    fn from(component: &ComponentId) -> Self { (*component).into() }
 }
 
 // These create Expr::ExprList for use in IN clauses
