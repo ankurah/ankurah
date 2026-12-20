@@ -1,4 +1,4 @@
-use crate::component::ComponentViews;
+use crate::component::Views;
 use crate::context::Context;
 use crate::entity::EntityAndContext;
 use crate::indexing::{encode_tuple_values_with_key_spec, KeySpec};
@@ -50,21 +50,21 @@ impl From<Vec<u8>> for IVec {
 #[derive(Debug, Clone)]
 pub struct EntityResultSet<E: AbstractEntity = Entity>(Arc<Inner<E>>);
 
-/// A reactive set of component views.
+/// A reactive set of entities, each seen as `R`.
 #[derive(Debug)]
-pub struct ResultSet<R: ComponentViews>(EntityResultSet<Entity>, std::marker::PhantomData<R>, pub(crate) Context);
+pub struct ResultSet<R: Views>(EntityResultSet<Entity>, std::marker::PhantomData<R>, pub(crate) Context);
 
-impl<R: ComponentViews> Deref for ResultSet<R> {
+impl<R: Views> Deref for ResultSet<R> {
     type Target = EntityResultSet<Entity>;
     fn deref(&self) -> &Self::Target { &self.0 }
 }
 
-impl<R: ComponentViews> ResultSet<R> {
+impl<R: Views> ResultSet<R> {
     pub fn by_id(&self, id: &proto::EntityId) -> Option<R> { self.0.by_id(id).map(|entity| member_view(entity, &self.2)) }
 }
 
 /// View an entity from a typed result set or its change notifications.
-pub(crate) fn member_view<R: ComponentViews>(entity: Entity, context: &Context) -> R {
+pub(crate) fn member_view<R: Views>(entity: Entity, context: &Context) -> R {
     // Core builds typed result sets from queries on R's own components:
     // resolving that query bound them, its predicate admits only members of each, and memberships are never removed.
     R::views_of(EntityAndContext::new(entity, context.clone())).expect("typed result sets hold only members of their bound components")
@@ -816,11 +816,11 @@ fn fix_from<E: AbstractEntity>(st: &mut State<E>, start: usize) {
     }
 }
 
-impl<E: ComponentViews> ResultSet<E> {
+impl<E: Views> ResultSet<E> {
     pub fn iter(&self) -> ResultSetIter<E> { ResultSetIter::new(self.clone()) }
 }
 
-impl<E: ComponentViews> Clone for ResultSet<E> {
+impl<E: Views> Clone for ResultSet<E> {
     fn clone(&self) -> Self { Self(self.0.clone(), std::marker::PhantomData, self.2.clone()) }
 }
 
@@ -829,13 +829,13 @@ impl<E: AbstractEntity> Signal for EntityResultSet<E> {
     fn broadcast_id(&self) -> BroadcastId { self.0.broadcast.id() }
 }
 
-impl<R: ComponentViews> Signal for ResultSet<R> {
+impl<R: Views> Signal for ResultSet<R> {
     fn listen(&self, listener: Listener) -> ListenerGuard { ListenerGuard::new(self.0 .0.broadcast.reference().listen(listener)) }
 
     fn broadcast_id(&self) -> BroadcastId { self.0 .0.broadcast.id() }
 }
 
-impl<E: ComponentViews + Clone + 'static> Get<Vec<E>> for ResultSet<E> {
+impl<E: Views + Clone + 'static> Get<Vec<E>> for ResultSet<E> {
     fn get(&self) -> Vec<E> {
         use ankurah_signals::CurrentObserver;
         CurrentObserver::track(self);
@@ -843,11 +843,11 @@ impl<E: ComponentViews + Clone + 'static> Get<Vec<E>> for ResultSet<E> {
     }
 }
 
-impl<E: ComponentViews + Clone + 'static> Peek<Vec<E>> for ResultSet<E> {
+impl<E: Views + Clone + 'static> Peek<Vec<E>> for ResultSet<E> {
     fn peek(&self) -> Vec<E> { self.0 .0.state.lock().unwrap().order.iter().map(|e| member_view(e.entity.clone(), &self.2)).collect() }
 }
 
-impl<E: ComponentViews + Clone + 'static> Subscribe<Vec<E>> for ResultSet<E> {
+impl<E: Views + Clone + 'static> Subscribe<Vec<E>> for ResultSet<E> {
     fn subscribe<F>(&self, listener: F) -> SubscriptionGuard
     where F: IntoSubscribeListener<Vec<E>> {
         let listener = listener.into_subscribe_listener();
@@ -861,16 +861,16 @@ impl<E: ComponentViews + Clone + 'static> Subscribe<Vec<E>> for ResultSet<E> {
 }
 
 #[derive(Debug)]
-pub struct ResultSetIter<E: ComponentViews> {
+pub struct ResultSetIter<E: Views> {
     resultset: ResultSet<E>,
     index: usize,
 }
 
-impl<E: ComponentViews> ResultSetIter<E> {
+impl<E: Views> ResultSetIter<E> {
     fn new(resultset: ResultSet<E>) -> Self { Self { resultset, index: 0 } }
 }
 
-impl<E: ComponentViews + Clone> Iterator for ResultSetIter<E> {
+impl<E: Views + Clone> Iterator for ResultSetIter<E> {
     type Item = E;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -890,14 +890,14 @@ impl<E: ComponentViews + Clone> Iterator for ResultSetIter<E> {
     }
 }
 
-impl<E: ComponentViews + Clone> IntoIterator for ResultSet<E> {
+impl<E: Views + Clone> IntoIterator for ResultSet<E> {
     type Item = E;
     type IntoIter = ResultSetIter<E>;
 
     fn into_iter(self) -> Self::IntoIter { ResultSetIter::new(self) }
 }
 
-impl<E: ComponentViews + Clone> IntoIterator for &ResultSet<E> {
+impl<E: Views + Clone> IntoIterator for &ResultSet<E> {
     type Item = E;
     type IntoIter = ResultSetIter<E>;
 
@@ -930,7 +930,5 @@ impl Iterator for EntityResultSetKeyIterator {
 
 // Specific implementation for EntityResultSet<Entity> to provide map method
 impl EntityResultSet<Entity> {
-    pub(crate) fn wrap<R: ComponentViews>(&self, context: Context) -> ResultSet<R> {
-        ResultSet(self.clone(), std::marker::PhantomData, context)
-    }
+    pub(crate) fn wrap<R: Views>(&self, context: Context) -> ResultSet<R> { ResultSet(self.clone(), std::marker::PhantomData, context) }
 }

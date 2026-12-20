@@ -601,12 +601,13 @@ fn generate_path_code(path: &ankql::ast::PathExpr) -> proc_macro2::TokenStream {
 }
 
 fn generate_path_expr_code(path: &ankql::ast::PathExpr) -> proc_macro2::TokenStream {
-    let component = match &path.component {
+    let ankql::ast::PathExpr::Named { component, steps } = path else { unreachable!("a property id has no text syntax") };
+    let component = match component {
         Some(component) => quote! { Some(#component.to_string()) },
         None => quote! { None },
     };
-    let steps: Vec<_> = path.steps.iter().map(|s| quote! { #s.to_string() }).collect();
-    quote! { ::ankql::ast::PathExpr { component: #component, steps: vec![#(#steps),*] } }
+    let steps: Vec<_> = steps.iter().map(|s| quote! { #s.to_string() }).collect();
+    quote! { ::ankql::ast::PathExpr::Named { component: #component, steps: vec![#(#steps),*] } }
 }
 
 fn generate_comparison_op_code(operator: &ankql::ast::ComparisonOperator) -> proc_macro2::TokenStream {

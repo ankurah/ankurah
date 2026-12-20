@@ -6,8 +6,12 @@ pub(crate) fn write_path<S: Stage>(path: &S::Path, output: &mut impl std::fmt::W
     if let Some(component) = path.display_component() {
         write!(output, "\"{}\"::", component.replace('"', "\"\""))?;
     }
+    let by_id = path.display_property_id();
+    if let Some(property) = by_id {
+        write!(output, "\"{property}\"")?;
+    }
     for (i, step) in path.display_steps().enumerate() {
-        if i > 0 {
+        if i > 0 || by_id.is_some() {
             output.write_char('.')?;
         }
         write!(output, "\"{}\"", step.replace('"', "\"\""))?;
@@ -381,7 +385,7 @@ mod tests {
         assert_eq!(
             parsed.predicate,
             Predicate::Comparison {
-                left: Box::new(Expr::Path(PathExpr { component: None, steps: vec!["true".into(), "a.b".into()] })),
+                left: Box::new(Expr::Path(PathExpr::Named { component: None, steps: vec!["true".into(), "a.b".into()] })),
                 operator: ComparisonOperator::Equal,
                 right: Box::new(Expr::Literal(Value::String("O'Brien".into()))),
             }

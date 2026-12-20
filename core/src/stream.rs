@@ -100,19 +100,19 @@ fn entity_insert<C: ComponentTuple>(
 #[doc(hidden)]
 pub struct CoreViews;
 
-impl<V: View> IntoEntity<CoreViews> for Borrowed<&V> {
-    type Components = (V::Component,);
+impl<V: View<Model: BaseComponent>> IntoEntity<CoreViews> for Borrowed<&V> {
+    type Components = (V::Model,);
     type Error = ConversionError;
 
     fn into_entity(self) -> Result<Insert<Self::Components>, Self::Error> {
-        entity_insert(self.0.entity(), [V::Component::descriptor()], |fields| Ok((V::Component::read_properties(fields)?,)))
+        entity_insert(self.0.entity(), [V::Model::descriptor()], |fields| Ok((V::Model::read_properties(fields)?,)))
     }
 }
 
 macro_rules! view_tuples {
     ($first:ident $(, $rest:ident)*) => {
-        impl<$first: View $(, $rest: View)*> IntoEntity<CoreViews> for &($first, $($rest,)*) {
-            type Components = ($first::Component, $($rest::Component,)*);
+        impl<$first: View<Model: BaseComponent> $(, $rest: View<Model: BaseComponent>)*> IntoEntity<CoreViews> for &($first, $($rest,)*) {
+            type Components = ($first::Model, $($rest::Model,)*);
             type Error = ConversionError;
 
             #[allow(non_snake_case)]
@@ -123,8 +123,8 @@ macro_rules! view_tuples {
                 $(if $rest.entity() != entity { return Err(ConversionError::MixedEntities); })*
                 entity_insert(
                     entity,
-                    [$first::Component::descriptor() $(, $rest::Component::descriptor())*],
-                    |fields| Ok(($first::Component::read_properties(fields)?, $($rest::Component::read_properties(fields)?,)*)),
+                    [$first::Model::descriptor() $(, $rest::Model::descriptor())*],
+                    |fields| Ok(($first::Model::read_properties(fields)?, $($rest::Model::read_properties(fields)?,)*)),
                 )
             }
         }
@@ -191,7 +191,7 @@ mod tests {
     use crate::{
         entity::LocalTrxEntity,
         policy::PermissiveAgent,
-        schema::catalog::{SysModelRow, SysModelRowMut, SysPropertyRow},
+        schema::catalog::{SysModelRow, SysPropertyRow},
         test_utils::TestStorage,
         Node,
     };
@@ -248,7 +248,7 @@ mod tests {
     }
     impl Component for Rejecting {
         type View = RejectingView;
-        type Mutable = SysModelRowMut;
+        type Mutable = RejectingMut;
         fn from_entity(entity: &Entity) -> Result<Self, RetrievalError> { SysModelRow::from_entity(entity).map(Self) }
         fn prepare_fields(
             &self,
@@ -257,14 +257,22 @@ mod tests {
             self.0.prepare_fields(epoch)
         }
     }
+    struct RejectingMut(crate::entity::EntityAndContext<LocalTrxEntity>);
+    impl crate::component::Mutable for RejectingMut {
+        type Model = Rejecting;
+        type View = RejectingView;
+        fn entity(&self) -> &LocalTrxEntity { &self.0 }
+        fn new(entity: crate::entity::EntityAndContext<LocalTrxEntity>) -> Result<Self, RetrievalError> { Ok(Self(entity)) }
+        fn read(&self) -> Result<Self::View, RetrievalError> { self.0.view() }
+    }
     impl View for RejectingView {
-        type Component = Rejecting;
-        type Mutable = SysModelRowMut;
+        type Model = Rejecting;
+        type Mutable = RejectingMut;
         fn entity(&self) -> &Entity { unreachable!("no View is constructed") }
         fn from_entity(_: crate::entity::EntityAndContext) -> Result<Self, RetrievalError> {
             Err(RetrievalError::Other("rejected by component".into()))
         }
-        fn to_component(&self) -> Result<Rejecting, PropertyAccessError> { unreachable!("no View is constructed") }
+        fn to_model(&self) -> Result<Rejecting, PropertyAccessError> { unreachable!("no View is constructed") }
     }
 
     #[tokio::test]

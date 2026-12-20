@@ -1,9 +1,8 @@
-use crate::component::{Component, ComponentViews};
-use crate::entity::EntityAndContext;
+use crate::component::{Component, Views};
+use crate::entity::{EntityAndContext, EntityView};
 use crate::internal::prelude::*;
-use crate::BaseComponent;
 use ankql::ast::Parsed;
-use ankurah_core_types::{Ref, RefResolver};
+use ankurah_core_types::{Ref, RefResolver, RefTarget};
 use std::sync::Arc;
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::*;
@@ -80,28 +79,26 @@ impl Context {
 
     pub fn node_id(&self) -> proto::EntityId { self.0.node_id() }
 
-    pub async fn get<R: View>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
-        self.0.schema_resolver().ensure_registered(R::Component::descriptor()).await?;
-        R::from_entity(EntityAndContext::new(self.0.get_entity(id, false).await?, self.clone()))
+    pub async fn get<R: Views>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
+        self.0.schema_resolver().ensure_components_registered(&R::components()).await?;
+        R::views_of(EntityAndContext::new(self.0.get_entity(id, false).await?, self.clone()))
     }
 
     /// Get an entity, allowing a local result when no durable peer is connected.
-    pub async fn get_cached<R: View>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
-        self.0.schema_resolver().ensure_registered(R::Component::descriptor()).await?;
-        R::from_entity(EntityAndContext::new(self.0.get_entity(id, true).await?, self.clone()))
+    pub async fn get_cached<R: Views>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
+        self.0.schema_resolver().ensure_components_registered(&R::components()).await?;
+        R::views_of(EntityAndContext::new(self.0.get_entity(id, true).await?, self.clone()))
     }
 
-    /// Fetch the entities matching a selection, each seen through every component of `R`:
-    /// one view, or a tuple of views whose components a match must all have.
-    pub async fn fetch<R: ComponentViews>(
+    /// Fetch matching entities as a component view, an entity view, or a tuple of views.
+    /// Each result must belong to every component requested by `R`.
+    pub async fn fetch<R: Views>(
         &self,
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Vec<R>, RetrievalError> {
         let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
-        let components = R::components();
-        self.0.schema_resolver().ensure_components_registered(&components).await?;
         let args = MatchArgs {
-            selection: self.0.schema_resolver().resolve_selection_with_descriptors(&components, args.selection)?,
+            selection: self.0.schema_resolver().register_and_resolve(&R::components(), args.selection).await?,
             cache_policy: args.cache_policy,
         };
 
@@ -110,7 +107,7 @@ impl Context {
         entities.into_iter().map(|entity| R::views_of(EntityAndContext::new(entity, self.clone()))).collect()
     }
 
-    pub async fn fetch_one<R: ComponentViews + Clone + 'static>(
+    pub async fn fetch_one<R: Views + Clone + 'static>(
         &self,
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Option<R>, RetrievalError> {
@@ -118,9 +115,11 @@ impl Context {
         Ok(views.into_iter().next())
     }
     /// Subscribe to a typed selection. A name its components do not declare, or an ORDER BY qualifier that names
-    /// no component of the query, is refused at once. Names that need the components' bound identities or the
-    /// catalog (a bare name two components declare, a predicate's qualifier that names no component of the
-    /// query) are checked when the components are bound.
+    /// no component of the query, is refused at once, unless the selection requires a component given by id or one
+    /// the query does not return. Names that need the components' bound identities or the catalog (a bare name two
+    /// components declare, a predicate's qualifier that names no component of the query, a name only a required
+    /// component declares) are checked when the components are bound. A query with no component of its own
+    /// binds nothing, so its names are checked as it resolves. Property IDs need no catalog entry.
     /// When registration is needed, initialization failures appear in the query's
     /// error signal and are returned by `wait_initialized`.
     pub fn query<R>(
@@ -128,7 +127,7 @@ impl Context {
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<LiveQuery<R>, RetrievalError>
     where
-        R: ComponentViews,
+        R: Views,
     {
         let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
         Ok(self.0.clone().query(R::components(), args)?.map::<R>())
@@ -140,7 +139,7 @@ impl Context {
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<LiveQuery<R>, RetrievalError>
     where
-        R: ComponentViews,
+        R: Views,
     {
         let livequery = self.query::<R>(args)?;
         livequery.wait_initialized().await?;
@@ -153,12 +152,21 @@ where T::View: 'static
 {
     type Output = Result<T::View, RetrievalError>;
     type Future = futures::future::BoxFuture<'static, Self::Output>;
-    fn resolve_ref(&self, reference: Ref<T>) -> Self::Future {
+    fn resolve_ref(&self, reference: Ref<T>) -> Self::Future { self.follow(reference.target()) }
+}
+
+impl RefResolver<Entity> for Context {
+    type Output = Result<EntityView, RetrievalError>;
+    type Future = futures::future::BoxFuture<'static, Self::Output>;
+    fn resolve_ref(&self, reference: Ref<Entity>) -> Self::Future { self.follow(reference.target()) }
+}
+
+impl Context {
+    fn follow<V: Views + 'static>(&self, target: RefTarget) -> futures::future::BoxFuture<'static, Result<V, RetrievalError>> {
         let context = self.clone();
-        let target = reference.target();
         Box::pin(async move {
             let id = target.id().map_err(|_| RetrievalError::UnresolvedReference(target))?;
-            context.get::<T::View>(id).await
+            context.get::<V>(id).await
         })
     }
 }

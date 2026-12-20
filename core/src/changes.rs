@@ -1,8 +1,7 @@
 use crate::{
-    component::{ComponentViews, View},
+    component::{Model, View, Views},
     entity::Entity,
     reactor::ChangeNotification,
-    BaseComponent,
 };
 use ankurah_proto::{Attested, Event};
 
@@ -63,23 +62,11 @@ impl<I> ItemChange<I> {
 }
 
 impl<I> std::fmt::Display for ItemChange<I>
-where I: View
+where I: View<Model: Model>
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ItemChange::Initial { item } => {
-                write!(f, "Initial {}/{}", I::Component::descriptor().label, item.id())
-            }
-            ItemChange::Add { item, .. } => {
-                write!(f, "Add {}/{}", I::Component::descriptor().label, item.id())
-            }
-            ItemChange::Update { item, .. } => {
-                write!(f, "Update {}/{}", I::Component::descriptor().label, item.id())
-            }
-            ItemChange::Remove { item, .. } => {
-                write!(f, "Remove {}/{}", I::Component::descriptor().label, item.id())
-            }
-        }
+        let label = I::Model::component().map_or("entity", |component| component.label);
+        write!(f, "{:?} {}/{}", self.kind(), label, self.entity().id())
     }
 }
 
@@ -90,12 +77,12 @@ impl std::fmt::Display for EntityChange {
 use crate::resultset::ResultSet;
 
 #[derive(Debug, Clone)]
-pub struct ChangeSet<R: ComponentViews> {
+pub struct ChangeSet<R: Views> {
     pub resultset: ResultSet<R>,
     pub changes: Vec<ItemChange<R>>,
 }
 
-impl<R: ComponentViews> ChangeSet<R>
+impl<R: Views> ChangeSet<R>
 where R: Clone
 {
     /// Returns items from the initial query load (before subscription was active)
@@ -167,7 +154,7 @@ where R: Clone
 }
 
 impl<I> std::fmt::Display for ChangeSet<I>
-where I: View + Clone + 'static
+where I: View<Model: Model> + Clone + 'static
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // print the number of results in the resultset, and then display each change

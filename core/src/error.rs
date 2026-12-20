@@ -225,6 +225,12 @@ pub enum MutationError {
     DuplicateComponent(ComponentId),
     #[error("property {0} cannot be initialized twice")]
     SharedProperty(ankurah_proto::PropertyId),
+    #[error("no local declaration for property {0} in the selected components")]
+    UndeclaredProperty(ankurah_proto::PropertyId),
+    #[error("property {0} has no definition in the local catalog")]
+    MissingPropertyDefinition(ankurah_proto::PropertyId),
+    #[error("backend {backend} does not support this edit to property {property}")]
+    UnsupportedPropertyEdit { property: ankurah_proto::PropertyId, backend: String },
     #[error("node halted: {0}")]
     NodeHalted(#[from] NodeHaltReason),
     #[error("access denied")]

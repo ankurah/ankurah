@@ -30,6 +30,10 @@ fn membership_references_include_disjunction_and_negation() {
     let member = |model| Predicate::<Resolved>::MemberOf(model);
     let both = Predicate::And(Box::new(member(a)), Box::new(member(b)));
     assert_eq!(both.referenced_models(), [a, b].into());
+    assert_eq!(both.required_memberships(), [&a, &b]);
+    let nested = Predicate::And(Box::new(member(a)), Box::new(Predicate::Or(Box::new(member(b)), Box::new(Predicate::False))));
+    assert_eq!(nested.required_memberships(), [&a]);
+    assert!(Predicate::Not(Box::new(member(a))).required_memberships().is_empty());
     assert_eq!(Predicate::Or(Box::new(both), Box::new(member(a))).referenced_models(), [a, b].into());
     assert_eq!(Predicate::Not(Box::new(member(a))).referenced_models(), [a].into());
 }

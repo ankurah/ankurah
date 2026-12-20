@@ -1,6 +1,6 @@
 use super::{proxy::EntityProxy, set::Registration, state::EntityState, EntityAndContext, LocalTrxEntity};
 use crate::{
-    component::ComponentViews,
+    component::Views,
     context::Context,
     error::{MutationError, RetrievalError, StateError},
     property::PropertyAccessError,
@@ -59,16 +59,16 @@ impl Entity {
     /// A rolled-back creation has none.
     pub fn memberships(&self) -> BTreeSet<ComponentId> { self.with_state(EntityState::memberships).unwrap_or_default() }
 
-    pub fn has_membership(&self, model: &ComponentId) -> bool { self.memberships().contains(model) }
+    pub fn has_membership(&self, model: &ComponentId) -> bool { self.with_state(|state| state.has_membership(model)).unwrap_or(false) }
 
-    /// View one component or a tuple of components through the supplied context.
+    /// Read the entity, one component or a tuple of views through the supplied context.
     /// References on each view use that same context.
     ///
     /// A missing component returns `MissingComponent`. Casting does not register components.
     /// If a binding is missing at this entity's epoch, the cast returns `UnboundDeclaration`.
     /// Use a query or `Context::resolve_model_id` to bind it first. A rolled-back creation
     /// returns a `TransactionClosed` property error.
-    pub fn cast<V: ComponentViews>(&self, context: &Context) -> Result<V, RetrievalError> {
+    pub fn cast<V: Views>(&self, context: &Context) -> Result<V, RetrievalError> {
         V::views_of(EntityAndContext::new(self.clone(), context.clone()))
     }
 

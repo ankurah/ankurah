@@ -1,9 +1,11 @@
+mod active;
 pub mod backend;
 pub mod traits;
 pub mod value;
 
+pub use active::{ActiveProperty, ActiveValueFactory, ActiveValueRegistry, ActiveValues, BuiltinActiveValue};
 pub use traits::{ActiveType, FromLocalTrxEntity, InitializeWith, PropertyAccessError};
-pub use value::{Json, Ref, YrsStringMut};
+pub use value::{Json, LWWValue, Ref, YrsStringMut};
 
 use crate::value::Value;
 

@@ -24,6 +24,10 @@ pub(super) struct EntityInnerState {
 }
 
 impl EntityInnerState {
+    fn values(&self) -> impl Iterator<Item = (PropertyId, Option<Value>)> + '_ {
+        self.backends.values().flat_map(|backend| backend.property_values())
+    }
+
     /// No history, memberships, or properties: an entity before its genesis applies.
     pub(super) fn empty() -> Self { Self { head: Clock::default(), memberships: BTreeSet::new(), backends: BTreeMap::new() } }
 
@@ -114,6 +118,8 @@ impl EntityState {
 
     pub(super) fn memberships(&self) -> BTreeSet<ComponentId> { self.inner.read().unwrap().memberships.clone() }
 
+    pub(super) fn has_membership(&self, component: &ComponentId) -> bool { self.inner.read().unwrap().memberships.contains(component) }
+
     /// Replace this state only if its head matches `expected_head`.
     /// Fork `prepared` so its backends remain independent, then notify this state's listeners.
     pub(super) fn replace_if_head_matches(&self, expected_head: &Clock, prepared: &EntityState) -> bool {
@@ -139,8 +145,12 @@ impl EntityState {
         self.inner.read().unwrap().backends.values().find_map(|backend| backend.property_value(property))
     }
 
-    pub(super) fn values(&self) -> Vec<(PropertyId, Option<Value>)> {
-        self.inner.read().unwrap().backends.values().flat_map(|backend| backend.property_values()).collect()
+    pub(super) fn values(&self) -> Vec<(PropertyId, Option<Value>)> { self.inner.read().unwrap().values().collect() }
+
+    /// Capture memberships and values from the same version in the caller's choice of collection.
+    pub(super) fn snapshot<T: FromIterator<(PropertyId, Option<Value>)>>(&self) -> (BTreeSet<ComponentId>, T) {
+        let state = self.inner.read().unwrap();
+        (state.memberships.clone(), state.values().collect())
     }
 
     /// Capture selected fields and their memberships across one committed version.

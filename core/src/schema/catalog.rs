@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod by_id_tests;
 mod install;
 mod model;
 pub(crate) mod register;
@@ -6,23 +8,25 @@ pub use model::*;
 use resolver::ModelResolutionError;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use ankql::ast::{Parsed, Predicate, Resolved, Selection};
 use ankurah_proto::{self as proto, ComponentId, EntityId, PropertyId};
 use ankurah_signals::{
-    signal::{Calculated, Get, Map, Mut},
+    signal::{Calculated, Get, Map, Mut, With},
     Subscribe, SubscriptionGuard, Wait,
 };
 use futures::FutureExt;
 
 use crate::{
-    component::View,
+    component::{Component, View},
     context::Context,
-    error::{CatalogStartError, NodeDropped, RetrievalError},
-    livequery::LiveQuery,
+    error::{CatalogStartError, MutationError, NodeDropped, RetrievalError},
+    livequery::{EntityLiveQuery, LiveQuery},
     node::{CachePolicy, MatchArgs, WeakNode},
     policy::PolicyAgent,
+    resultset::{member_view, EntityResultSet},
+    schema::NodeEpoch,
     session::SessionSet,
     storage::StorageEngine,
     value::ValueType,
@@ -54,15 +58,23 @@ fn local_read_failure(error: &RetrievalError) -> bool {
     }
 }
 
+/// The catalog queries already index resident entities by ID. Keep their result sets
+/// available without forcing a rebuild of the decoded name index.
+struct CatalogEntities {
+    models: EntityResultSet,
+    properties: EntityResultSet,
+}
+
 struct CatalogIndex {
     models_by_label: HashMap<String, (EntityId, SysModelRow)>,
     models_by_id: HashMap<EntityId, SysModelRow>,
-    properties: HashMap<EntityId, SysPropertyRow>,
-    memberships: HashMap<(EntityId, EntityId), (EntityId, SysModelPropertyRow)>,
+    properties: HashMap<EntityId, Arc<SysPropertyRow>>,
+    memberships: HashMap<EntityId, HashMap<EntityId, (EntityId, SysModelPropertyRow)>>,
     names: HashMap<EntityId, HashMap<String, NameSlot>>,
 }
 
 pub struct CatalogManager {
+    entities: OnceLock<CatalogEntities>,
     index: OnceLock<Calculated<CatalogIndex>>,
     ready: Mut<bool>,
     local_ready: Mut<bool>,
@@ -77,6 +89,7 @@ pub struct CatalogManager {
 impl Default for CatalogManager {
     fn default() -> Self {
         Self {
+            entities: OnceLock::new(),
             index: OnceLock::new(),
             ready: Mut::new(false),
             local_ready: Mut::new(false),
@@ -86,20 +99,20 @@ impl Default for CatalogManager {
     }
 }
 
-fn rows<R: View + Clone + 'static>(query: &LiveQuery<R>) -> Vec<(EntityId, R::Component)> {
+fn rows<R: View<Model: Component> + Clone + 'static>(query: &LiveQuery<R>) -> Vec<(EntityId, R::Model)> {
     // Resultset changes precede readiness; the query notification may follow it.
     ankurah_signals::CurrentObserver::track(&query.resultset());
     if let Some(error) = query.error().get().filter(|error| !query.resultset().is_loaded() || local_read_failure(error)) {
-        tracing::warn!("cannot read {} catalog rows: {error}", R::Component::descriptor().label);
+        tracing::warn!("cannot read {} catalog rows: {error}", R::Model::descriptor().label);
         return Vec::new();
     }
     query
         .get()
         .into_iter()
-        .filter_map(|row| match row.to_component() {
+        .filter_map(|row| match row.to_model() {
             Ok(model) => Some((row.id(), model)),
             Err(error) => {
-                tracing::warn!("skipping unreadable {} row {}: {error}", R::Component::descriptor().label, row.id());
+                tracing::warn!("skipping unreadable {} row {}: {error}", R::Model::descriptor().label, row.id());
                 None
             }
         })
@@ -181,6 +194,8 @@ impl CatalogManager {
         let models = ctx.query::<SysModelRowView>(CACHED_TRUE)?;
         let properties = ctx.query::<SysPropertyRowView>(CACHED_TRUE)?;
         let memberships = ctx.query::<SysModelPropertyRowView>(CACHED_TRUE)?;
+        let entities = CatalogEntities { models: EntityLiveQuery::resultset(&models), properties: EntityLiveQuery::resultset(&properties) };
+        self.entities.set(entities).map_err(|_| RetrievalError::Other("catalog already initialized".into()))?;
         let ready = futures::future::try_join_all([
             models.wait_durable_answered().boxed(),
             properties.wait_durable_answered().boxed(),
@@ -198,11 +213,13 @@ impl CatalogManager {
                     models_by_id.entry(id).or_insert(model);
                 }
 
-                let properties: HashMap<_, _> = rows(&properties).into_iter().collect();
-                let memberships: HashMap<_, _> =
-                    rows(&memberships).into_iter().map(|(id, row)| ((row.model, row.property), (id, row))).collect();
+                let properties: HashMap<_, _> = rows(&properties).into_iter().map(|(id, row)| (id, Arc::new(row))).collect();
+                let mut by_component = HashMap::new();
+                for (id, row) in rows(&memberships) {
+                    by_component.entry(row.model).or_insert_with(HashMap::new).insert(row.property, (id, row));
+                }
                 let mut names: HashMap<EntityId, HashMap<String, NameSlot>> = HashMap::new();
-                for (_, row) in memberships.values() {
+                for (_, row) in by_component.values().flat_map(HashMap::values) {
                     let Some(property) = properties.get(&row.property) else { continue };
                     match names.entry(row.model).or_default().entry(property.name.clone()) {
                         std::collections::hash_map::Entry::Vacant(slot) => {
@@ -217,7 +234,7 @@ impl CatalogManager {
                         }
                     }
                 }
-                CatalogIndex { models_by_label, models_by_id, properties, memberships, names }
+                CatalogIndex { models_by_label, models_by_id, properties, memberships: by_component, names }
             })
         };
 
@@ -228,6 +245,37 @@ impl CatalogManager {
         ready.await?;
         self.ready.set(true);
         Ok(())
+    }
+
+    /// Bind a resident property row to the caller's context without fetching it.
+    pub(crate) fn local_property_view(&self, id: PropertyId, context: &Context) -> Option<SysPropertyRowView> {
+        let PropertyId::EntityId(id) = id else { return None };
+        Some(member_view(self.entities.get()?.properties.by_id(&id)?, context))
+    }
+
+    /// Bind a resident component row to the caller's context without fetching it.
+    pub(crate) fn local_component_view(&self, id: ComponentId, context: &Context) -> Option<SysModelRowView> {
+        let ComponentId::EntityId(id) = id else { return None };
+        Some(member_view(self.entities.get()?.models.by_id(&id)?, context))
+    }
+
+    /// Declarations may arrive before either of the rows they link.
+    pub(crate) fn local_property_ids(&self, component: ComponentId) -> Vec<PropertyId> {
+        match component {
+            ComponentId::System(system) => {
+                let schema = match system {
+                    proto::SystemComponent::Model => SysModelRow::descriptor(),
+                    proto::SystemComponent::Property => SysPropertyRow::descriptor(),
+                    proto::SystemComponent::ModelProperty => SysModelPropertyRow::descriptor(),
+                };
+                schema.properties.iter().map(|field| field.resolved.get(NodeEpoch::BOOTSTRAP).expect("pinned system property")).collect()
+            }
+            ComponentId::EntityId(id) => self.index.get().map_or_else(Vec::new, |index| {
+                index.with(|index| {
+                    index.memberships.get(&id).into_iter().flat_map(HashMap::keys).copied().map(PropertyId::EntityId).collect()
+                })
+            }),
+        }
     }
 
     pub fn property_id(&self, model: &proto::ComponentId, name: &str) -> Result<Option<PropertyId>, RetrievalError> {
@@ -258,17 +306,46 @@ impl CatalogManager {
             PropertyId::Id => Ok(ValueType::Ref),
             PropertyId::System(system) => Ok(resolver::system_property_value_type(*system)),
             PropertyId::EntityId(id) => self
-                .with_property_by_id(id, |property| {
-                    ValueType::from_property_str(&property.value_type)
-                        .ok_or_else(|| lookup_failed(&format!("unparseable registered type '{}'", property.value_type)))
-                })?
+                .with_property_by_id(id, |row| resolver::recorded_value_type(row, model, property))?
                 .ok_or_else(|| lookup_failed("no catalog definition"))?,
         }
     }
 
     fn with_property_by_id<R>(&self, id: &EntityId, f: impl FnOnce(&SysPropertyRow) -> R) -> Result<Option<R>, RetrievalError> {
         let Some(index) = self.index.get() else { return Ok(None) };
-        Ok(index.peek_with(|index| index.properties.get(id).map(f)))
+        Ok(index.peek_with(|index| index.properties.get(id).map(|row| f(row))))
+    }
+
+    /// Resolve the definition and all declarations from one local catalog snapshot.
+    /// Release the index before running a backend's factory.
+    pub(crate) fn editable_property<'a>(
+        &self,
+        property: PropertyId,
+        components: impl IntoIterator<Item = &'a ComponentId>,
+    ) -> Result<(Arc<SysPropertyRow>, bool), MutationError> {
+        let PropertyId::EntityId(id) = property else { return Err(MutationError::UndeclaredProperty(property)) };
+        let index = self.index.get().ok_or(MutationError::NodeNotReady)?;
+        index.peek_with(|index| {
+            let mut declared = false;
+            let mut optional = self.is_ready();
+            for component in components {
+                let ComponentId::EntityId(model) = component else { continue };
+                let Some(fields) = index.memberships.get(model) else {
+                    // A component whose declarations haven't arrived may require this property.
+                    optional = false;
+                    continue;
+                };
+                if let Some((_, declaration)) = fields.get(&id) {
+                    declared = true;
+                    optional &= declaration.optional;
+                }
+            }
+            if !declared {
+                return Err(MutationError::UndeclaredProperty(property));
+            }
+            let definition = index.properties.get(&id).ok_or(MutationError::MissingPropertyDefinition(property))?;
+            Ok((definition.clone(), optional))
+        })
     }
 
     pub fn property_by_id(&self, id: &EntityId) -> Result<Option<SysPropertyRow>, RetrievalError> {
@@ -299,12 +376,14 @@ impl CatalogManager {
 
     pub fn membership(&self, model: &EntityId, property: &EntityId) -> Result<Option<(EntityId, SysModelPropertyRow)>, RetrievalError> {
         let Some(index) = self.index.get() else { return Ok(None) };
-        Ok(index.peek_with(|index| index.memberships.get(&(*model, *property)).cloned()))
+        Ok(index.peek_with(|index| index.memberships.get(model)?.get(property).cloned()))
     }
 
     pub fn membership_by_id(&self, id: &EntityId) -> Result<Option<SysModelPropertyRow>, RetrievalError> {
         let Some(index) = self.index.get() else { return Ok(None) };
-        Ok(index.peek_with(|index| index.memberships.values().find(|(entity, _)| entity == id).map(|(_, row)| row.clone())))
+        Ok(index.peek_with(|index| {
+            index.memberships.values().flat_map(HashMap::values).find(|(entity, _)| entity == id).map(|(_, row)| row.clone())
+        }))
     }
 
     pub fn model_id_for(&self, label: &str) -> Result<Option<proto::ComponentId>, RetrievalError> {
@@ -318,9 +397,9 @@ impl CatalogManager {
     #[cfg(any(test, feature = "test-helpers"))]
     /// Count decoded catalog rows.
     pub fn counts(&self) -> (usize, usize, usize) {
-        self.index
-            .get()
-            .map_or((0, 0, 0), |index| index.peek_with(|index| (index.models_by_id.len(), index.properties.len(), index.memberships.len())))
+        self.index.get().map_or((0, 0, 0), |index| {
+            index.peek_with(|index| (index.models_by_id.len(), index.properties.len(), index.memberships.values().map(HashMap::len).sum()))
+        })
     }
 }
 

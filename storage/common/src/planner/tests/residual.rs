@@ -79,7 +79,10 @@ fn remaining_predicate_recombines_only_unenforced_conjuncts() {
 fn lower(query: &str) -> ankql::ast::Selection<EngineColumns> {
     ankql::selection::map_references(
         &ankql::parser::parse_selection(query).unwrap(),
-        &|path| ColumnPath::new(path.first(), path.steps[1..].to_vec()),
+        &|path| {
+            let ankql::ast::PathExpr::Named { steps, .. } = path else { unreachable!("parsed text names its properties") };
+            ColumnPath::new(&steps[0], steps[1..].to_vec())
+        },
         &|model| *model.as_id().expect("physical-column fixture"),
     )
 }

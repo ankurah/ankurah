@@ -213,9 +213,11 @@ pub fn test_json_path_planner_generates_sub_path() {
 
     let planner = Planner::new(PlannerConfig::indexeddb());
     let selection = ankql::parser::parse_selection("licensing.territory = 'US'").expect("parse selection");
-    let selection = map_references(&selection, &|path| ColumnPath::new(path.first(), path.steps[1..].to_vec()), &|model| {
-        *model.as_id().expect("model ID in physical-column fixture")
-    });
+    let column = |path: &ankql::ast::PathExpr| {
+        let ankql::ast::PathExpr::Named { steps, .. } = path else { unreachable!("parsed text names its properties") };
+        ColumnPath::new(&steps[0], steps[1..].to_vec())
+    };
+    let selection = map_references(&selection, &column, &|model| *model.as_id().expect("model ID in physical-column fixture"));
     let plans = planner.plan(&selection, "id");
 
     // Find the index plan

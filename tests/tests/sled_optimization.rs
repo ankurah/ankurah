@@ -172,7 +172,10 @@ async fn test_negated_residual_is_filtered_before_limit() -> Result<()> {
     ] {
         let selection = ankql::selection::map_references(
             &parsed,
-            &|path| common::resolved_prop(&node, TestEntity::descriptor(), path.first()).into(),
+            &|path| {
+                let ankql::ast::PathExpr::Named { steps, .. } = path else { unreachable!("parsed text names its properties") };
+                common::resolved_prop(&node, TestEntity::descriptor(), &steps[0]).into()
+            },
             &|model| *model.as_id().expect("model ID in storage fixture"),
         )
         .and_member_of(model_id);
