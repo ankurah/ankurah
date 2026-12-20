@@ -1,0 +1,93 @@
+{
+  "comparison_key": "c88d8824f9ccfbdd5a5e54ef6b21212d72e52857930139a7d8e8ab1ade6006df",
+  "id": "50682058856-1",
+  "kind": "hosted",
+  "markers": [
+    {
+      "kind": "main",
+      "label": "70431349",
+      "url": "https://github.com/ankurah/ankurah/commit/70431349ee82ce93cd0a4040a6419381a33424ce"
+    },
+    {
+      "kind": "release",
+      "label": "ankql-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankql-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-core-types-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-types-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-core-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-derive-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-derive-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-digest-tree-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-digest-tree-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-evpack-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-evpack-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-proto-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-signals-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-signals-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-storage-common-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-common-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-storage-sled-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sled-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-storage-sqlite-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sqlite-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-stream-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-stream-v0.10.0"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-v0.10.0",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-v0.10.0"
+    },
+    {
+      "kind": "pr",
+      "label": "#550",
+      "url": "https://github.com/ankurah/ankurah/pull/550"
+    }
+  ],
+  "repeat": false,
+  "run_id": "50682058856-1",
+  "schema_version": 1,
+  "source": {
+    "committed_at": "2026-12-20T11:20:09-08:00",
+    "label": "70431349ee82ce93cd0a4040a6419381a33424ce",
+    "ref": "70431349ee82ce93cd0a4040a6419381a33424ce",
+    "repository": "ankurah/ankurah",
+    "sha": "70431349ee82ce93cd0a4040a6419381a33424ce"
+  },
+  "status": "ok"
+}
