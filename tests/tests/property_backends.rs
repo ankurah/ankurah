@@ -48,7 +48,7 @@ async fn property_backends() -> Result<()> {
     cat_video.title()?.insert(15, " (Very cute)")?;
     trx.commit().await?;
 
-    let video = ctx.get::<VideoView>(id).await?;
+    let video = ctx.get::<Video>(id).await?;
     assert_eq!(video.visibility().unwrap(), Visibility::Unlisted);
     assert_eq!(video.title().unwrap(), "Cat video #2918 (Very cute)");
     assert_eq!(video.description()?, Some("Test".into()));
@@ -60,7 +60,7 @@ async fn property_backends() -> Result<()> {
         .await?;
     let id = video.id();
     trx.commit().await?;
-    let video = ctx.get::<VideoView>(id).await?;
+    let video = ctx.get::<Video>(id).await?;
     assert_eq!(video.description()?, None);
     assert_eq!(video.attribution()?, Some("Author".into()));
 

@@ -35,7 +35,7 @@ async fn test_ephemeral_writes_durable_receives() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
     // 2. Ephemeral subscribes/fetches entity
-    let album_e = ctx_e.get::<AlbumView>(album_id).await?;
+    let album_e = ctx_e.get::<Album>(album_id).await?;
     // 3. Ephemeral makes two concurrent writes
     let trx1 = ctx_e.begin();
     let trx2 = ctx_e.begin();
@@ -61,7 +61,7 @@ async fn test_ephemeral_writes_durable_receives() -> Result<()> {
     clock_eq!(dag, state.payload.state.head, [B, C]);
 
     // Verify both changes applied
-    let final_album = ctx_d.get::<AlbumView>(album_id).await?;
+    let final_album = ctx_d.get::<Album>(album_id).await?;
     assert!(final_album.name().unwrap().contains("Name-E1"));
     assert_eq!(final_album.year().unwrap(), "2025");
 
@@ -94,7 +94,7 @@ async fn test_durable_writes_ephemeral_observes() -> Result<()> {
     };
 
     // Durable makes two concurrent writes
-    let album_d = ctx_d.get::<AlbumView>(album_id).await?;
+    let album_d = ctx_d.get::<Album>(album_id).await?;
     let trx1 = ctx_d.begin();
     let trx2 = ctx_d.begin();
 
@@ -106,10 +106,10 @@ async fn test_durable_writes_ephemeral_observes() -> Result<()> {
 
     // Ephemeral fetches entity AFTER durable makes changes (via fetch to get fresh data from server)
     let query = format!("id = '{}'", album_id);
-    let results = ctx_e.fetch::<AlbumView>(query.as_str()).await?;
+    let results = ctx_e.fetch::<Album>(query.as_str()).await?;
     assert_eq!(results.len(), 1);
     let final_e = &results[0];
-    let final_d = ctx_d.get::<AlbumView>(album_id).await?;
+    let final_d = ctx_d.get::<Album>(album_id).await?;
 
     // With Yrs CRDT, both concurrent replacements will merge
     assert_eq!(final_e.name().unwrap(), final_d.name().unwrap(), "Ephemeral should match durable state");
@@ -144,11 +144,11 @@ async fn test_durable_vs_ephemeral_concurrent_write() -> Result<()> {
 
     // Ephemeral fetches entity to get it locally
     let query = format!("id = '{}'", album_id);
-    let _initial_fetch = ctx_e.fetch::<AlbumView>(query.as_str()).await?;
+    let _initial_fetch = ctx_e.fetch::<Album>(query.as_str()).await?;
 
     // Both nodes get the entity for editing
-    let album_d = ctx_d.get::<AlbumView>(album_id).await?;
-    let album_e = ctx_e.get::<AlbumView>(album_id).await?;
+    let album_d = ctx_d.get::<Album>(album_id).await?;
+    let album_e = ctx_e.get::<Album>(album_id).await?;
 
     // Both begin transactions (fork from same head)
     let trx_d = ctx_d.begin();
@@ -166,13 +166,13 @@ async fn test_durable_vs_ephemeral_concurrent_write() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
     // Final state on durable should have both changes
-    let final_d = ctx_d.get::<AlbumView>(album_id).await?;
+    let final_d = ctx_d.get::<Album>(album_id).await?;
     assert!(final_d.name().unwrap().contains("Name-from-D"));
     assert_eq!(final_d.year().unwrap(), "2025");
 
     // Ephemeral fetches again to get converged state from server
     let query = format!("id = '{}'", album_id);
-    let results = ctx_e.fetch::<AlbumView>(query.as_str()).await?;
+    let results = ctx_e.fetch::<Album>(query.as_str()).await?;
     assert_eq!(results.len(), 1);
     let final_e = &results[0];
 
@@ -218,7 +218,7 @@ async fn test_late_arriving_branch() -> Result<()> {
     };
 
     for i in 1..=20 {
-        let album = ctx_d.get::<AlbumView>(album_id).await?;
+        let album = ctx_d.get::<Album>(album_id).await?;
         let trx = ctx_d.begin();
         album.edit(&trx)?.year()?.replace(&format!("{}", i))?;
         trx.commit().await?;
@@ -228,7 +228,7 @@ async fn test_late_arriving_branch() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
     // 2. Ephemeral receives state at event 20
-    let album_e = ctx_e.get::<AlbumView>(album_id).await?;
+    let album_e = ctx_e.get::<Album>(album_id).await?;
     assert_eq!(album_e.year().unwrap(), "20");
 
     // 3. Now create a concurrent update from ephemeral
@@ -242,7 +242,7 @@ async fn test_late_arriving_branch() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
     // 4. Verify correct merged state - no BudgetExceeded error
-    let final_d = ctx_d.get::<AlbumView>(album_id).await?;
+    let final_d = ctx_d.get::<Album>(album_id).await?;
     assert!(final_d.name().unwrap().contains("Late-Branch"), "Late-arriving branch should be merged");
     assert_eq!(final_d.year().unwrap(), "20", "Year should remain from main branch");
 

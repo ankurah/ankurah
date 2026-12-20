@@ -1,5 +1,24 @@
-use super::{Model, View};
-use crate::{entity::EntityAndContext, error::RetrievalError, schema::ComponentStructDescriptor};
+use super::{Component, Model, View};
+use crate::{
+    entity::{Entity, EntityAndContext, EntityView},
+    error::RetrievalError,
+    schema::ComponentStructDescriptor,
+};
+
+/// Selects the views returned by a context read. A component selects its generated view,
+/// `Entity` selects `EntityView`, and a tuple preserves the order and nesting of its members.
+pub trait Projection {
+    /// The corresponding view or tuple of views.
+    type Views: Views;
+}
+
+impl<C: Component> Projection for C {
+    type Views = C::View;
+}
+
+impl Projection for Entity {
+    type Views = EntityView;
+}
 
 /// A component view, an entity view, or a tuple of views for the same entity, used for casts and typed queries.
 /// Each entity must belong to every component. A query may name any of their properties.
@@ -32,9 +51,13 @@ impl<V: View<Model: Model>> Views for V {
     fn views_of(entity: EntityAndContext) -> Result<Self, RetrievalError> { V::from_entity(entity) }
 }
 
-/// Implement `Views` for nonempty tuples through twelve members.
+/// Map nonempty tuples through twelve members, preserving nesting and order.
 macro_rules! views_for_tuples {
     ($first:ident $(, $rest:ident)*) => {
+        impl<$first: Projection $(, $rest: Projection)*> Projection for ($first, $($rest,)*) {
+            type Views = ($first::Views, $($rest::Views,)*);
+        }
+
         impl<$first: Views $(, $rest: Views)*> sealed::Sealed for ($first, $($rest,)*) {}
 
         impl<$first: Views $(, $rest: Views)*> Views for ($first, $($rest,)*) {

@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use common::{Album, AlbumView};
+use common::Album;
 
 /// Permissive except for `check_write_event` on the album collection, where only
 /// the first event is allowed. Used to pin commit failure atomicity: a
@@ -141,7 +141,7 @@ async fn test_multi_entity_commit_denial_leaves_nothing_durable() -> Result<()> 
     }
 
     // And neither entity is fetchable.
-    let results = ctx.fetch::<AlbumView>("year = '2001' OR year = '2002'").await?;
+    let results = ctx.fetch::<Album>("year = '2001' OR year = '2002'").await?;
     assert!(results.is_empty(), "no entity from the failed transaction may be visible");
 
     Ok(())

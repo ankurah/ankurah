@@ -33,7 +33,7 @@ async fn rt106() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     assert_eq!(0, client_storage.dump_entity_events(album_id.clone()).await?.len()); // before subscribe
 
     // Subscribe on the client
-    let client_query = client_ctx.query_wait::<AlbumView>(nocache("name = 'Test Album'")?).await?;
+    let client_query = client_ctx.query_wait::<Album>(nocache("name = 'Test Album'")?).await?;
 
     //But the livequery should have the album
     use ankurah::signals::Peek;
@@ -67,7 +67,7 @@ async fn rt106() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // Resubscribe on the client
     // in the repro, it's failling here rather than on the arrival of the StateFragment
-    let client_query2 = client_ctx.query_wait::<AlbumView>(nocache("name = 'Test Album'")?).await?;
+    let client_query2 = client_ctx.query_wait::<Album>(nocache("name = 'Test Album'")?).await?;
 
     // Update: We don't need to subscribe to the livequery or wait for this test anymore, because the LiveQuery is already initialized
     // and we can just inspect the LiveQuery directly

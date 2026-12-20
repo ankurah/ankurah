@@ -9,7 +9,7 @@ use anyhow::Result;
 use std::sync::Arc;
 use tracing::info;
 
-use common::{Album, AlbumView, Pet, PetView};
+use common::{Album, AlbumView, Pet};
 
 use crate::common::*;
 
@@ -34,13 +34,13 @@ async fn inter_node_fetch() -> Result<()> {
 
     let p = "name = 'Walking on a Dream'";
     // Should already be on node1
-    assert_eq!(names(ctx1.fetch(p).await?), ["Walking on a Dream"]);
+    assert_eq!(names(ctx1.fetch::<Album>(p).await?), ["Walking on a Dream"]);
 
     // Now get context for ephemeral node
     let ctx2 = node2.context_async(c).await.unwrap();
 
     // Now node2 should now successfully fetch the entity
-    assert_eq!(names(ctx2.fetch::<AlbumView>(p).await?), ["Walking on a Dream"]);
+    assert_eq!(names(ctx2.fetch::<Album>(p).await?), ["Walking on a Dream"]);
 
     Ok(())
 }
@@ -83,13 +83,13 @@ async fn server_edits_subscription() -> Result<()> {
     // admission; retain its pre-initialization cache behavior after doing that
     // asynchronous work explicitly.
     client.resolve_model_id::<Pet>().await?;
-    let cached_query = client.query::<PetView>(pred)?; // Cached behavior: subscribe before remote initialization
+    let cached_query = client.query::<Pet>(pred)?; // Cached behavior: subscribe before remote initialization
     assert_eq!(cached_query.ids(), vec![]); // didn't wait for initialization AND the client cache is empty, so should be empty for two reasons
     let _cached_handle = cached_query.subscribe(&cached_watcher);
     assert_eq!(cached_watcher.count(), 0); // we don't notify on subscribe so there should be no changes yet
 
     // Use nocache - so we have to call the server before it's considered initialized
-    let client_query = client.query_wait::<PetView>(nocache(pred)?).await?;
+    let client_query = client.query_wait::<Pet>(nocache(pred)?).await?;
     assert_eq!(client_query.ids(), vec![rex.id()]); // client query should immediately include rex because we awaited initialization
     let _client_handle = client_query.subscribe(&client_watcher);
     assert_eq!(client_watcher.count(), 0); // we don't notify on subscribe so there should be no changes yet
@@ -190,13 +190,13 @@ async fn subscription_empty_events_from_noop_delta() -> Result<()> {
     // Query B: start (do NOT wait). Its known_matches are empty (Rex not local
     // yet) so the server returns a StateSnapshot for Rex - which the gate parks.
     client_ctx.resolve_model_id::<Pet>().await?;
-    let query_b = client_ctx.query::<PetView>(nocache(pred)?)?;
+    let query_b = client_ctx.query::<Pet>(nocache(pred)?)?;
     *gate_query_id.lock().unwrap() = Some(query_b.query_id());
 
     // Query A: fully establish. Rex is still not local (B's delta is held), so A
     // gets and applies its own StateSnapshot, making Rex resident at head0 and
     // registering A's watchers.
-    let query_a = client_ctx.query_wait::<PetView>(nocache(pred)?).await?;
+    let query_a = client_ctx.query_wait::<Pet>(nocache(pred)?).await?;
     assert_eq!(query_a.ids(), vec![rex.id()]);
 
     let watcher_a = TestWatcher::changeset_with_event_ids();
@@ -261,13 +261,13 @@ async fn test_client_server_propagation() -> Result<()> {
 
     // Verify entity is queryable on server
     let query = "name = 'Origin of Symmetry'";
-    assert_eq!(names(server.fetch(query).await?), ["Origin of Symmetry"]);
+    assert_eq!(names(server.fetch::<Album>(query).await?), ["Origin of Symmetry"]);
 
     // Wait for propagation to client_b
     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
     // Verify entity is queryable on client_b
-    assert_eq!(names(client_b.fetch(query).await?), ["Origin of Symmetry"]);
+    assert_eq!(names(client_b.fetch::<Album>(query).await?), ["Origin of Symmetry"]);
 
     Ok(())
 }
@@ -296,8 +296,8 @@ async fn test_client_server_subscription_propagation() -> Result<()> {
     let client_b_watcher = TestWatcher::changeset();
 
     // Set up subscriptions
-    let _server_sub = server.query_wait::<AlbumView>("name = 'Origin of Symmetry'").await?.subscribe(&server_watcher);
-    let _client_b_sub = client_b.query_wait::<AlbumView>("name = 'Origin of Symmetry'").await?.subscribe(&client_b_watcher);
+    let _server_sub = server.query_wait::<Album>("name = 'Origin of Symmetry'").await?.subscribe(&server_watcher);
+    let _client_b_sub = client_b.query_wait::<Album>("name = 'Origin of Symmetry'").await?.subscribe(&client_b_watcher);
 
     // Create an entity on client_a
     let album_id = {
@@ -346,12 +346,12 @@ async fn test_view_field_subscriptions_with_query_lifecycle() -> Result<()> {
     // Also exercise cached behavior by subscribing to a LiveQuery that uses cached initialization
     let cached_watcher = TestWatcher::changeset();
     client.resolve_model_id::<Pet>().await?;
-    let _cached_guard = client.query::<PetView>("name = 'Buddy'")?.subscribe(&cached_watcher);
+    let _cached_guard = client.query::<Pet>("name = 'Buddy'")?.subscribe(&cached_watcher);
 
     // This is the actual livequery, which has a predicate subscription with the server because the client node is ephemeral.
     // Using query_wait ensures the LiveQuery is fully initialized before we subscribe to it.
 
-    let client_livequery = client.query_wait::<PetView>(nocache("name = 'Buddy'")?).await?;
+    let client_livequery = client.query_wait::<Pet>(nocache("name = 'Buddy'")?).await?;
     // LOCALLY subscribe to notifications from the livequery. This is a different kind of subscription than above
     // the guard does keep the livequery alive, but dropping it does not necessarily drop the LiveQuery and unsubscribe from the server.
     let lq_subguard = client_livequery.subscribe(&lq_watcher);
@@ -362,7 +362,7 @@ async fn test_view_field_subscriptions_with_query_lifecycle() -> Result<()> {
     assert_eq!(lq_watcher.drain(), vec![] as Vec<Vec<(EntityId, ChangeKind)>>);
 
     // Get the pet view from client and set up View/field subscriptions
-    let client_pet = client.get::<PetView>(pet_id).await?;
+    let client_pet = client.get::<Pet>(pet_id).await?;
     let view_watcher = TestWatcher::new();
     // subscribe to the View directly - this gets notified when any change to this view arrives from any source
     let _view_subguard = client_pet.subscribe(&view_watcher);
@@ -374,7 +374,7 @@ async fn test_view_field_subscriptions_with_query_lifecycle() -> Result<()> {
     // Make an edit on the server
     {
         let trx = server.begin();
-        let server_pet = server.get::<PetView>(pet_id).await?;
+        let server_pet = server.get::<Pet>(pet_id).await?;
         server_pet.edit(&trx)?.age()?.replace("4")?;
         trx.commit().await?;
     }
@@ -401,7 +401,7 @@ async fn test_view_field_subscriptions_with_query_lifecycle() -> Result<()> {
     // Make another edit on the server
     {
         let trx = server.begin();
-        let server_pet = server.get::<PetView>(pet_id).await?;
+        let server_pet = server.get::<Pet>(pet_id).await?;
         server_pet.edit(&trx)?.age()?.replace("4")?;
         trx.commit().await?;
     }
@@ -424,7 +424,7 @@ async fn test_view_field_subscriptions_with_query_lifecycle() -> Result<()> {
 
     {
         let trx = server.begin();
-        let server_pet = server.get::<PetView>(pet_id).await?;
+        let server_pet = server.get::<Pet>(pet_id).await?;
         server_pet.edit(&trx)?.age()?.replace("5")?;
         trx.commit().await?;
     }
@@ -436,7 +436,7 @@ async fn test_view_field_subscriptions_with_query_lifecycle() -> Result<()> {
     // drop(view_subguard);
     // {
     //     let trx = server.begin();
-    //     let server_pet = server.get::<PetView>(pet_id).await?;
+    //     let server_pet = server.get::<Pet>(pet_id).await?;
     //     server_pet.edit(&trx)?.age().replace("6")?;
     //     trx.commit().await?;
     // }
@@ -472,19 +472,19 @@ async fn test_lineage_event_bridge() -> Result<()> {
     };
 
     // Client gets the entity (no subscription established)
-    let client_pet = client.get::<PetView>(pet_id).await?;
+    let client_pet = client.get::<Pet>(pet_id).await?;
     assert_eq!(client_pet.age().unwrap(), "1");
 
     // Server makes 11 changes (exceeds retrieval budget of 10)
     for i in 2..=12 {
         let trx = server.begin();
-        let server_pet = server.get::<PetView>(pet_id).await?;
+        let server_pet = server.get::<Pet>(pet_id).await?;
         server_pet.edit(&trx)?.age()?.replace(&i.to_string())?;
         trx.commit().await?;
     }
 
     // Client fetches - EventBridge provides all missing events efficiently
-    let results = client.fetch::<PetView>("name = 'BudgetTest'").await?;
+    let results = client.fetch::<Pet>("name = 'BudgetTest'").await?;
 
     assert_eq!(results.len(), 1);
     let client_pet = &results[0];
@@ -528,27 +528,27 @@ async fn test_event_bridge_uneven_diamond() -> Result<()> {
     // Receiver learns the entity at head {A} and stays behind afterward (no
     // subscription).
     let query = format!("id = '{}'", pet_id);
-    let initial = ctx_r.fetch::<PetView>(query.as_str()).await?;
+    let initial = ctx_r.fetch::<Pet>(query.as_str()).await?;
     assert_eq!(initial.len(), 1);
     assert_eq!(initial[0].age().unwrap(), "0");
 
     // X then P: the linear trunk on the server.
     let id_x = {
         let trx = ctx_s.begin();
-        ctx_s.get::<PetView>(pet_id).await?.edit(&trx)?.age()?.replace("age-X")?;
+        ctx_s.get::<Pet>(pet_id).await?.edit(&trx)?.age()?.replace("age-X")?;
         trx.commit_and_return_events().await?[0].id()
     };
     let id_p = {
         let trx = ctx_s.begin();
-        ctx_s.get::<PetView>(pet_id).await?.edit(&trx)?.age()?.replace("age-P")?;
+        ctx_s.get::<Pet>(pet_id).await?.edit(&trx)?.age()?.replace("age-P")?;
         trx.commit_and_return_events().await?[0].id()
     };
 
     // Writer catches up to {P}, then both fork concurrently: H1 on the
     // server, H2 on the writer.
-    let _ = ctx_w.fetch::<PetView>(query.as_str()).await?;
-    let pet_s = ctx_s.get::<PetView>(pet_id).await?;
-    let pet_w = ctx_w.get::<PetView>(pet_id).await?;
+    let _ = ctx_w.fetch::<Pet>(query.as_str()).await?;
+    let pet_s = ctx_s.get::<Pet>(pet_id).await?;
+    let pet_w = ctx_w.get::<Pet>(pet_id).await?;
     let trx_s = ctx_s.begin();
     let trx_w = ctx_w.begin();
     pet_s.edit(&trx_s)?.name()?.replace("name-H1")?;
@@ -560,7 +560,7 @@ async fn test_event_bridge_uneven_diamond() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
     // Re-fetch on the receiver: served by an EventBridge from known {A}.
-    let results = ctx_r.fetch::<PetView>(query.as_str()).await?;
+    let results = ctx_r.fetch::<Pet>(query.as_str()).await?;
     assert_eq!(results.len(), 1);
     let final_r = &results[0];
 
@@ -606,7 +606,7 @@ async fn test_fetch_view_field_subscriptions_behavior() -> Result<()> {
     // === Test fetch() behavior ===
 
     // Use fetch() to get the entity on client (no ongoing subscription)
-    let fetch_result = client.fetch::<PetView>("name = 'Luna'").await?;
+    let fetch_result = client.fetch::<Pet>("name = 'Luna'").await?;
     assert_eq!(fetch_result.len(), 1, "Should fetch one pet");
 
     let client_pet = fetch_result.iter().next().unwrap();
@@ -619,7 +619,7 @@ async fn test_fetch_view_field_subscriptions_behavior() -> Result<()> {
     // Make an edit on the server
     {
         let trx = server.begin();
-        let server_pet = server.get::<PetView>(pet_id).await?;
+        let server_pet = server.get::<Pet>(pet_id).await?;
         server_pet.edit(&trx)?.name()?.replace("Stella")?;
         trx.commit().await?;
     }

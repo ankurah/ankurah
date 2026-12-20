@@ -31,7 +31,7 @@ async fn test_undefined_column_in_where() -> Result<()> {
 
     // Query for tasks with status filter - but no tasks exist yet, so the column doesn't exist
     // This should return empty results, not error
-    let results = ctx.fetch::<TaskView>("status = 'active'").await?;
+    let results = ctx.fetch::<Task>("status = 'active'").await?;
     assert!(results.is_empty(), "Expected empty results for query on non-existent column");
 
     Ok(())
@@ -46,7 +46,7 @@ async fn test_undefined_column_in_order_by() -> Result<()> {
     let ctx = node.context_async(c).await.unwrap();
 
     // Query with ORDER BY on a column that doesn't exist yet
-    let results = ctx.fetch::<TaskView>("name = 'nonexistent' ORDER BY created DESC").await?;
+    let results = ctx.fetch::<Task>("name = 'nonexistent' ORDER BY created DESC").await?;
     assert!(results.is_empty(), "Expected empty results for query with ORDER BY on non-existent column");
 
     Ok(())
@@ -62,7 +62,7 @@ async fn test_undefined_columns_where_and_order_by() -> Result<()> {
 
     // Both "status" (WHERE) and "created" (ORDER BY) don't exist
     // Schema-based filtering treats both as NULL upfront (no retry needed)
-    let results = ctx.fetch::<TaskView>("status = 'pending' OR status = 'active' ORDER BY created DESC").await?;
+    let results = ctx.fetch::<Task>("status = 'pending' OR status = 'active' ORDER BY created DESC").await?;
     assert!(results.is_empty(), "Expected empty results");
 
     Ok(())
@@ -82,7 +82,7 @@ async fn test_columns_exist_after_write() -> Result<()> {
     trx.commit().await?;
 
     // Now the query should work
-    let results = ctx.fetch::<TaskView>("status = 'pending' ORDER BY created DESC").await?;
+    let results = ctx.fetch::<Task>("status = 'pending' ORDER BY created DESC").await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].name().unwrap(), "Test task");
 
@@ -99,7 +99,7 @@ async fn test_cache_refresh_after_column_creation() -> Result<()> {
     let ctx = node.context_async(c).await.unwrap();
 
     // Query before any data - columns don't exist, should get empty results
-    let results = ctx.fetch::<TaskView>("status = 'pending'").await?;
+    let results = ctx.fetch::<Task>("status = 'pending'").await?;
     assert!(results.is_empty(), "Expected empty before write");
 
     // Write creates the columns
@@ -108,7 +108,7 @@ async fn test_cache_refresh_after_column_creation() -> Result<()> {
     trx.commit().await?;
 
     // Query again - cache should refresh and find the column now exists
-    let results = ctx.fetch::<TaskView>("status = 'pending'").await?;
+    let results = ctx.fetch::<Task>("status = 'pending'").await?;
     assert_eq!(results.len(), 1, "Should find the task after column was created");
 
     Ok(())

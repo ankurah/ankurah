@@ -1,6 +1,6 @@
 [package]
 name        = "ankurah-stream"
-version     = "0.10.0"
+version     = "0.10.1"
 edition     = "2021"
 license     = "MIT OR Apache-2.0"
 description = "Streaming, signed component graphs without a database runtime"
@@ -11,8 +11,8 @@ default = ["signals"]
 signals = ["dep:ankurah-signals"]
 
 [dependencies]
-ankurah-signals    = { path = "../signals", version = "=0.10.0", default-features = false, optional = true }
-ankurah-core-types = { path = "../core-types", version = "=0.10.0" }
+ankurah-signals    = { path = "../signals", version = "=0.10.1", default-features = false, optional = true }
+ankurah-core-types = { path = "../core-types", version = "=0.10.1" }
 futures            = "0.3"
 event-listener     = "5"
 ed25519-dalek      = "2"

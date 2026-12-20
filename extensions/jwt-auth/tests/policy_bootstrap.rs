@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ankurah::signals::Wait;
 use ankurah::Node;
 use ankurah_core::storage::StorageEngine;
-use ankurah_jwt_auth::{JwtAgent, JwtContext, JwtKeys, ModelPolicyView, RuleStatus};
+use ankurah_jwt_auth::{JwtAgent, JwtContext, JwtKeys, ModelPolicy, RuleStatus};
 use ankurah_storage_sled::SledStorageEngine;
 
 #[tokio::test]
@@ -21,7 +21,7 @@ async fn policy_is_written_explicitly_and_loaded_on_restart() -> anyhow::Result<
         assert!(policy.config().collections.contains_key("post"));
         assert!(policy.signing_keys().is_some(), "loading the public policy must retain the local signing key");
         let context = node.context_async(JwtContext::system()).await?;
-        context.fetch::<ModelPolicyView>("true").await?[0].id()
+        context.fetch::<ModelPolicy>("true").await?[0].id()
     };
     let head = storage.get_state(policy_id).await?.payload.state.head;
 
@@ -32,7 +32,7 @@ async fn policy_is_written_explicitly_and_loaded_on_restart() -> anyhow::Result<
     node.wait_ready().await?;
     assert!(policy.config().collections.contains_key("post"));
     let context = node.context_async(JwtContext::system()).await?;
-    let policies = context.fetch::<ModelPolicyView>("true").await?;
+    let policies = context.fetch::<ModelPolicy>("true").await?;
     assert!(policies.iter().any(|policy| policy.id() == policy_id));
     assert_eq!(storage.get_state(policy_id).await?.payload.state.head, head);
     drop(context);
@@ -54,7 +54,7 @@ async fn policy_is_written_explicitly_and_loaded_on_restart() -> anyhow::Result<
     let replacement = common::load_minimal_config();
     policy.set_policy(&node, &replacement).await?;
     let context = node.context_async(JwtContext::system()).await?;
-    let stored = context.get::<ModelPolicyView>(policy_id).await?;
+    let stored = context.get::<ModelPolicy>(policy_id).await?;
     assert_eq!(stored.status()?, RuleStatus::Retired);
     policy.state_handle().wait_for(|state| state.config.collections.is_empty().then_some(())).await;
     Ok(())

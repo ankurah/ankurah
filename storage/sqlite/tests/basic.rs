@@ -31,7 +31,7 @@ async fn test_sqlite_create_and_query() -> Result<()> {
     trx.commit().await?;
 
     // Query albums
-    let albums: Vec<AlbumView> = ctx.fetch("year > '2020'").await?;
+    let albums = ctx.fetch::<Album>("year > '2020'").await?;
     assert_eq!(albums.len(), 2);
     assert!(albums.iter().any(|a| a.name().unwrap() == "Album 2"));
     assert!(albums.iter().any(|a| a.name().unwrap() == "Album 3"));
@@ -62,7 +62,7 @@ async fn test_sqlite_update_entity() -> Result<()> {
     }
 
     // Verify the update
-    let albums: Vec<AlbumView> = ctx.fetch("name = 'Updated Name'").await?;
+    let albums = ctx.fetch::<Album>("name = 'Updated Name'").await?;
     assert_eq!(albums.len(), 1);
     assert_eq!(albums[0].name().unwrap(), "Updated Name");
     assert_eq!(albums[0].year().unwrap(), "2020");
@@ -93,7 +93,7 @@ async fn test_sqlite_state_change_detection() -> Result<()> {
     }
 
     // Verify the update was applied
-    let albums: Vec<AlbumView> = ctx.fetch("name = 'Updated'").await?;
+    let albums = ctx.fetch::<Album>("name = 'Updated'").await?;
     assert_eq!(albums.len(), 1);
 
     Ok(())
@@ -124,8 +124,8 @@ async fn test_sqlite_multiple_updates() -> Result<()> {
     }
 
     // Verify both updates
-    let albums1: Vec<AlbumView> = ctx.fetch("name = 'Updated 1'").await?;
-    let albums2: Vec<AlbumView> = ctx.fetch("name = 'Updated 2'").await?;
+    let albums1 = ctx.fetch::<Album>("name = 'Updated 1'").await?;
+    let albums2 = ctx.fetch::<Album>("name = 'Updated 2'").await?;
     assert_eq!(albums1.len(), 1);
     assert_eq!(albums2.len(), 1);
 
@@ -140,7 +140,7 @@ async fn test_sqlite_query_with_subscription() -> Result<()> {
     let ctx = node.context_async(c).await.unwrap();
 
     let watcher = TestWatcher::changeset();
-    let query: ankurah::LiveQuery<AlbumView> = ctx.query_wait::<AlbumView>("year > '2020'").await?;
+    let query: ankurah::LiveQuery<AlbumView> = ctx.query_wait::<Album>("year > '2020'").await?;
     let _handle = query.subscribe(&watcher);
 
     // Create albums before subscription (these won't trigger subscription)

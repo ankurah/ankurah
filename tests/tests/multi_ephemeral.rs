@@ -41,12 +41,12 @@ async fn test_two_ephemeral_independent_writes() -> Result<()> {
 
     // 2. E1 and E2 both fetch the entity
     let query = format!("id = '{}'", album_id);
-    let _fetch1 = ctx_e1.fetch::<AlbumView>(query.as_str()).await?;
-    let _fetch2 = ctx_e2.fetch::<AlbumView>(query.as_str()).await?;
+    let _fetch1 = ctx_e1.fetch::<Album>(query.as_str()).await?;
+    let _fetch2 = ctx_e2.fetch::<Album>(query.as_str()).await?;
 
     // Get entity handles for editing
-    let album_e1 = ctx_e1.get::<AlbumView>(album_id).await?;
-    let album_e2 = ctx_e2.get::<AlbumView>(album_id).await?;
+    let album_e1 = ctx_e1.get::<Album>(album_id).await?;
+    let album_e2 = ctx_e2.get::<Album>(album_id).await?;
 
     // 3. E1: name="From-E1", E2: year="2025" (concurrent, different properties)
     let trx_e1 = ctx_e1.begin();
@@ -62,17 +62,17 @@ async fn test_two_ephemeral_independent_writes() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
     // Verify: D has both events and correct state
-    let final_d = ctx_d.get::<AlbumView>(album_id).await?;
+    let final_d = ctx_d.get::<Album>(album_id).await?;
     assert!(final_d.name().unwrap().contains("From-E1"), "D should have E1's name");
     assert_eq!(final_d.year().unwrap(), "2025", "D should have E2's year");
 
     // Verify: E1 converges (via fetch to get fresh state)
-    let results_e1 = ctx_e1.fetch::<AlbumView>(query.as_str()).await?;
+    let results_e1 = ctx_e1.fetch::<Album>(query.as_str()).await?;
     assert!(results_e1[0].name().unwrap().contains("From-E1"));
     assert_eq!(results_e1[0].year().unwrap(), "2025");
 
     // Verify: E2 converges
-    let results_e2 = ctx_e2.fetch::<AlbumView>(query.as_str()).await?;
+    let results_e2 = ctx_e2.fetch::<Album>(query.as_str()).await?;
     assert!(results_e2[0].name().unwrap().contains("From-E1"));
     assert_eq!(results_e2[0].year().unwrap(), "2025");
 
@@ -121,11 +121,11 @@ async fn test_two_ephemeral_same_property_conflict() -> Result<()> {
 
     // Both ephemeral nodes fetch the entity
     let query = format!("id = '{}'", album_id);
-    let _fetch1 = ctx_e1.fetch::<AlbumView>(query.as_str()).await?;
-    let _fetch2 = ctx_e2.fetch::<AlbumView>(query.as_str()).await?;
+    let _fetch1 = ctx_e1.fetch::<Album>(query.as_str()).await?;
+    let _fetch2 = ctx_e2.fetch::<Album>(query.as_str()).await?;
 
-    let album_e1 = ctx_e1.get::<AlbumView>(album_id).await?;
-    let album_e2 = ctx_e2.get::<AlbumView>(album_id).await?;
+    let album_e1 = ctx_e1.get::<Album>(album_id).await?;
+    let album_e2 = ctx_e2.get::<Album>(album_id).await?;
 
     // 2. E1: name="From-E1", E2: name="From-E2" (racing on same property)
     let trx_e1 = ctx_e1.begin();
@@ -142,12 +142,12 @@ async fn test_two_ephemeral_same_property_conflict() -> Result<()> {
 
     // With Yrs CRDT strings, concurrent replacements will merge
     // Both "From-E1" and "From-E2" content will be present in some form
-    let final_d = ctx_d.get::<AlbumView>(album_id).await?;
+    let final_d = ctx_d.get::<Album>(album_id).await?;
     let final_name = final_d.name().unwrap();
 
     // Verify: D, E1, E2 all converge to same value
-    let results_e1 = ctx_e1.fetch::<AlbumView>(query.as_str()).await?;
-    let results_e2 = ctx_e2.fetch::<AlbumView>(query.as_str()).await?;
+    let results_e1 = ctx_e1.fetch::<Album>(query.as_str()).await?;
+    let results_e2 = ctx_e2.fetch::<Album>(query.as_str()).await?;
 
     // All nodes should have the same final value (CRDT convergence)
     assert_eq!(results_e1[0].name().unwrap(), final_name);
@@ -193,13 +193,13 @@ async fn test_three_ephemeral_three_way_race() -> Result<()> {
 
     // All ephemeral nodes fetch the entity
     let query = format!("id = '{}'", album_id);
-    let _fetch1 = ctx_e1.fetch::<AlbumView>(query.as_str()).await?;
-    let _fetch2 = ctx_e2.fetch::<AlbumView>(query.as_str()).await?;
-    let _fetch3 = ctx_e3.fetch::<AlbumView>(query.as_str()).await?;
+    let _fetch1 = ctx_e1.fetch::<Album>(query.as_str()).await?;
+    let _fetch2 = ctx_e2.fetch::<Album>(query.as_str()).await?;
+    let _fetch3 = ctx_e3.fetch::<Album>(query.as_str()).await?;
 
-    let album_e1 = ctx_e1.get::<AlbumView>(album_id).await?;
-    let album_e2 = ctx_e2.get::<AlbumView>(album_id).await?;
-    let album_e3 = ctx_e3.get::<AlbumView>(album_id).await?;
+    let album_e1 = ctx_e1.get::<Album>(album_id).await?;
+    let album_e2 = ctx_e2.get::<Album>(album_id).await?;
+    let album_e3 = ctx_e3.get::<Album>(album_id).await?;
 
     // 2. E1: name, E2: year, E3: name (E1 and E3 conflict on name, E2 independent)
     // For a true three-way: E1 sets name, E2 sets year, E3 also sets name
@@ -229,16 +229,16 @@ async fn test_three_ephemeral_three_way_race() -> Result<()> {
     });
 
     // Verify year is set (no conflict on year)
-    let final_d = ctx_d.get::<AlbumView>(album_id).await?;
+    let final_d = ctx_d.get::<Album>(album_id).await?;
     assert_eq!(final_d.year().unwrap(), "2025");
 
     // With Yrs CRDT, concurrent name replacements will merge
     let final_name = final_d.name().unwrap();
 
     // Verify all nodes converge to same state (CRDT convergence)
-    let results_e1 = ctx_e1.fetch::<AlbumView>(query.as_str()).await?;
-    let results_e2 = ctx_e2.fetch::<AlbumView>(query.as_str()).await?;
-    let results_e3 = ctx_e3.fetch::<AlbumView>(query.as_str()).await?;
+    let results_e1 = ctx_e1.fetch::<Album>(query.as_str()).await?;
+    let results_e2 = ctx_e2.fetch::<Album>(query.as_str()).await?;
+    let results_e3 = ctx_e3.fetch::<Album>(query.as_str()).await?;
 
     assert_eq!(results_e1[0].name().unwrap(), final_name);
     assert_eq!(results_e1[0].year().unwrap(), "2025");

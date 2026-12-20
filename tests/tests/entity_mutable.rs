@@ -7,7 +7,7 @@ use ankurah::{
     error::{MutationError, RetrievalError},
     property::PropertyAccessError,
     signals::Subscribe,
-    BuiltinActiveValue, Component, EntityId, EntitySnapshot, EntityView, LWWValue, Mutable, PropertyId, Value, View,
+    BuiltinActiveValue, Component, Entity, EntityId, EntitySnapshot, EntityView, LWWValue, Mutable, PropertyId, Value, View,
 };
 
 #[derive(Component, Debug)]
@@ -33,7 +33,7 @@ fn field(entity: &EntityView, name: &str) -> anyhow::Result<PropertyId> {
 #[tokio::test]
 async fn typed_and_dynamic_edits_share_one_snapshot_and_commit_together() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
-    let task = f.ctx.get::<TaskView>(f.id("ada")).await?;
+    let task = f.ctx.get::<Task>(f.id("ada")).await?;
     let entity = task.cast::<EntityView>()?;
     let original = entity.to_model()?;
     let project = PropertyId::EntityId(EntityId::from_base64(PROJECT)?);
@@ -74,7 +74,7 @@ async fn register_optionality_is_fixed_at_lookup() -> anyhow::Result<()> {
     let project = field(&pending, "project")?;
     let comment = field(&pending, "comment")?;
     let text = field(&pending, "text")?;
-    let unrelated = field(&f.ctx.get::<EntityView>(f.id("done")).await?, "closed_at")?;
+    let unrelated = field(&f.ctx.get::<Entity>(f.id("done")).await?, "closed_at")?;
     let BuiltinActiveValue::LWW(LWWValue::OptionalString(previous)) = mutable.get(project)? else { panic!("expected an optional project") };
     assert!(matches!(mutable.get(text)?, BuiltinActiveValue::YrsString(_)));
     for id in [PropertyId::Id, unrelated] {
@@ -100,14 +100,14 @@ async fn register_optionality_is_fixed_at_lookup() -> anyhow::Result<()> {
     comment.set(&None)?;
     assert_eq!(pending.cast::<DraftView>()?.comment()?, None);
     trx.commit().await?;
-    assert_eq!(f.ctx.get::<DraftView>(id).await?.comment()?, None);
+    assert_eq!(f.ctx.get::<Draft>(id).await?.comment()?, None);
     Ok(())
 }
 
 #[tokio::test]
 async fn rollback_restores_views_and_closes_the_mutable() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
-    let entity = f.ctx.get::<EntityView>(f.id("ada")).await?;
+    let entity = f.ctx.get::<Entity>(f.id("ada")).await?;
     let trx = f.ctx.begin();
     let mutable = entity.edit(&trx)?.into_core();
     let pending = mutable.read()?;
@@ -163,7 +163,7 @@ async fn a_custom_registry_can_override_one_accessor_and_keep_the_others() -> an
     }
 
     let f = Fixture::new().await?;
-    let task = f.ctx.get::<EntityView>(f.id("ada")).await?;
+    let task = f.ctx.get::<Entity>(f.id("ada")).await?;
     let trx = f.ctx.begin();
     let mutable = task.edit(&trx)?;
     let title = field(&task, "title")?;

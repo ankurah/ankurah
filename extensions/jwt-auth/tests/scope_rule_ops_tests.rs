@@ -71,7 +71,7 @@ async fn write_only_scope_rule_gates_writes_not_reads() -> anyhow::Result<()> {
     let admin_ctx = node2.context_async(JwtContext::from_claims(admin_claims, admin_token)).await?;
 
     // Reads are NOT filtered by the write-only rule: both rows visible.
-    let visible = admin_ctx.fetch::<AssignmentView>("true").await.expect("admin read fetch");
+    let visible = admin_ctx.fetch::<Assignment>("true").await.expect("admin read fetch");
     assert_eq!(visible.len(), 2, "write-only rule must not hide rows from reads");
 
     // Creating a row outside the filter is denied for Administrator. The

@@ -80,4 +80,4 @@ pub async fn create_books(ctx: &Context, vec: Vec<(&'static str, &'static str)>)
 
 // Convenience fetch API to mirror wasm tests style
 #[allow(dead_code)]
-pub async fn fetch(ctx: &Context, q: &str) -> Result<Vec<AlbumView>, anyhow::Error> { ctx.fetch::<AlbumView>(q).await.map_err(Into::into) }
+pub async fn fetch(ctx: &Context, q: &str) -> Result<Vec<AlbumView>, anyhow::Error> { ctx.fetch::<Album>(q).await.map_err(Into::into) }

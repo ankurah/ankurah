@@ -173,7 +173,7 @@ fn bench_commit_to_subscriber_latency(c: &mut Criterion) {
                 // notify-firing listener. query_wait ensures the query is loaded
                 // (its initial snapshot has arrived) before we start timing, so
                 // the first measured edit is a steady-state update, not init.
-                let query = client_ctx.query_wait::<DocView>("title = 'watched'").await.unwrap();
+                let query = client_ctx.query_wait::<Doc>("title = 'watched'").await.unwrap();
                 let notify = Arc::new(Notify::new());
                 let guard = {
                     let notify = notify.clone();
@@ -278,7 +278,7 @@ fn bench_fresh_fetch_snapshot(c: &mut Criterion) {
 
                         // --- Measured: the first fetch (StateSnapshot served). ---
                         let start = Instant::now();
-                        let results = client_ctx.fetch::<DocView>("title = 'chain'").await.unwrap();
+                        let results = client_ctx.fetch::<Doc>("title = 'chain'").await.unwrap();
                         total += start.elapsed();
 
                         // Correctness guard: the client must reach the final state.
@@ -356,7 +356,7 @@ fn bench_bridge_catchup(c: &mut Criterion) {
                         // First fetch: persists the entity locally at the current
                         // head (snapshot-served; apply_deltas runs before fetch
                         // returns, so the head is durable on the client here).
-                        let first = client_ctx.fetch::<DocView>("title = 'chain'").await.unwrap();
+                        let first = client_ctx.fetch::<Doc>("title = 'chain'").await.unwrap();
                         assert_eq!(first.len(), 1, "client must hold the entity before going stale");
 
                         // Disconnect, then advance the server by `gap` edits.
@@ -370,7 +370,7 @@ fn bench_bridge_catchup(c: &mut Criterion) {
                         // --- Measured: reconnect + re-fetch (EventBridge served). ---
                         let start = Instant::now();
                         let _conn2 = LocalProcessConnection::new(&client, &server).await.unwrap();
-                        let results = client_ctx.fetch::<DocView>("title = 'chain'").await.unwrap();
+                        let results = client_ctx.fetch::<Doc>("title = 'chain'").await.unwrap();
                         total += start.elapsed();
 
                         // Correctness guard: the client must reach the final state.
@@ -444,7 +444,7 @@ fn bench_subscription_establishment(c: &mut Criterion) {
                         // measured region is the true establishment cost and the
                         // count assertion is deterministic.
                         let start = Instant::now();
-                        let query = client_ctx.query_wait::<DocView>(nocache("title != 'zzz'").unwrap()).await.unwrap();
+                        let query = client_ctx.query_wait::<Doc>(nocache("title != 'zzz'").unwrap()).await.unwrap();
                         total += start.elapsed();
 
                         assert_eq!(query.ids().len(), n, "established query must see all N resident entities");

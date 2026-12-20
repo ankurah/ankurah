@@ -79,7 +79,7 @@ async fn query_example(node: &Node<SledStorageEngine, PermissiveAgent>) -> anyho
 
     #[allow(unused_variables)]
     // liaison id=livequery-rust
-    let q: LiveQuery<AlbumView> = ctx.query("year > 1985")?;
+    let q: LiveQuery<AlbumView> = ctx.query::<Album>("year > 1985")?;
     // liaison end
     
     // liaison id=signals-rust

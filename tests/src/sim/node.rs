@@ -68,7 +68,7 @@ impl SimNode {
     /// and its response flow.
     pub fn subscribe(&self, predicate: &str) -> Result<ankurah::LiveQuery<super::model::SimRecordView>, anyhow::Error> {
         let ctx = self.node.context(ankurah::policy::DEFAULT_CONTEXT)?;
-        Ok(ctx.query::<super::model::SimRecordView>(predicate)?)
+        Ok(ctx.query::<super::model::SimRecord>(predicate)?)
     }
 
     /// Read the canonical materialized state of an entity as this node would

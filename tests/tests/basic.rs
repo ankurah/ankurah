@@ -26,7 +26,7 @@ async fn test_sled() -> Result<()> {
     // get a new copy just for clarity purposes. it shouldn't matter how you get the AlbumView, as long as it's
     // resident, so it receives updates made on the local node.
     // (remote updates are another story)
-    let album = context.get::<AlbumView>(album_id).await?;
+    let album = context.get::<Album>(album_id).await?;
 
     let view_watcher = TestWatcher::transform(|v: AlbumView| (v.clone(), v.name().unwrap(), v.year().unwrap()));
     let render_watcher = TestWatcher::new();

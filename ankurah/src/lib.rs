@@ -112,7 +112,7 @@
 //!     let client = client.context(ankurah::policy::DEFAULT_CONTEXT)?;
 //!
 //!     // Create a LiveQuery and subscribe to changes on the client
-//!     let livequery = client.query::<AlbumView>("name = 'Origin of Symmetry'")?;
+//!     let livequery = client.query::<Album>("name = 'Origin of Symmetry'")?;
 //!     use ankurah::signals::Subscribe;
 //!     let _guard = livequery.subscribe(|changes| {
 //!         println!("Received changes: {}", changes);
@@ -199,7 +199,7 @@ pub use ankurah_core::{
     component::{Component, Model, Mutable, View},
     context::Context,
     entity,
-    entity::{EntityMutable, EntitySnapshot, EntityView},
+    entity::{Entity, EntityMutable, EntitySnapshot, EntityView},
     error,
     livequery::LiveQuery,
     node::{CachePolicy, MatchArgs, Node, NodeState},

@@ -35,7 +35,7 @@ async fn test_concurrent_inserts_same_position() -> Result<()> {
         id
     };
 
-    let doc = ctx.get::<DocumentView>(doc_id).await?;
+    let doc = ctx.get::<Document>(doc_id).await?;
 
     // Two concurrent transactions inserting at the same position
     let trx1 = ctx.begin();
@@ -48,7 +48,7 @@ async fn test_concurrent_inserts_same_position() -> Result<()> {
     dag.enumerate(trx2.commit_and_return_events().await?); // C
 
     // Both insertions should be present
-    let final_doc = ctx.get::<DocumentView>(doc_id).await?;
+    let final_doc = ctx.get::<Document>(doc_id).await?;
     let final_content = final_doc.content().unwrap();
 
     // Yrs will deterministically order the concurrent inserts
@@ -89,7 +89,7 @@ async fn test_concurrent_inserts_different_positions() -> Result<()> {
         id
     };
 
-    let doc = ctx.get::<DocumentView>(doc_id).await?;
+    let doc = ctx.get::<Document>(doc_id).await?;
 
     // Concurrent inserts at different positions
     let trx1 = ctx.begin();
@@ -101,7 +101,7 @@ async fn test_concurrent_inserts_different_positions() -> Result<()> {
     dag.enumerate(trx1.commit_and_return_events().await?);
     dag.enumerate(trx2.commit_and_return_events().await?);
 
-    let final_doc = ctx.get::<DocumentView>(doc_id).await?;
+    let final_doc = ctx.get::<Document>(doc_id).await?;
     let final_content = final_doc.content().unwrap();
 
     // Since positions don't conflict, result should be deterministic
@@ -126,7 +126,7 @@ async fn test_concurrent_deletes() -> Result<()> {
         id
     };
 
-    let doc = ctx.get::<DocumentView>(doc_id).await?;
+    let doc = ctx.get::<Document>(doc_id).await?;
 
     // Concurrent deletes of different parts
     let trx1 = ctx.begin();
@@ -138,7 +138,7 @@ async fn test_concurrent_deletes() -> Result<()> {
     dag.enumerate(trx1.commit_and_return_events().await?);
     dag.enumerate(trx2.commit_and_return_events().await?);
 
-    let final_doc = ctx.get::<DocumentView>(doc_id).await?;
+    let final_doc = ctx.get::<Document>(doc_id).await?;
     let final_content = final_doc.content().unwrap();
 
     // Both deletions applied - only the space might remain (depends on how ranges overlap)
@@ -164,7 +164,7 @@ async fn test_concurrent_deletes_disjoint_ranges_leave_gap() -> Result<()> {
         id
     };
 
-    let doc = ctx.get::<DocumentView>(doc_id).await?;
+    let doc = ctx.get::<Document>(doc_id).await?;
 
     let trx1 = ctx.begin();
     let trx2 = ctx.begin();
@@ -175,7 +175,7 @@ async fn test_concurrent_deletes_disjoint_ranges_leave_gap() -> Result<()> {
     dag.enumerate(trx1.commit_and_return_events().await?);
     dag.enumerate(trx2.commit_and_return_events().await?);
 
-    let final_doc = ctx.get::<DocumentView>(doc_id).await?;
+    let final_doc = ctx.get::<Document>(doc_id).await?;
     let final_content = final_doc.content().unwrap();
 
     assert_eq!(final_content, " ", "the untouched middle space must survive both deletes, got: '{final_content}'");
@@ -198,7 +198,7 @@ async fn test_concurrent_insert_and_delete() -> Result<()> {
         id
     };
 
-    let doc = ctx.get::<DocumentView>(doc_id).await?;
+    let doc = ctx.get::<Document>(doc_id).await?;
 
     // One inserts, one deletes
     let trx1 = ctx.begin();
@@ -210,7 +210,7 @@ async fn test_concurrent_insert_and_delete() -> Result<()> {
     dag.enumerate(trx1.commit_and_return_events().await?);
     dag.enumerate(trx2.commit_and_return_events().await?);
 
-    let final_doc = ctx.get::<DocumentView>(doc_id).await?;
+    let final_doc = ctx.get::<Document>(doc_id).await?;
     let final_content = final_doc.content().unwrap();
 
     // X should be inserted, " world" should be deleted
@@ -234,14 +234,14 @@ async fn test_text_replace() -> Result<()> {
         id
     };
 
-    let doc = ctx.get::<DocumentView>(doc_id).await?;
+    let doc = ctx.get::<Document>(doc_id).await?;
 
     // Replace content
     let trx = ctx.begin();
     doc.edit(&trx)?.content()?.replace("goodbye")?;
     dag.enumerate(trx.commit_and_return_events().await?);
 
-    let final_doc = ctx.get::<DocumentView>(doc_id).await?;
+    let final_doc = ctx.get::<Document>(doc_id).await?;
     assert_eq!(final_doc.content().unwrap(), "goodbye");
 
     Ok(())
@@ -263,7 +263,7 @@ async fn test_yrs_convergence() -> Result<()> {
         id
     };
 
-    let doc = ctx.get::<DocumentView>(doc_id).await?;
+    let doc = ctx.get::<Document>(doc_id).await?;
 
     // Three concurrent modifications
     let trx1 = ctx.begin();
@@ -278,7 +278,7 @@ async fn test_yrs_convergence() -> Result<()> {
     dag.enumerate(trx2.commit_and_return_events().await?);
     dag.enumerate(trx3.commit_and_return_events().await?);
 
-    let final_doc = ctx.get::<DocumentView>(doc_id).await?;
+    let final_doc = ctx.get::<Document>(doc_id).await?;
     let final_content = final_doc.content().unwrap();
 
     // All three insertions should be present
@@ -317,7 +317,7 @@ async fn test_sequential_text_operations() -> Result<()> {
 
     // Sequential inserts
     for word in ["Hello", " ", "World", "!"] {
-        let doc = ctx.get::<DocumentView>(doc_id).await?;
+        let doc = ctx.get::<Document>(doc_id).await?;
         let trx = ctx.begin();
         let content = doc.edit(&trx)?.content()?;
         let len = content.value().map(|s| s.len()).unwrap_or(0);
@@ -325,7 +325,7 @@ async fn test_sequential_text_operations() -> Result<()> {
         dag.enumerate(trx.commit_and_return_events().await?);
     }
 
-    let final_doc = ctx.get::<DocumentView>(doc_id).await?;
+    let final_doc = ctx.get::<Document>(doc_id).await?;
     assert_eq!(final_doc.content().unwrap(), "Hello World!");
 
     Ok(())

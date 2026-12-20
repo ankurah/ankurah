@@ -1,7 +1,7 @@
 [package]
 name          = "ankurah-digest-tree"
 description   = "Digest trees: sets kept in key order with a digest over every subtree, so two sets compare by their digests"
-version       = "0.10.0"
+version       = "0.10.1"
 edition       = "2021"
 license       = "MIT OR Apache-2.0"
 documentation = "https://docs.rs/ankurah-digest-tree"
@@ -17,7 +17,7 @@ test-support = ["dep:tokio"]
 
 [dependencies]
 # The values a key holds, how they sort, and the key spec that orders them.
-ankurah-core-types = { path = "../core-types", version = "=0.10.0" }
+ankurah-core-types = { path = "../core-types", version = "=0.10.1" }
 # A reference store's locks, held across awaits, on any async runtime: its
 # transactions' writer's turn, and its readers' lock, a FIFO lock whose waiting
 # readers never wake each other, since on a single-threaded executor two

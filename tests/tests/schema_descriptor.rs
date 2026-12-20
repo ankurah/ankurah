@@ -49,7 +49,7 @@ async fn reference_get_binds_target_lazily_and_reuses_the_binding() -> anyhow::R
     let source = trx.create(&DescRef { artist: Ref::new(missing) }).await?.id();
     trx.commit().await?;
 
-    let source = ctx.get::<DescRefView>(source).await?;
+    let source = ctx.get::<DescRef>(source).await?;
     let artist_ref = source.artist()?;
     assert!(server.catalog.model_by_label("schema_test_artist")?.is_none());
     assert!(DescArtist::descriptor().resolved.get(epoch).is_err());
@@ -78,8 +78,8 @@ async fn reference_get_binds_target_lazily_and_reuses_the_binding() -> anyhow::R
     ));
 
     assert_eq!(artist_ref.await?.name()?, "Muse");
-    assert_eq!(ctx.get::<DescArtistView>(artist_id).await?.name()?, "Muse");
-    assert_eq!(ctx.fetch::<DescArtistView>("true").await?.len(), 1);
+    assert_eq!(ctx.get::<DescArtist>(artist_id).await?.name()?, "Muse");
+    assert_eq!(ctx.fetch::<DescArtist>("true").await?.len(), 1);
     assert_eq!(DescArtist::descriptor().bind_local(&server.catalog, epoch)?, proto::ComponentId::EntityId(model_id));
     assert_eq!(server.catalog.model_by_id(&model_id)?.unwrap().name, "Edited catalog name");
     Ok(())

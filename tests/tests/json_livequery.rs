@@ -48,11 +48,11 @@ async fn test_json_path_livequery_initial_results() -> Result<()> {
 
     // Verify fetch works (baseline)
     let query_str = format!("context.task_id = '{}'", task_id_a);
-    let fetched: Vec<MessageView> = ctx.fetch(query_str.as_str()).await?;
+    let fetched = ctx.fetch::<Message>(query_str.as_str()).await?;
     assert_eq!(fetched.len(), 2, "fetch() should return 2 messages for task A");
 
     // Now test LiveQuery - this is where the bug manifests
-    let query = ctx.query_wait::<MessageView>(query_str.as_str()).await?;
+    let query = ctx.query_wait::<Message>(query_str.as_str()).await?;
 
     use ankurah::signals::Peek;
     let items = query.peek();
@@ -72,7 +72,7 @@ async fn test_json_path_livequery_with_new_entity() -> Result<()> {
 
     // Set up LiveQuery before creating any entities
     let query_str = format!("context.task_id = '{}'", task_id);
-    let query = ctx.query_wait::<MessageView>(query_str.as_str()).await?;
+    let query = ctx.query_wait::<Message>(query_str.as_str()).await?;
 
     use ankurah::signals::{Peek, Subscribe};
     let watcher = TestWatcher::changeset();
@@ -122,7 +122,7 @@ async fn test_json_path_livequery_with_nested_path() -> Result<()> {
     }
 
     // Query with nested path
-    let query = ctx.query_wait::<MessageView>("context.refs.task_id = 'nested-task'").await?;
+    let query = ctx.query_wait::<Message>("context.refs.task_id = 'nested-task'").await?;
 
     use ankurah::signals::Peek;
     let items = query.peek();
@@ -159,7 +159,7 @@ async fn test_json_path_predicate_reevaluation() -> Result<()> {
     // 2. update_query re-evaluates the predicate using Entity::Filterable::value()
     // 3. The predicate must correctly extract context.task_id from the Entity
     let query_str = format!("context.task_id = '{}'", task_id);
-    let query = ctx.query_wait::<MessageView>(query_str.as_str()).await?;
+    let query = ctx.query_wait::<Message>(query_str.as_str()).await?;
 
     use ankurah::signals::Peek;
     let items = query.peek();

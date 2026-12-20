@@ -5,7 +5,7 @@ use crate::{
     error::RetrievalError,
     property::{PropertyAccessError, PropertyError},
     schema::{
-        catalog::{SysModelRowView, SysPropertyRowView},
+        catalog::{SysModelRow, SysModelRowView, SysPropertyRow, SysPropertyRowView},
         system_model_label, ComponentStructDescriptor,
     },
     transaction::Transaction,
@@ -61,7 +61,7 @@ impl EntityProperty {
     /// Load a missing definition by ID. Built-in properties have no catalog row.
     pub async fn load_definition(&mut self, context: &Context) -> Result<Option<&SysPropertyRowView>, RetrievalError> {
         if let (None, PropertyId::EntityId(id)) = (&self.definition, self.id) {
-            self.definition = Some(context.get(id).await?);
+            self.definition = Some(context.get::<SysPropertyRow>(id).await?);
         }
         Ok(self.definition.as_ref())
     }
@@ -97,7 +97,7 @@ impl ComponentProperties {
     /// This leaves the list of locally known property declarations unchanged.
     pub async fn load_definition(&mut self, context: &Context) -> Result<Option<&SysModelRowView>, RetrievalError> {
         if let (None, ComponentId::EntityId(id)) = (&self.definition, self.id) {
-            self.definition = Some(context.get(id).await?);
+            self.definition = Some(context.get::<SysModelRow>(id).await?);
         }
         Ok(self.definition.as_ref())
     }

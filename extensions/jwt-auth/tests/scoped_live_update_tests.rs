@@ -91,7 +91,7 @@ async fn ref_scope_rule_receives_live_updates() -> anyhow::Result<()> {
     let member_ctx = node.context_async(JwtContext::from_claims(member_claims, member_token)).await?;
 
     let query = format!("owner = '{}'", owner_id.to_base64());
-    let lq = member_ctx.query::<ScopeItemView>(query.as_str())?;
+    let lq = member_ctx.query::<ScopeItem>(query.as_str())?;
     lq.wait_initialized().await?;
     assert_eq!(lq.ids().len(), 0, "no items yet");
 
@@ -136,7 +136,7 @@ async fn first_use_fetch_registers_schema_without_granting_write_access() -> any
 
     let epoch = node.epoch();
     assert!(ScopeItem::descriptor().bind_local(&node.catalog, epoch).is_err());
-    assert!(member_ctx.fetch::<ScopeItemView>("label = 'x'").await?.is_empty());
+    assert!(member_ctx.fetch::<ScopeItem>("label = 'x'").await?.is_empty());
     assert!(ScopeItem::descriptor().bind_local(&node.catalog, epoch).is_ok());
     let transaction = member_ctx.begin();
     assert!(
@@ -169,7 +169,7 @@ async fn first_use_live_query_grants_nothing_for_an_invalid_scope_claim() -> any
     let member_ctx = node.context_async(JwtContext::from_claims(member_claims, token)).await?;
 
     assert!(ScopeItem::descriptor().bind_local(&node.catalog, node.epoch()).is_err());
-    let query = member_ctx.query::<ScopeItemView>("label = 'x'")?;
+    let query = member_ctx.query::<ScopeItem>("label = 'x'")?;
     query.wait_initialized().await?;
 
     let root = node.context_async(JwtContext::Root).await?;
@@ -177,8 +177,8 @@ async fn first_use_live_query_grants_nothing_for_an_invalid_scope_claim() -> any
     let id = transaction.create(&ScopeItem { owner: ankurah::proto::EntityId::random().into(), label: "x".into() }).await?.id();
     transaction.commit().await?;
     assert!(query.ids().is_empty(), "the non-EntityId subject supplies no grant");
-    assert!(member_ctx.fetch::<ScopeItemView>("label = 'x'").await?.is_empty());
-    assert!(member_ctx.get::<ScopeItemView>(id).await.is_err(), "known-ID retrieval must deny the same invalid credential");
+    assert!(member_ctx.fetch::<ScopeItem>("label = 'x'").await?.is_empty());
+    assert!(member_ctx.get::<ScopeItem>(id).await.is_err(), "known-ID retrieval must deny the same invalid credential");
 
     Ok(())
 }

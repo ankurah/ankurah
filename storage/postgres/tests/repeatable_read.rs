@@ -28,7 +28,7 @@ async fn pg_repeatable_read() -> Result<()> {
     }
 
     // TODO: implement Mutable.read() -> View
-    let album_ro: AlbumView = ctx.get(id).await?;
+    let album_ro = ctx.get::<Album>(id).await?;
 
     let trx2 = ctx.begin();
     let album_rw2 = album_ro.edit(&trx2)?;
@@ -77,7 +77,7 @@ async fn pg_events() -> Result<()> {
     }
 
     // TODO: implement Mutable.read() -> View
-    let album_ro: AlbumView = ctx.get(id).await?;
+    let album_ro = ctx.get::<Album>(id).await?;
 
     let trx2 = ctx.begin();
     let album_rw2 = album_ro.edit(&trx2)?;

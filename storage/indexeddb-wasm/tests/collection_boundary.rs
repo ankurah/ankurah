@@ -1,7 +1,7 @@
 use ankurah_core::{
     error::RetrievalError,
     policy::{PermissiveAgent, DEFAULT_CONTEXT},
-    schema::catalog::SysModelRowView,
+    schema::catalog::SysModelRow,
     BaseComponent, Node,
 };
 use ankurah_proto::ComponentId;
@@ -33,9 +33,9 @@ async fn catalog_get_cannot_relabel_a_nonresident_private_entity() -> anyhow::Re
             trx.commit().await?;
             id
         };
-        assert!(matches!(context.get::<SysModelRowView>(private_id).await, Err(RetrievalError::MissingComponent { .. })));
+        assert!(matches!(context.get::<SysModelRow>(private_id).await, Err(RetrievalError::MissingComponent { .. })));
         let ComponentId::EntityId(model_id) = Private::descriptor().resolved.get(node.epoch()).unwrap() else { unreachable!("user model") };
-        assert_eq!(context.get::<SysModelRowView>(model_id).await?.name()?, "Private");
+        assert_eq!(context.get::<SysModelRow>(model_id).await?.name()?, "Private");
     }
     engine.db.close().await;
     drop(engine);

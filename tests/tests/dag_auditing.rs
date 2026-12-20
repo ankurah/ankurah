@@ -21,7 +21,7 @@ async fn test_linear_history_structure() -> Result<()> {
 
     // Sequential updates: B, C, D
     for i in 1..=3 {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.year()?.replace(&format!("{}", 2020 + i))?;
         dag.enumerate(trx.commit_and_return_events().await?); // B, C, D
@@ -62,7 +62,7 @@ async fn test_simple_diamond_structure() -> Result<()> {
         id
     };
 
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
 
     // Two concurrent transactions
     let trx1 = ctx.begin();
@@ -111,7 +111,7 @@ async fn test_diamond_with_merge_structure() -> Result<()> {
         id
     };
 
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
 
     // Two concurrent transactions creating diamond
     let trx1 = ctx.begin();
@@ -124,7 +124,7 @@ async fn test_diamond_with_merge_structure() -> Result<()> {
     dag.enumerate(trx2.commit_and_return_events().await?); // C
 
     // Now create a merge event - edit from current state which has both B and C
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     let trx3 = ctx.begin();
     album.edit(&trx3)?.name()?.replace("Merged Name")?;
     dag.enumerate(trx3.commit_and_return_events().await?); // D
@@ -169,7 +169,7 @@ async fn test_complex_multi_merge_structure() -> Result<()> {
         id
     };
 
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
 
     // Three concurrent transactions from A
     let trx1 = ctx.begin();
@@ -199,7 +199,7 @@ async fn test_complex_multi_merge_structure() -> Result<()> {
     clock_eq!(dag, state.payload.state.head, [B, C, D]);
 
     // Now do a final merge by editing from current state
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     let trx = ctx.begin();
     album.edit(&trx)?.name()?.replace("Final Merge")?;
     dag.enumerate(trx.commit_and_return_events().await?); // E
@@ -248,7 +248,7 @@ async fn test_head_evolution() -> Result<()> {
     clock_eq!(dag, state.payload.state.head, [A]);
 
     // Step 2: Commit B → head=[B]
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     {
         let trx = ctx.begin();
         album.edit(&trx)?.name()?.replace("Name B")?;
@@ -269,7 +269,7 @@ async fn test_head_evolution() -> Result<()> {
     // before either commits. Let me restructure this test.
 
     // Let's do: create C and D concurrently from B
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     let trx_c = ctx.begin();
     let trx_d = ctx.begin();
 
@@ -284,7 +284,7 @@ async fn test_head_evolution() -> Result<()> {
 
     // Step 4: Commit E (extends C) → head=[D, E] (D still there, E replaces C)
     // Get album at current head (C, D)
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     {
         let trx = ctx.begin();
         album.edit(&trx)?.year()?.replace("2022")?;
@@ -324,7 +324,7 @@ async fn test_event_count_verification() -> Result<()> {
     };
 
     for i in 1..=10 {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.year()?.replace(&format!("{}", i))?;
         dag.enumerate(trx.commit_and_return_events().await?);

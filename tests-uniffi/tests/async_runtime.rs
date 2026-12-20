@@ -51,7 +51,7 @@ fn commit_polled_outside_a_runtime_writes_to_sqlite() -> Result<()> {
     }
 
     // Fetching reads storage, so it finds the artist only if the commit wrote it to SQLite
-    let artists = runtime.block_on(ctx.fetch::<ArtistView>("name = 'Radiohead'"))?;
+    let artists = runtime.block_on(ctx.fetch::<Artist>("name = 'Radiohead'"))?;
     assert_eq!(artists.len(), 1);
     Ok(())
 }

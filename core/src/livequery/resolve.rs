@@ -8,10 +8,10 @@ use futures::future::BoxFuture;
 /// context's read policy. A livequery subscribes only once it holds a resolved selection.
 ///
 /// ```text
-/// ctx.query::<AlbumView>("year > 2020")   catalog loaded and has Album    =>  Resolved(selection)
-/// ctx.query::<AlbumView>("year > 2020")   catalog loading, or no Album    =>  Pending(future)
-/// ctx.query::<AlbumView>("bogus = 1")     unknown field                   =>  Err(..) immediately
-/// ctx.query::<EntityView>("MEMBEROF('tag')")  a component no view brings      =>  Pending(future)
+/// ctx.query::<Album>("year > 2020")               catalog loaded and has Album  =>  Resolved(selection)
+/// ctx.query::<Album>("year > 2020")               catalog loading, or no Album  =>  Pending(future)
+/// ctx.query::<Album>("bogus = 1")                 unknown field                 =>  Err(..) immediately
+/// ctx.query::<Entity>("MEMBEROF('tag')")          a component no view brings    =>  Pending(future)
 /// ```
 ///
 /// A `Pending` future waits for the catalog only if IDs are missing, then installs or registers

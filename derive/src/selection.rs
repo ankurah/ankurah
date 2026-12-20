@@ -147,7 +147,7 @@ pub fn fetch_macro(input: TokenStream) -> TokenStream {
     let predicate_code = generate_selection_from_template(&predicate_input.template, &predicate_input.args);
 
     let expanded = quote! {
-        (#context).fetch({#predicate_code})
+        (#context).fetch_views({#predicate_code})
     };
 
     TokenStream::from(expanded)

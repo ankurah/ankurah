@@ -25,11 +25,11 @@ async fn a_shared_property_resolves_bare_and_a_colliding_name_is_refused() -> an
     for selection in ["note = 'task note ship'", "status = 'open' ORDER BY note"] {
         assert_eq!(f.refusal(selection).await, ambiguous, "{selection}");
     }
-    let live = f.ctx.query_wait::<(TaskView, AssignmentView)>("note = 'task note ship'").await.map(|_| ());
+    let live = f.ctx.query_wait::<(Task, Assignment)>("note = 'task note ship'").await.map(|_| ());
     assert!(matches!(&live, Err(RetrievalError::ComponentScope(error)) if *error == ambiguous), "{live:?}");
 
     // A one-view query reads its own component's `note`, which no other component in it shares.
-    let tasks = f.ctx.fetch::<TaskView>("note = 'task note triage'").await?;
+    let tasks = f.ctx.fetch::<Task>("note = 'task note triage'").await?;
     assert_eq!(f.names(tasks.iter().map(View::id)), ["unassigned"]);
     Ok(())
 }
@@ -39,9 +39,9 @@ async fn typed_queries_resolve_missing_names_on_required_components() -> anyhow:
     let f = Fixture::new().await?;
     // Only Task declares `status`. Both declare `note`, so Assignment's own wins.
     let selection = "MEMBEROF('task') AND status = 'open' AND note = 'assignment note ada'";
-    let assignments = f.ctx.fetch::<AssignmentView>(selection).await?;
+    let assignments = f.ctx.fetch::<Assignment>(selection).await?;
     assert_eq!(f.names(assignments.iter().map(View::id)), ["ada"]);
-    let live = f.ctx.query_wait::<AssignmentView>(selection).await?;
+    let live = f.ctx.query_wait::<Assignment>(selection).await?;
     assert_eq!(f.names(live.ids()), ["ada"]);
     Ok(())
 }
@@ -57,7 +57,7 @@ async fn a_qualifier_names_the_component_a_property_belongs_to() -> anyhow::Resu
     assert_eq!(f.fetch_pairs("Assignment::note = 'assignment note bob'").await?, ["bob"]);
     assert_eq!(f.fetch_pairs("assignment::note = 'assignment note bob'").await?, ["bob"]);
     assert!(f.fetch_pairs("Assignment::note = 'task note ship'").await?.is_empty());
-    let live = f.ctx.query_wait::<(TaskView, AssignmentView)>("Assignment::note = 'assignment note bob'").await?;
+    let live = f.ctx.query_wait::<(Task, Assignment)>("Assignment::note = 'assignment note bob'").await?;
     assert_eq!(f.names(live.ids()), ["bob"]);
 
     // The shared property is the same property whichever component names it.
@@ -75,7 +75,7 @@ async fn a_qualifier_names_the_component_a_property_belongs_to() -> anyhow::Resu
     {
         let outside = ComponentScopeError::SortKeyOutsideQuery { component: component.into(), name: "closed_at".into() };
         assert_eq!(f.refusal(selection).await, outside, "{selection}");
-        let live = f.ctx.query_wait::<(TaskView, AssignmentView)>(selection).await.map(|_| ());
+        let live = f.ctx.query_wait::<(Task, Assignment)>(selection).await.map(|_| ());
         assert!(matches!(&live, Err(RetrievalError::ComponentScope(error)) if *error == outside), "{live:?}");
     }
 
@@ -86,7 +86,7 @@ async fn a_qualifier_names_the_component_a_property_belongs_to() -> anyhow::Resu
     assert_eq!(f.refusal("Task::closed_at = 5").await, undeclared);
 
     // After a qualifier, as after a bare name, a subpath needs a JSON property.
-    let subpath = f.ctx.fetch::<(TaskView, AssignmentView)>("Assignment::assignee.display_name = 'Ada'").await.map(|_| ());
+    let subpath = f.ctx.fetch::<(Task, Assignment)>("Assignment::assignee.display_name = 'Ada'").await.map(|_| ());
     assert!(
         matches!(&subpath, Err(RetrievalError::Other(message)) if message.contains("only JSON properties support subpaths")),
         "{subpath:?}"
@@ -98,7 +98,7 @@ async fn a_qualifier_names_the_component_a_property_belongs_to() -> anyhow::Resu
 /// each candidate changed, which the reactor re-evaluates in memory.
 async fn three_answers(f: &Fixture, selection: &str) -> anyhow::Result<[Vec<&'static str>; 3]> {
     let fetched = f.fetch_pairs(selection).await?;
-    let live = f.ctx.query_wait::<(TaskView, AssignmentView)>(selection).await?;
+    let live = f.ctx.query_wait::<(Task, Assignment)>(selection).await?;
     let initial = f.names(live.ids());
     for name in ["ada", "bob", "done"] {
         f.edit::<Task>(name, |task| Ok(task.title()?.insert(0, "re-")?)).await?;
@@ -136,9 +136,9 @@ pub struct TaskEstimate {
 #[tokio::test]
 async fn a_property_only_one_of_two_structs_of_a_component_declares_resolves() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
-    assert!(f.ctx.fetch::<(TaskView, TaskEstimateView)>("estimate = 'two days'").await?.is_empty());
+    assert!(f.ctx.fetch::<(Task, TaskEstimate)>("estimate = 'two days'").await?.is_empty());
     // A live query checks its names before it resolves them, and a qualifier names the component, not one struct.
-    assert!(f.ctx.query_wait::<(TaskView, TaskEstimateView)>("task::estimate = 'two days'").await?.ids().is_empty());
+    assert!(f.ctx.query_wait::<(Task, TaskEstimate)>("task::estimate = 'two days'").await?.ids().is_empty());
     Ok(())
 }
 
@@ -157,15 +157,15 @@ async fn a_dot_in_a_tuple_query_starts_a_subpath_and_never_names_a_component() -
     let pairs = |pairs: Vec<(CardView, PinView)>| pairs.iter().map(|(card, _)| card.id()).collect::<Vec<_>>();
 
     // `pin.owner` is Card's JSON property `pin` and its subpath, whether the query names Pin's component or not.
-    assert_eq!(cards(f.ctx.fetch("pin.owner = 'zed'").await?), [id]);
-    assert_eq!(pairs(f.ctx.fetch("pin.owner = 'zed'").await?), [id]);
-    assert_eq!(pairs(f.ctx.fetch("Pin::owner = 'amy'").await?), [id]);
+    assert_eq!(cards(f.ctx.fetch::<Card>("pin.owner = 'zed'").await?), [id]);
+    assert_eq!(pairs(f.ctx.fetch::<(Card, Pin)>("pin.owner = 'zed'").await?), [id]);
+    assert_eq!(pairs(f.ctx.fetch::<(Card, Pin)>("Pin::owner = 'amy'").await?), [id]);
 
     // A one-view query reads a leading label of its own component as a qualifier; a tuple query does not.
-    assert_eq!(cards(f.ctx.fetch("card.pin.owner = 'zed'").await?), [id]);
-    assert_eq!(f.names(f.ctx.fetch::<TaskView>("task.title = 'ship'").await?.iter().map(View::id)), ["ada"]);
+    assert_eq!(cards(f.ctx.fetch::<Card>("card.pin.owner = 'zed'").await?), [id]);
+    assert_eq!(f.names(f.ctx.fetch::<Task>("task.title = 'ship'").await?.iter().map(View::id)), ["ada"]);
     let undeclared = ComponentScopeError::Undeclared { name: "card".into(), components: vec!["Card".into(), "Pin".into()] };
-    let refused = f.ctx.fetch::<(CardView, PinView)>("card.pin.owner = 'zed'").await.map(|_| ());
+    let refused = f.ctx.fetch::<(Card, Pin)>("card.pin.owner = 'zed'").await.map(|_| ());
     assert!(matches!(&refused, Err(RetrievalError::ComponentScope(error)) if *error == undeclared), "{refused:?}");
     Ok(())
 }
@@ -190,15 +190,15 @@ async fn a_tuple_live_query_made_before_its_node_is_ready_checks_its_names_at_on
             ComponentScopeError::SortKeyOutsideQuery { component: "Nobody".into(), name: "closed_at".into() },
         ),
     ] {
-        let refused = ctx.query::<(TaskView, AssignmentView)>(selection).map(|_| ());
+        let refused = ctx.query::<(Task, Assignment)>(selection).map(|_| ());
         assert!(matches!(&refused, Err(RetrievalError::ComponentScope(error)) if *error == expected), "{selection}: {refused:?}");
     }
 
     // Whether two components declare `note` as one property, and whether `Nobody` is a component at all, waits
     // for their bound identities and the catalog.
-    let open = ctx.query::<(TaskView, AssignmentView)>("status = 'open'")?;
-    let ambiguous = ctx.query::<(TaskView, AssignmentView)>("note = 'x'")?;
-    let unknown = ctx.query::<(TaskView, AssignmentView)>("Nobody::closed_at = 5")?;
+    let open = ctx.query::<(Task, Assignment)>("status = 'open'")?;
+    let ambiguous = ctx.query::<(Task, Assignment)>("note = 'x'")?;
+    let unknown = ctx.query::<(Task, Assignment)>("Nobody::closed_at = 5")?;
     node.wait_ready().await?;
     open.wait_initialized().await?;
     assert!(open.ids().is_empty());

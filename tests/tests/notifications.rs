@@ -32,11 +32,11 @@ async fn test_one_notification_per_change() -> Result<()> {
     // Client subscribes via query
     let watcher = TestWatcher::changeset();
     let query_str = format!("id = '{}'", album_id);
-    let query = client_ctx.query_wait::<AlbumView>(nocache(query_str.as_str())?).await?;
+    let query = client_ctx.query_wait::<Album>(nocache(query_str.as_str())?).await?;
     let _guard = query.subscribe(&watcher);
 
     // Server makes two concurrent changes
-    let album = server_ctx.get::<AlbumView>(album_id).await?;
+    let album = server_ctx.get::<Album>(album_id).await?;
     let trx1 = server_ctx.begin();
     let trx2 = server_ctx.begin();
 
@@ -90,7 +90,7 @@ async fn test_causal_notification_order() -> Result<()> {
     // Client subscribes
     let watcher = TestWatcher::changeset_with_event_ids();
     let query_str = format!("id = '{}'", album_id);
-    let query = client_ctx.query_wait::<AlbumView>(nocache(query_str.as_str())?).await?;
+    let query = client_ctx.query_wait::<Album>(nocache(query_str.as_str())?).await?;
     let _guard = query.subscribe(&watcher);
 
     // Make sequential changes: A -> B -> C
@@ -99,7 +99,7 @@ async fn test_causal_notification_order() -> Result<()> {
     let mut all_event_ids = Vec::new();
 
     for name in &names {
-        let album = server_ctx.get::<AlbumView>(album_id).await?;
+        let album = server_ctx.get::<Album>(album_id).await?;
         let trx = server_ctx.begin();
         album.edit(&trx)?.name()?.replace(*name)?;
         trx.commit().await?;
@@ -162,9 +162,9 @@ async fn test_multi_subscriber_consistency() -> Result<()> {
     let watcher3 = TestWatcher::changeset();
 
     let query_str = format!("id = '{}'", album_id);
-    let query1 = client1_ctx.query_wait::<AlbumView>(nocache(query_str.as_str())?).await?;
-    let query2 = client2_ctx.query_wait::<AlbumView>(nocache(query_str.as_str())?).await?;
-    let query3 = client3_ctx.query_wait::<AlbumView>(nocache(query_str.as_str())?).await?;
+    let query1 = client1_ctx.query_wait::<Album>(nocache(query_str.as_str())?).await?;
+    let query2 = client2_ctx.query_wait::<Album>(nocache(query_str.as_str())?).await?;
+    let query3 = client3_ctx.query_wait::<Album>(nocache(query_str.as_str())?).await?;
 
     let _guard1 = query1.subscribe(&watcher1);
     let _guard2 = query2.subscribe(&watcher2);
@@ -172,7 +172,7 @@ async fn test_multi_subscriber_consistency() -> Result<()> {
 
     // Server makes a change
     {
-        let album = server_ctx.get::<AlbumView>(album_id).await?;
+        let album = server_ctx.get::<Album>(album_id).await?;
         let trx = server_ctx.begin();
         album.edit(&trx)?.name()?.replace("Updated Name")?;
         trx.commit().await?;
@@ -194,9 +194,9 @@ async fn test_multi_subscriber_consistency() -> Result<()> {
 
     // All should converge to same view
     let query = format!("id = '{}'", album_id);
-    let results1 = client1_ctx.fetch::<AlbumView>(query.as_str()).await?;
-    let results2 = client2_ctx.fetch::<AlbumView>(query.as_str()).await?;
-    let results3 = client3_ctx.fetch::<AlbumView>(query.as_str()).await?;
+    let results1 = client1_ctx.fetch::<Album>(query.as_str()).await?;
+    let results2 = client2_ctx.fetch::<Album>(query.as_str()).await?;
+    let results3 = client3_ctx.fetch::<Album>(query.as_str()).await?;
 
     assert_eq!(results1[0].name().unwrap(), "Updated Name");
     assert_eq!(results2[0].name().unwrap(), "Updated Name");
@@ -220,7 +220,7 @@ async fn test_subscription_add_notification() -> Result<()> {
 
     // Client subscribes to a query BEFORE any entities exist
     let watcher = TestWatcher::changeset();
-    let query = client_ctx.query_wait::<AlbumView>(nocache("name = 'Target'")?).await?;
+    let query = client_ctx.query_wait::<Album>(nocache("name = 'Target'")?).await?;
     let _guard = query.subscribe(&watcher);
 
     // Server creates a matching entity
