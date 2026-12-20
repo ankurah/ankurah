@@ -1,0 +1,120 @@
+{
+  "observed": [
+    {
+      "id": "ankurah-core/event_dag",
+      "package": "ankurah-core",
+      "reason": "Cannot compile event_dag with this instrument/compiler; inspect durable diagnostics",
+      "status": "failed",
+      "target": "event_dag",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-digest-tree/digest",
+      "package": "ankurah-digest-tree",
+      "status": "registered",
+      "target": "digest",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-digest-tree/tree",
+      "package": "ankurah-digest-tree",
+      "status": "registered",
+      "target": "tree",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-tests/lane_perf",
+      "package": "ankurah-tests",
+      "reason": "Command '['/tmp/ankurah-measure-kxinktw4/target/release/deps/lane_perf-3973cb6bdd9cef9a', '--bench', '--warm-up-time', '1', '--measurement-time', '3', '--sample-size', '40', '--confidence-level', '0.95', '--noplot']' timed out after 1800 seconds",
+      "status": "failed",
+      "target": "lane_perf",
+      "workloads": [
+        {
+          "id": "single_writer_commit/durable_lww_overwrite",
+          "original_workload": "single_writer_commit/durable_lww_overwrite",
+          "unit": "ns"
+        },
+        {
+          "id": "commit_to_subscriber_latency/server_edit_to_client_change",
+          "original_workload": "commit_to_subscriber_latency/server_edit_to_client_change",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/fresh_fetch_snapshot/100",
+          "original_workload": "fresh_fetch_snapshot/100",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/fresh_fetch_snapshot/1000",
+          "original_workload": "fresh_fetch_snapshot/1000",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/fresh_fetch_snapshot/5000",
+          "original_workload": "fresh_fetch_snapshot/5000",
+          "unit": "ns"
+        },
+        {
+          "id": "bridge_catchup/100",
+          "original_workload": "bridge_catchup/100",
+          "unit": "ns"
+        },
+        {
+          "id": "bridge_catchup/1000",
+          "original_workload": "bridge_catchup/1000",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/bridge_catchup/5000",
+          "original_workload": "bridge_catchup/5000",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/subscription_establishment/10",
+          "original_workload": "subscription_establishment/10",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/subscription_establishment/100",
+          "original_workload": "subscription_establishment/100",
+          "unit": "ns"
+        },
+        {
+          "id": "ankurah-tests/lane_perf/subscription_establishment/1000",
+          "original_workload": "subscription_establishment/1000",
+          "unit": "ns"
+        }
+      ]
+    }
+  ],
+  "registered": [
+    {
+      "id": "ankurah-core/event_dag",
+      "package": "ankurah-core",
+      "status": "registered",
+      "target": "event_dag",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-digest-tree/digest",
+      "package": "ankurah-digest-tree",
+      "status": "registered",
+      "target": "digest",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-digest-tree/tree",
+      "package": "ankurah-digest-tree",
+      "status": "registered",
+      "target": "tree",
+      "workloads": []
+    },
+    {
+      "id": "ankurah-tests/lane_perf",
+      "package": "ankurah-tests",
+      "status": "registered",
+      "target": "lane_perf",
+      "workloads": []
+    }
+  ]
+}
