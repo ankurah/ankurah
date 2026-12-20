@@ -83,7 +83,9 @@ impl Context {
     pub async fn get<P: Projection>(&self, id: proto::EntityId) -> Result<P::Views, RetrievalError> { self.get_views(id, false).await }
 
     /// Get an entity, allowing a local result when no durable peer is connected.
-    pub async fn get_cached<P: Projection>(&self, id: proto::EntityId) -> Result<P::Views, RetrievalError> { self.get_views(id, true).await }
+    pub async fn get_cached<P: Projection>(&self, id: proto::EntityId) -> Result<P::Views, RetrievalError> {
+        self.get_views(id, true).await
+    }
 
     async fn get_views<R: Views>(&self, id: proto::EntityId, cached: bool) -> Result<R, RetrievalError> {
         self.0.schema_resolver().ensure_components_registered(&R::components()).await?;
