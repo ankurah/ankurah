@@ -1,7 +1,7 @@
 [package]
 name          = "ankurah-core"
 description   = "Core state management functionality for Ankurah"
-version       = "0.10.1"
+version       = "0.10.2"
 edition       = "2021"
 license       = "MIT OR Apache-2.0"
 documentation = "https://docs.rs/ankurah-core"
@@ -38,13 +38,13 @@ bench-internals = []
 
 [dependencies]
 # Internal dependencies
-ankurah-derive      = { path = "../derive", version = "=0.10.1", features = ["core"] }
-ankql               = { path = "../ankql", version = "=0.10.1" }
-ankurah-core-types  = { path = "../core-types", version = "=0.10.1" }
-ankurah-stream      = { path = "../stream", version = "=0.10.1", optional = true }
-ankurah-digest-tree = { path = "../digest-tree", version = "=0.10.1" }
-ankurah-proto       = { path = "../proto", version = "=0.10.1" }
-ankurah-signals     = { path = "../signals", version = "=0.10.1" }
+ankurah-derive      = { path = "../derive", version = "=0.10.2", features = ["core"] }
+ankql               = { path = "../ankql", version = "=0.10.2" }
+ankurah-core-types  = { path = "../core-types", version = "=0.10.2" }
+ankurah-stream      = { path = "../stream", version = "=0.10.2", optional = true }
+ankurah-digest-tree = { path = "../digest-tree", version = "=0.10.2" }
+ankurah-proto       = { path = "../proto", version = "=0.10.2" }
+ankurah-signals     = { path = "../signals", version = "=0.10.2" }
 
 rand                 = { version = "0.8", features = ["small_rng"] }
 anyhow               = "1.0"
