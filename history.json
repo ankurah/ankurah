@@ -87106,6 +87106,314 @@
         "sha": "49e72d85196be98d9073649fdfce313515367986"
       },
       "status": "measured"
+    },
+    {
+      "harness_ref": null,
+      "harness_sha256": "d0d4b004b548e139e6d1465eaef5c867d0bacf0ca4e51a7ce46d3e39c91aca1e",
+      "kind": "hosted",
+      "markers": [
+        {
+          "kind": "pr",
+          "label": "#550",
+          "url": "https://github.com/ankurah/ankurah/pull/550"
+        },
+        {
+          "kind": "release",
+          "label": "ankql-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankql-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankql@0.10.0",
+          "url": "https://crates.io/crates/ankql/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-connector-local-process-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-connector-local-process-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-connector-local-process@0.10.0",
+          "url": "https://crates.io/crates/ankurah-connector-local-process/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-core-types-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-types-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-core-types@0.10.0",
+          "url": "https://crates.io/crates/ankurah-core-types/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-core-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-core@0.10.0",
+          "url": "https://crates.io/crates/ankurah-core/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-derive-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-derive-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-derive@0.10.0",
+          "url": "https://crates.io/crates/ankurah-derive/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-digest-tree-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-digest-tree-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-digest-tree@0.10.0",
+          "url": "https://crates.io/crates/ankurah-digest-tree/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-evpack-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-evpack-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-evpack@0.10.0",
+          "url": "https://crates.io/crates/ankurah-evpack/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-jwt-auth-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-jwt-auth-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-jwt-auth@0.10.0",
+          "url": "https://crates.io/crates/ankurah-jwt-auth/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-proto-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-proto@0.10.0",
+          "url": "https://crates.io/crates/ankurah-proto/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-signals-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-signals-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-signals@0.10.0",
+          "url": "https://crates.io/crates/ankurah-signals/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-common-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-common-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-common@0.10.0",
+          "url": "https://crates.io/crates/ankurah-storage-common/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-indexeddb-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm@0.10.0",
+          "url": "https://crates.io/crates/ankurah-storage-indexeddb-wasm/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-postgres-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres@0.10.0",
+          "url": "https://crates.io/crates/ankurah-storage-postgres/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sled-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sled-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sled@0.10.0",
+          "url": "https://crates.io/crates/ankurah-storage-sled/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sqlite-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sqlite-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sqlite@0.10.0",
+          "url": "https://crates.io/crates/ankurah-storage-sqlite/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-stream-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-stream-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-stream@0.10.0",
+          "url": "https://crates.io/crates/ankurah-stream/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm@0.10.0",
+          "url": "https://crates.io/crates/ankurah-websocket-client-wasm/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client@0.10.0",
+          "url": "https://crates.io/crates/ankurah-websocket-client/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-server-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-server-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-server@0.10.0",
+          "url": "https://crates.io/crates/ankurah-websocket-server/0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah@0.10.0",
+          "url": "https://crates.io/crates/ankurah/0.10.0"
+        }
+      ],
+      "publications": [
+        {
+          "label": "ankql@0.10.0",
+          "published_at": "2026-12-20T21:24:28.430877Z"
+        },
+        {
+          "label": "ankurah@0.10.0",
+          "published_at": "2026-12-20T21:25:32.883775Z"
+        },
+        {
+          "label": "ankurah-connector-local-process@0.10.0",
+          "published_at": "2026-12-20T21:26:08.520502Z"
+        },
+        {
+          "label": "ankurah-core@0.10.0",
+          "published_at": "2026-12-20T21:25:21.592387Z"
+        },
+        {
+          "label": "ankurah-core-types@0.10.0",
+          "published_at": "2026-12-20T21:24:22.51482Z"
+        },
+        {
+          "label": "ankurah-derive@0.10.0",
+          "published_at": "2026-12-20T21:24:55.645828Z"
+        },
+        {
+          "label": "ankurah-digest-tree@0.10.0",
+          "published_at": "2026-12-20T21:24:35.379203Z"
+        },
+        {
+          "label": "ankurah-evpack@0.10.0",
+          "published_at": "2026-12-20T21:24:39.811917Z"
+        },
+        {
+          "label": "ankurah-jwt-auth@0.10.0",
+          "published_at": "2026-12-20T21:27:23.083977Z"
+        },
+        {
+          "label": "ankurah-proto@0.10.0",
+          "published_at": "2026-12-20T21:24:46.534583Z"
+        },
+        {
+          "label": "ankurah-signals@0.10.0",
+          "published_at": "2026-12-20T21:25:03.128727Z"
+        },
+        {
+          "label": "ankurah-storage-common@0.10.0",
+          "published_at": "2026-12-20T21:25:40.559379Z"
+        },
+        {
+          "label": "ankurah-storage-indexeddb-wasm@0.10.0",
+          "published_at": "2026-12-20T21:27:00.443122Z"
+        },
+        {
+          "label": "ankurah-storage-postgres@0.10.0",
+          "published_at": "2026-12-20T21:26:44.029508Z"
+        },
+        {
+          "label": "ankurah-storage-sled@0.10.0",
+          "published_at": "2026-12-20T21:25:50.289274Z"
+        },
+        {
+          "label": "ankurah-storage-sqlite@0.10.0",
+          "published_at": "2026-12-20T21:25:59.767813Z"
+        },
+        {
+          "label": "ankurah-stream@0.10.0",
+          "published_at": "2026-12-20T21:25:09.496969Z"
+        },
+        {
+          "label": "ankurah-websocket-client@0.10.0",
+          "published_at": "2026-12-20T21:26:33.144434Z"
+        },
+        {
+          "label": "ankurah-websocket-client-wasm@0.10.0",
+          "published_at": "2026-12-20T21:27:12.045182Z"
+        },
+        {
+          "label": "ankurah-websocket-server@0.10.0",
+          "published_at": "2026-12-20T21:26:19.052597Z"
+        }
+      ],
+      "run_ids": [
+        "50668805368-1",
+        "50681921154-1",
+        "50681914063-1",
+        "50681956068-1",
+        "50681987368-1"
+      ],
+      "source": {
+        "committed_at": "2026-12-20T11:20:09-08:00",
+        "label": "ankql-v0.10.0",
+        "repository": "ankurah/ankurah",
+        "sha": "70431349ee82ce93cd0a4040a6419381a33424ce"
+      },
+      "status": "measured"
     }
   ],
   "duplicates": [
