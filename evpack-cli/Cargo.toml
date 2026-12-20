@@ -1,7 +1,7 @@
 [package]
 name        = "ankurah-evpack-cli"
 description = "evpack, the command that makes .evpack files: Ankurah events written as text"
-version     = "0.10.1"
+version     = "0.10.2"
 publish     = false
 edition     = "2021"
 license     = "MIT OR Apache-2.0"
@@ -14,15 +14,15 @@ path = "src/main.rs"
 
 [dependencies]
 # The text of the blocks.
-ankurah-evpack = { path = "../evpack", version = "=0.10.1" }
+ankurah-evpack = { path = "../evpack", version = "=0.10.2" }
 # The definitions of a model, minted by the code that creates the catalog's rows.
-ankurah-core = { path = "../core", version = "=0.10.1", features = ["detached-entities"] }
+ankurah-core = { path = "../core", version = "=0.10.2", features = ["detached-entities"] }
 clap         = { version = "4.5", features = ["derive"] }
 thiserror    = "2"
 tempfile     = "3"
 
 [dev-dependencies]
-ankurah              = { path = "../ankurah", version = "=0.10.1", features = ["derive"] }
-ankurah-storage-sled = { path = "../storage/sled", version = "=0.10.1" }
+ankurah              = { path = "../ankurah", version = "=0.10.2", features = ["derive"] }
+ankurah-storage-sled = { path = "../storage/sled", version = "=0.10.2" }
 anyhow               = "1.0"
 tokio                = { version = "1.40", features = ["macros", "rt"] }
