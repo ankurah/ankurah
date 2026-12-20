@@ -73,7 +73,7 @@ Use [minted components](evpack-cli/README.md) when independent systems must shar
 ### 🔍 Live Queries
 
 **Rust**
-<pre><code transclude="docs/example/server/src/main.rs#livequery-rust">let q: LiveQuery&lt;AlbumView&gt; = ctx.query(&quot;year &gt; 1985&quot;)?;</code></pre>
+<pre><code transclude="docs/example/server/src/main.rs#livequery-rust">let q: LiveQuery&lt;AlbumView&gt; = ctx.query::&lt;Album&gt;(&quot;year &gt; 1985&quot;)?;</code></pre>
 
 **TypeScript**
 <pre><code transclude="docs/example/react-app/src/App.tsx#react-livequery">const q: AlbumLiveQuery = Album.query(ctx(), &quot;year &gt; 1985&quot;);</code></pre>
@@ -157,7 +157,7 @@ let _client = WebsocketClient::new(node.clone(), server_url)?;
 node.wait_ready().await?;
 
 let context = node.context(DEFAULT_CONTEXT)?;
-let _albums = context.query::&lt;ankurah_doc_example_model::AlbumView&gt;(&quot;year &gt; 1985&quot;)?;</code></pre>
+let _albums = context.query::&lt;ankurah_doc_example_model::Album&gt;(&quot;year &gt; 1985&quot;)?;</code></pre>
 
 **React Component**
 <pre><code transclude="docs/example/react-app/src/App.tsx#react-component">/* creates and Binds a ReactObserver to the component */
