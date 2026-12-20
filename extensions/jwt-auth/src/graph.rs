@@ -29,15 +29,15 @@ impl PolicyGraph {
     pub async fn fetch(context: &Context, cache_policy: CachePolicy) -> anyhow::Result<Self> {
         let args = || MatchArgs { selection: Predicate::<Parsed>::True.into(), cache_policy };
         Ok(Self {
-            roles: decode(context.fetch::<RoleView>(args()).await?)?,
-            privileges: decode(context.fetch::<PrivilegeView>(args()).await?)?,
-            grants: decode(context.fetch::<RolePrivilegeView>(args()).await?)?,
-            models: decode(context.fetch::<ModelPolicyView>(args()).await?)?,
-            properties: decode(context.fetch::<PolicyPropertyView>(args()).await?)?,
-            scopes: decode(context.fetch::<PolicyScopeView>(args()).await?)?,
-            resolved_scopes: decode(context.fetch::<ResolvedPolicyScopeView>(args()).await?)?,
-            parameters: decode(context.fetch::<ClaimParameterView>(args()).await?)?,
-            keys: decode(context.fetch::<JwtVerificationKeyView>(args()).await?)?,
+            roles: decode(context.fetch::<Role>(args()).await?)?,
+            privileges: decode(context.fetch::<Privilege>(args()).await?)?,
+            grants: decode(context.fetch::<RolePrivilege>(args()).await?)?,
+            models: decode(context.fetch::<ModelPolicy>(args()).await?)?,
+            properties: decode(context.fetch::<PolicyProperty>(args()).await?)?,
+            scopes: decode(context.fetch::<PolicyScope>(args()).await?)?,
+            resolved_scopes: decode(context.fetch::<ResolvedPolicyScope>(args()).await?)?,
+            parameters: decode(context.fetch::<ClaimParameter>(args()).await?)?,
+            keys: decode(context.fetch::<JwtVerificationKey>(args()).await?)?,
         })
     }
 }
@@ -58,15 +58,15 @@ pub(crate) struct PolicyQueries {
 impl PolicyQueries {
     pub fn new(context: &Context) -> anyhow::Result<Self> {
         Ok(Self {
-            roles: context.query("true")?,
-            privileges: context.query("true")?,
-            grants: context.query("true")?,
-            models: context.query("true")?,
-            properties: context.query("true")?,
-            scopes: context.query("true")?,
-            resolved_scopes: context.query("true")?,
-            parameters: context.query("true")?,
-            keys: context.query("true")?,
+            roles: context.query::<Role>("true")?,
+            privileges: context.query::<Privilege>("true")?,
+            grants: context.query::<RolePrivilege>("true")?,
+            models: context.query::<ModelPolicy>("true")?,
+            properties: context.query::<PolicyProperty>("true")?,
+            scopes: context.query::<PolicyScope>("true")?,
+            resolved_scopes: context.query::<ResolvedPolicyScope>("true")?,
+            parameters: context.query::<ClaimParameter>("true")?,
+            keys: context.query::<JwtVerificationKey>("true")?,
         })
     }
 

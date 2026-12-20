@@ -77,7 +77,7 @@ async fn test_pagination_cursor_local() -> Result<()> {
 
     // Initial query: newest 33 messages
     let q = format!("room = '{}' AND deleted = false ORDER BY timestamp DESC LIMIT 33", room_id.to_base64());
-    let lq = ctx.query_wait::<TestMessageView>(q.as_str()).await?;
+    let lq = ctx.query_wait::<TestMessage>(q.as_str()).await?;
 
     let items = lq.peek();
     assert_eq!(items.len(), 33, "Initial query should return 33");
@@ -119,7 +119,7 @@ async fn test_pagination_forward() -> Result<()> {
 
     // Initial query: oldest 20 messages (ASC order)
     let q = format!("room = '{}' AND deleted = false ORDER BY timestamp ASC LIMIT 20", room_id.to_base64());
-    let lq = ctx.query_wait::<TestMessageView>(q.as_str()).await?;
+    let lq = ctx.query_wait::<TestMessage>(q.as_str()).await?;
 
     let items = lq.peek();
     assert_eq!(items.len(), 20);
@@ -180,7 +180,7 @@ async fn test_pagination_inter_node() -> Result<()> {
 
     // Client queries with nocache to force server fetch
     let q = format!("room = '{}' AND deleted = false ORDER BY timestamp DESC LIMIT 33", room_id.to_base64());
-    let lq = client_ctx.query_wait::<TestMessageView>(nocache(q.as_str())?).await?;
+    let lq = client_ctx.query_wait::<TestMessage>(nocache(q.as_str())?).await?;
 
     let items = lq.peek();
     assert_eq!(items.len(), 33);
@@ -259,7 +259,7 @@ async fn test_pagination_multi_column_order_by() -> Result<()> {
     // First page: ORDER BY category ASC, timestamp DESC LIMIT 15
     // Should get: all 10 A posts (newest first) + 5 B posts (newest first)
     let q = "timestamp > 0 ORDER BY category ASC, timestamp DESC LIMIT 15";
-    let lq = ctx.query_wait::<ForumPostView>(q).await?;
+    let lq = ctx.query_wait::<ForumPost>(q).await?;
 
     let items = lq.peek();
     assert_eq!(items.len(), 15);
@@ -328,7 +328,7 @@ async fn test_pagination_multi_column_with_equality_prefix() -> Result<()> {
 
     // Query: category = 'Tech' ORDER BY timestamp DESC, author ASC LIMIT 10
     let q = "category = 'Tech' ORDER BY timestamp DESC, author ASC LIMIT 10";
-    let lq = ctx.query_wait::<ForumPostView>(q).await?;
+    let lq = ctx.query_wait::<ForumPost>(q).await?;
 
     let items = lq.peek();
     assert_eq!(items.len(), 10);

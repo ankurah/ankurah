@@ -57,11 +57,11 @@ async fn reset_wakes_queries_waiting_for_an_offline_peer() -> anyhow::Result<()>
         let connection = LocalProcessConnection::new(&server, &client).await?;
         let context = client.context_async(DEFAULT_CONTEXT).await?;
         // Bind the schema before going offline so only the peer answer is missing.
-        context.query_wait::<AlbumView>(nocache("true")?).await?;
+        context.query_wait::<Album>(nocache("true")?).await?;
         drop(connection);
 
-        let remote = context.query::<AlbumView>(nocache("true")?)?;
-        let cached = context.query_wait::<AlbumView>("true").await?;
+        let remote = context.query::<Album>(nocache("true")?)?;
+        let cached = context.query_wait::<Album>("true").await?;
         let initial = remote.wait_initialized();
         let durable = cached.wait_durable_answered();
         tokio::pin!(initial, durable);
@@ -89,9 +89,9 @@ async fn halted_node_stops_queries_and_new_operations_but_retained_views_remain_
         let client = ephemeral_sled_setup().await?;
         let _connection = LocalProcessConnection::new(&server, &client).await?;
         let context = client.context_async(DEFAULT_CONTEXT).await?;
-        let query = context.query_wait::<AlbumView>("true").await?;
+        let query = context.query_wait::<Album>("true").await?;
         query.wait_durable_answered().await?;
-        let retained = context.get::<AlbumView>(id).await?;
+        let retained = context.get::<Album>(id).await?;
         let epoch = client.epoch();
         let transaction = context.begin();
         retained.edit(&transaction)?.name()?.replace("must not commit")?;
@@ -113,10 +113,10 @@ async fn halted_node_stops_queries_and_new_operations_but_retained_views_remain_
         assert!(query.ids().is_empty());
         assert!(!query.loaded());
         assert!(matches!(query.update_selection("name = 'retained'"), Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
-        assert!(matches!(context.get::<AlbumView>(id).await, Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
-        assert!(matches!(context.get_cached::<AlbumView>(id).await, Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
-        assert!(matches!(context.fetch::<AlbumView>("true").await, Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
-        assert!(matches!(context.query::<AlbumView>("true"), Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
+        assert!(matches!(context.get::<Album>(id).await, Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
+        assert!(matches!(context.get_cached::<Album>(id).await, Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
+        assert!(matches!(context.fetch::<Album>("true").await, Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
+        assert!(matches!(context.query::<Album>("true"), Err(RetrievalError::NodeHalted(error)) if error == halt_reason));
         assert_eq!(client.context_async(DEFAULT_CONTEXT).await.err(), Some(halt_reason.clone().into()));
         let context_error = client.context(DEFAULT_CONTEXT).err().expect("a halted node cannot issue a new context");
         assert_eq!(context_error.downcast_ref::<NodeReadinessError>(), Some(&halt_reason.clone().into()));
@@ -138,8 +138,8 @@ async fn halted_node_stops_queries_and_new_operations_but_retained_views_remain_
             transaction.commit().await,
             Err(MutationError::NodeHalted(error) | MutationError::RetrievalError(RetrievalError::NodeHalted(error))) if error == halt_reason
         ));
-        assert_eq!(server_context.get::<AlbumView>(id).await?.name()?, "retained");
-        assert_eq!(server_context.fetch::<AlbumView>("true").await?.len(), 1);
+        assert_eq!(server_context.get::<Album>(id).await?.name()?, "retained");
+        assert_eq!(server_context.fetch::<Album>("true").await?.len(), 1);
         assert!(query.ids().is_empty());
         assert!(!query.loaded());
         assert_eq!(retained.name()?, "retained");
@@ -156,7 +156,7 @@ async fn retained_views_keep_their_bindings_when_another_node_registers_the_same
         let transaction = context.begin();
         let id = transaction.create(&Album { name: "first node".into(), year: "2026".into() }).await?.id();
         transaction.commit().await?;
-        let retained = context.get::<AlbumView>(id).await?;
+        let retained = context.get::<Album>(id).await?;
         let name_field = Album::descriptor().field_by_name("name").unwrap();
         let old_property = name_field.resolved.get(retained.entity().node_epoch()).unwrap();
 
@@ -165,7 +165,7 @@ async fn retained_views_keep_their_bindings_when_another_node_registers_the_same
         let transaction = context.begin();
         let id = transaction.create(&Album { name: "second node".into(), year: "2026".into() }).await?.id();
         transaction.commit().await?;
-        let fresh = context.get::<AlbumView>(id).await?;
+        let fresh = context.get::<Album>(id).await?;
 
         assert_ne!(fresh.entity().node_epoch(), retained.entity().node_epoch());
         assert_ne!(name_field.resolved.get(fresh.entity().node_epoch()).unwrap(), old_property);
@@ -174,7 +174,7 @@ async fn retained_views_keep_their_bindings_when_another_node_registers_the_same
         let transaction = context.begin();
         assert!(retained.edit(&transaction).is_err(), "a view from another Node cannot enter this transaction");
         let model = first.catalog.model_by_label("album").unwrap().unwrap().0;
-        let catalog_row = first.context(DEFAULT_CONTEXT)?.get::<ankurah::core::schema::catalog::SysModelRowView>(model).await?;
+        let catalog_row = first.context(DEFAULT_CONTEXT)?.get::<ankurah::core::schema::catalog::SysModelRow>(model).await?;
         let error = catalog_row.edit(&transaction).err().expect("pinned property IDs do not exempt catalog entities");
         assert!(matches!(error, RetrievalError::MutationError(error) if matches!(*error, MutationError::ForeignEntity)));
         Ok(())
@@ -213,23 +213,23 @@ async fn held_remote_commit_allows_an_unrelated_commit_and_inbound_update() -> a
             .await
         };
         let context = client.context_async(DEFAULT_CONTEXT).await?;
-        let query = context.query_wait::<AlbumView>("true").await?;
+        let query = context.query_wait::<Album>("true").await?;
         query.wait_durable_answered().await?;
         assert_eq!(query.ids().len(), 3);
-        let held_view = context.get::<AlbumView>(held_id).await?;
-        let independent_view = context.get::<AlbumView>(independent_id).await?;
+        let held_view = context.get::<Album>(held_id).await?;
+        let independent_view = context.get::<Album>(independent_id).await?;
 
         let transaction = context.begin();
         held_view.edit(&transaction)?.name()?.replace("held complete")?;
         let held_commit = tokio::spawn(transaction.commit());
         tokio::time::timeout(Duration::from_secs(2), request_held.notified()).await?;
         assert!(!held_commit.is_finished());
-        assert_eq!(server_context.get::<AlbumView>(held_id).await?.name()?, "held original");
+        assert_eq!(server_context.get::<Album>(held_id).await?.name()?, "held original");
 
         let transaction = context.begin();
         independent_view.edit(&transaction)?.name()?.replace("independent complete")?;
         tokio::time::timeout(Duration::from_secs(2), transaction.commit()).await??;
-        assert_eq!(server_context.get::<AlbumView>(independent_id).await?.name()?, "independent complete");
+        assert_eq!(server_context.get::<Album>(independent_id).await?.name()?, "independent complete");
         assert!(!held_commit.is_finished(), "only the unrelated commit may complete before gate release");
 
         let incoming_observed = Arc::new(Notify::new());
@@ -242,19 +242,19 @@ async fn held_remote_commit_allows_an_unrelated_commit_and_inbound_update() -> a
                 }
             })
         };
-        let incoming_view = server_context.get::<AlbumView>(incoming_id).await?;
+        let incoming_view = server_context.get::<Album>(incoming_id).await?;
         let transaction = server_context.begin();
         incoming_view.edit(&transaction)?.name()?.replace("incoming complete")?;
         transaction.commit().await?;
         tokio::time::timeout(Duration::from_secs(2), incoming_observed.notified()).await?;
         assert_eq!(query.resultset().by_id(&incoming_id).expect("updated row remains selected").name()?, "incoming complete");
         assert!(!held_commit.is_finished(), "the inbound update must apply while the first request remains held");
-        assert_eq!(server_context.get::<AlbumView>(held_id).await?.name()?, "held original");
+        assert_eq!(server_context.get::<Album>(held_id).await?.name()?, "held original");
         assert!(client.state().peek().halt_reason().is_none());
 
         gate.release_held(&server).await;
         tokio::time::timeout(Duration::from_secs(2), held_commit).await???;
-        assert_eq!(server_context.get::<AlbumView>(held_id).await?.name()?, "held complete");
+        assert_eq!(server_context.get::<Album>(held_id).await?.name()?, "held complete");
         assert_eq!(independent_view.name()?, "independent complete");
         assert_eq!(query.resultset().by_id(&incoming_id).unwrap().name()?, "incoming complete");
         Ok(())

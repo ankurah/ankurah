@@ -77,11 +77,11 @@ async fn queries_with_known_ids_resolve_before_catalog_sync() -> anyhow::Result<
     let node = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
     let context = Context::new(node.clone(), DEFAULT_CONTEXT);
 
-    let query = context.query::<ExplicitAlbumView>("title = 'Blue'")?;
+    let query = context.query::<ExplicitAlbum>("title = 'Blue'")?;
     assert!(query.selection().peek().is_some(), "explicit IDs resolve synchronously");
 
     // The same IDs supplied by a mint require local installation, even without a peer.
-    tokio::time::timeout(Duration::from_secs(5), context.query_wait::<AlbumView>("title = 'Blue'")).await??;
+    tokio::time::timeout(Duration::from_secs(5), context.query_wait::<Album>("title = 'Blue'")).await??;
     assert_eq!(node.catalog.counts(), (1, 2, 2));
     Ok(())
 }
@@ -99,7 +99,7 @@ async fn explicit_ids_work_without_catalog_rows_or_epoch_bindings() -> anyhow::R
     let transaction = context.begin();
     transaction.create(&ExplicitAlbum { title: "Blue".into() }).await?;
     transaction.commit().await?;
-    let albums = context.fetch::<ExplicitAlbumView>("title = 'Blue'").await?;
+    let albums = context.fetch::<ExplicitAlbum>("title = 'Blue'").await?;
     assert_eq!(albums.iter().map(|a| a.title().unwrap()).collect::<Vec<_>>(), ["Blue"]);
     assert_eq!(node.catalog.counts(), (0, 0, 0));
     Ok(())
@@ -130,7 +130,7 @@ async fn a_minted_model_binds_on_a_durable_node_that_never_held_its_definitions(
 
     assert_eq!(context.resolve_model_id::<Album>().await?, minted_album());
     assert_eq!(node.catalog.counts(), (1, 2, 2), "the node holds the minted definitions and made none of its own");
-    let albums = context.fetch::<AlbumView>("title = 'Blue'").await?;
+    let albums = context.fetch::<Album>("title = 'Blue'").await?;
     assert_eq!(albums.iter().map(|album| album.year().unwrap()).collect::<Vec<_>>(), [Some(1971)]);
     Ok(())
 }

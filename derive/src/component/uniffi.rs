@@ -370,6 +370,8 @@ fn uniffi_ops_wrapper(
     livequery_name: &Ident,
     input_name: &Ident,
 ) -> TokenStream {
+    // UniFFI reads project one component at a time.
+    let projection_name = model_name;
     quote! {
         /// Singleton providing static-like operations for this model type.
         /// Use `new()` to get an instance, then call methods like `get()` and `fetch()`.
@@ -391,7 +393,7 @@ fn uniffi_ops_wrapper(
                 ctx: &::ankurah::core::context::Context,
                 id: &::ankurah::proto::EntityId,
             ) -> Result<#view_name, ::ankurah::core::error::RetrievalError> {
-                ctx.get::<#view_name>(id.clone()).await
+                ctx.get::<#projection_name>(id.clone()).await
             }
 
             /// Fetch all entities matching the selection predicate
@@ -405,7 +407,7 @@ fn uniffi_ops_wrapper(
             ) -> Result<Vec<std::sync::Arc<#view_name>>, ::ankurah::core::error::RetrievalError> {
                 let mut selection = ::ankurah::ankql::parser::parse_selection(&selection)?;
                 selection.predicate = selection.predicate.populate(values)?;
-                let results = ctx.fetch::<#view_name>(selection).await?;
+                let results = ctx.fetch::<#projection_name>(selection).await?;
                 Ok(results.into_iter().map(std::sync::Arc::new).collect())
             }
 
@@ -419,7 +421,7 @@ fn uniffi_ops_wrapper(
             ) -> Result<#livequery_name, ::ankurah::core::error::RetrievalError> {
                 let mut selection = ::ankurah::ankql::parser::parse_selection(&selection)?;
                 selection.predicate = selection.predicate.populate(values)?;
-                let lq = ctx.query::<#view_name>(selection)?;
+                let lq = ctx.query::<#projection_name>(selection)?;
                 Ok(#livequery_name::from(lq))
             }
 
@@ -435,7 +437,7 @@ fn uniffi_ops_wrapper(
                 let mut selection = ::ankurah::ankql::parser::parse_selection(&selection)?;
                 selection.predicate = selection.predicate.populate(values)?;
                 let args = ::ankurah::MatchArgs { selection, cache_policy: ::ankurah::CachePolicy::Durable };
-                let lq = ctx.query::<#view_name>(args)?;
+                let lq = ctx.query::<#projection_name>(args)?;
                 Ok(#livequery_name::from(lq))
             }
 

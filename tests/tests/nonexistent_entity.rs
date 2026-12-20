@@ -8,7 +8,7 @@ async fn get_nonexistent_entity_errors() -> anyhow::Result<()> {
     let node = durable_sled_setup().await?;
     let ctx = node.context(DEFAULT_CONTEXT)?;
 
-    let result = ctx.get::<AlbumView>(EntityId::random()).await;
+    let result = ctx.get::<Album>(EntityId::random()).await;
     assert!(matches!(result, Err(RetrievalError::EntityNotFound(_))));
     Ok(())
 }

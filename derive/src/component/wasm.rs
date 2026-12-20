@@ -434,7 +434,7 @@ pub fn wasm_component_namespace(
         #[wasm_bindgen(js_class = #name)]
         impl #namespace_struct {
             pub async fn get (context: &::ankurah::core::context::Context, id: ::ankurah::EntityId) -> Result<#view_name, ::wasm_bindgen::JsValue> {
-                context.get(id).await.map_err(|e| ::wasm_bindgen::JsValue::from(e.to_string()))
+                context.get::<#name>(id).await.map_err(|e| ::wasm_bindgen::JsValue::from(e.to_string()))
             }
 
             #[wasm_bindgen(variadic)]
@@ -450,7 +450,7 @@ pub fn wasm_component_namespace(
                     ::ankurah::core::component::js_populate_predicate(selection.predicate, substitution_values)?;
 
                 let items = context
-                    .fetch::<#view_name>(selection)
+                    .fetch::<#name>(selection)
                     .await
                     .map_err(|e| ::wasm_bindgen::JsValue::from(e.to_string()))?;
                 Ok(items)
@@ -464,7 +464,7 @@ pub fn wasm_component_namespace(
                 selection.predicate =
                     ::ankurah::core::component::js_populate_predicate(selection.predicate, substitution_values)?;
 
-                let livequery = context.query::<#view_name>(selection)
+                let livequery = context.query::<#name>(selection)
                     .map_err(|e| ::wasm_bindgen::JsValue::from(e.to_string()))?;
                 Ok(#livequery_name(livequery))
             }
@@ -482,7 +482,7 @@ pub fn wasm_component_namespace(
                     ::ankurah::core::component::js_populate_predicate(selection.predicate, substitution_values)?;
 
                 let args = ::ankurah::MatchArgs { selection, cache_policy: ::ankurah::CachePolicy::Durable };
-                let livequery = context.query::<#view_name>(args)
+                let livequery = context.query::<#name>(args)
                     .map_err(|e| ::wasm_bindgen::JsValue::from(e.to_string()))?;
                 Ok(#livequery_name(livequery))
             }

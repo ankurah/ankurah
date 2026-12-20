@@ -15,8 +15,8 @@ pub async fn test_indexeddb_basic_workflow() -> Result<(), anyhow::Error> {
     create_albums(&ctx, vec![("Walking on a Dream", "2008")]).await?;
 
     // Verify we can query the album
-    assert_eq!(names(&ctx.fetch("name = 'Walking on a Dream'").await?), vec!["Walking on a Dream"]);
-    assert_eq!(years(&ctx.fetch("name = 'Walking on a Dream'").await?), vec!["2008"]);
+    assert_eq!(names(&ctx.fetch::<Album>("name = 'Walking on a Dream'").await?), vec!["Walking on a Dream"]);
+    assert_eq!(years(&ctx.fetch::<Album>("name = 'Walking on a Dream'").await?), vec!["2008"]);
 
     // Cleanup
     IndexedDBStorageEngine::cleanup(&db_name).await?;

@@ -232,16 +232,16 @@ async fn test_non_id_subject_does_not_authorize_or_block_other_credentials() -> 
 
     let member_credential = context(&keys, &person_id.to_base64(), "user");
     let member = node.context_async(member_credential.clone()).await?;
-    assert_eq!(member.fetch::<DocView>("body = 'hello'").await?.len(), 1, "the owner's query returns the owner's row");
-    assert!(member.get::<DocView>(doc_id).await.is_ok(), "the owner may read its own row by id");
+    assert_eq!(member.fetch::<Doc>("body = 'hello'").await?.len(), 1, "the owner's query returns the owner's row");
+    assert!(member.get::<Doc>(doc_id).await.is_ok(), "the owner may read its own row by id");
 
     let guest_credential = context(&keys, "guest", "guest");
     let guest = node.context_async(guest_credential.clone()).await?;
     // A lone malformed subject still fails closed.
-    if let Ok(rows) = guest.fetch::<DocView>("body = 'hello'").await {
+    if let Ok(rows) = guest.fetch::<Doc>("body = 'hello'").await {
         assert!(rows.is_empty(), "a subject that is not an id owns no row, but the query handed over {}", rows.len());
     }
-    assert!(matches!(guest.get::<DocView>(doc_id).await, Err(RetrievalError::AccessDenied(AccessDenied::ByPolicy(_)))));
+    assert!(matches!(guest.get::<Doc>(doc_id).await, Err(RetrievalError::AccessDenied(AccessDenied::ByPolicy(_)))));
 
     for credentials in [vec![guest_credential.clone(), member_credential.clone()], vec![member_credential, guest_credential.clone()]] {
         let sessions = SessionSet::new();
@@ -249,8 +249,8 @@ async fn test_non_id_subject_does_not_authorize_or_block_other_credentials() -> 
             sessions.own(&Session::new(credential));
         }
         let combined = node.context_async(sessions).await?;
-        assert_eq!(combined.get::<DocView>(doc_id).await?.id(), doc_id, "a malformed subject must not block an authorized owner");
-        let rows = combined.fetch::<DocView>("body = 'hello'").await?;
+        assert_eq!(combined.get::<Doc>(doc_id).await?.id(), doc_id, "a malformed subject must not block an authorized owner");
+        let rows = combined.fetch::<Doc>("body = 'hello'").await?;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id(), doc_id);
     }
@@ -262,8 +262,8 @@ async fn test_non_id_subject_does_not_authorize_or_block_other_credentials() -> 
             sessions.own(&Session::new(credential));
         }
         let combined = node.context_async(sessions).await?;
-        assert!(combined.get::<DocView>(doc_id).await.is_err(), "neither credential owns this row");
-        assert!(combined.fetch::<DocView>("body = 'hello'").await?.is_empty());
+        assert!(combined.get::<Doc>(doc_id).await.is_err(), "neither credential owns this row");
+        assert!(combined.fetch::<Doc>("body = 'hello'").await?.is_empty());
     }
 
     Ok(())

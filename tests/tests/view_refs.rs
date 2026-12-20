@@ -51,7 +51,7 @@ async fn every_context_originated_view_retrieves_references_through_that_context
     let ctx = node.context_async(Access::Full).await?;
     let (artist, album) = album(&ctx).await?;
 
-    let read = ctx.get::<AlbumView>(album).await?;
+    let read = ctx.get::<Album>(album).await?;
     let reference: ankurah::types::ViewRef<Artist, Context> = read.artist()?;
     assert_eq!(reference.id()?, artist);
     assert_eq!(reference.reference(), Ref::new(artist));
@@ -62,8 +62,8 @@ async fn every_context_originated_view_retrieves_references_through_that_context
     let sequel = trx.create(&Album { name: "Black Holes".into(), artist: artist.into(), previous: Some(album.into()) }).await?;
     assert_eq!(sequel.read()?.previous()?.expect("names its predecessor").await?.name()?, "Absolution");
     let edited = trx.get::<Album>(&album).await?.read()?;
-    let fetched = ctx.fetch::<AlbumView>(format!("id = '{album}'")).await?.remove(0);
-    let query = ctx.query_wait::<AlbumView>(format!("id = '{album}'")).await?;
+    let fetched = ctx.fetch::<Album>(format!("id = '{album}'")).await?.remove(0);
+    let query = ctx.query_wait::<Album>(format!("id = '{album}'")).await?;
     let queried = query.peek().remove(0);
     let cast = read.cast::<AlbumView>()?;
     for view in [edited, fetched, queried, cast] {
@@ -95,7 +95,7 @@ async fn a_bare_entity_can_materialize_or_be_viewed_with_an_explicit_context() -
     let (node, _) = node().await?;
     let ctx = node.context_async(Access::Full).await?;
     let (artist, album) = album(&ctx).await?;
-    let query = ctx.query_wait::<AlbumView>("true").await?;
+    let query = ctx.query_wait::<Album>("true").await?;
     let entity = (*query).resultset().by_id(&album).expect("the query matched the album");
     let snapshot = Album::from_entity(&entity)?;
     assert_eq!(snapshot, Album { name: "Absolution".into(), artist: artist.into(), previous: None });
@@ -114,7 +114,7 @@ async fn materialization_preserves_view_only_fields_and_plain_aliased_references
     let credit = trx.create(&Credit { artist: artist.into(), note: String::new() }).await?.id();
     trx.commit().await?;
 
-    let mut view = ctx.get::<CreditView>(credit).await?;
+    let mut view = ctx.get::<Credit>(credit).await?;
     view.note = "view only".into();
     assert_eq!(view.to_model()?.note, "view only");
     assert!(Credit::from_entity(view.entity())?.note.is_empty());
@@ -131,8 +131,8 @@ async fn contexts_reading_one_cached_entity_keep_their_own_authority() -> anyhow
     let (artist, album) = album(&full).await?;
     agent.hide(artist);
 
-    let restricted_album = restricted.get::<AlbumView>(album).await?;
-    let full_album = full.get::<AlbumView>(album).await?;
+    let restricted_album = restricted.get::<Album>(album).await?;
+    let full_album = full.get::<Album>(album).await?;
     assert_eq!(restricted_album, full_album, "both read the same entity");
     let denied =
         |result: Result<ArtistView, RetrievalError>| matches!(result, Err(RetrievalError::AccessDenied(AccessDenied::ByPolicy(_))));
@@ -149,7 +149,7 @@ async fn contexts_reading_one_cached_entity_keep_their_own_authority() -> anyhow
 async fn entity_references_keep_their_context_across_hops_and_casts() -> anyhow::Result<()> {
     use ankurah::{
         property::{PropertyAccessError, PropertyError},
-        EntityView,
+        Entity, EntityView,
     };
 
     let (node, agent) = node().await?;
@@ -159,7 +159,7 @@ async fn entity_references_keep_their_context_across_hops_and_casts() -> anyhow:
     let second = trx.create(&Album { name: "Black Holes".into(), artist: artist.into(), previous: Some(first.into()) }).await?.id();
     trx.commit().await?;
 
-    let view = full.get::<EntityView>(second).await?;
+    let view = full.get::<Entity>(second).await?;
     let fields = view.properties()?;
     let field = |name: &str| fields.iter().find(|p| p.name().unwrap() == name).unwrap().id;
     assert!(matches!(view.reference(&field("name")), Err(PropertyAccessError::Property(PropertyError::InvalidVariant { .. }))));
@@ -174,7 +174,7 @@ async fn entity_references_keep_their_context_across_hops_and_casts() -> anyhow:
 
     agent.hide(artist);
     let restricted = node.context_async(Access::Restricted).await?;
-    let limited = restricted.get::<AlbumView>(second).await?.cast::<EntityView>()?;
+    let limited = restricted.get::<Album>(second).await?.cast::<EntityView>()?;
     let previous = limited.reference(&field("previous"))?.unwrap().await?;
     let reference = previous.reference(&field("artist"))?.unwrap();
     assert_eq!(reference.id()?, artist);

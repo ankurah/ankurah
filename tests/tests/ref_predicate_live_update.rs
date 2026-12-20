@@ -69,7 +69,7 @@ async fn typed_ref_literal_receives_live_updates() -> Result<()> {
     selection.predicate = selection.predicate.populate([ankurah::ankql::ast::Expr::Literal(Value::Ref(room_a))])?;
 
     ctx.resolve_model_id::<RefPredMessage>().await?;
-    let lq = ctx.query::<RefPredMessageView>(selection)?;
+    let lq = ctx.query::<RefPredMessage>(selection)?;
     lq.wait_initialized().await?;
     assert_eq!(lq.ids().len(), 0, "no messages yet");
 
@@ -97,7 +97,7 @@ async fn string_ref_literal_receives_live_updates() -> Result<()> {
         format!("room = '{}'", room_a.to_base64()).as_str().try_into()?;
 
     ctx.resolve_model_id::<RefPredMessage>().await?;
-    let lq = ctx.query::<RefPredMessageView>(selection)?;
+    let lq = ctx.query::<RefPredMessage>(selection)?;
     lq.wait_initialized().await?;
 
     create_message(&ctx, room_a, "in room a").await?;

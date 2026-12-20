@@ -84,7 +84,7 @@ async fn event_state_checks_and_late_denial_roll_back_the_transaction() -> anyho
         proto::OperationSet(vec![set_owner("alice")?]),
     );
     commit_transaction(&node, &credential("alice"), proto::TransactionId::new(), vec![genesis.into(), completion.into()]).await?;
-    assert_eq!(context.get::<DocumentView>(remote_id).await?.owner()?, "alice");
+    assert_eq!(context.get::<Document>(remote_id).await?.owner()?, "alice");
     assert_eq!(storage.dump_entity_events(remote_id).await?.len(), 2);
 
     let genesis = create("bob")?;
@@ -201,9 +201,9 @@ async fn existing_membership_authorizes_addition_but_new_membership_cannot_autho
         .await?;
     for id in [local, remote] {
         assert!(storage.get_state(id).await?.payload.state.memberships.contains(&attachment));
-        assert_eq!(editor.get::<AttachmentView>(id).await?.id(), id, "read authorization uses ANY actual membership");
+        assert_eq!(editor.get::<Attachment>(id).await?.id(), id, "read authorization uses ANY actual membership");
     }
-    let mut ids: Vec<_> = editor.fetch::<AttachmentView>("true").await?.iter().map(View::id).collect();
+    let mut ids: Vec<_> = editor.fetch::<Attachment>("true").await?.iter().map(View::id).collect();
     ids.sort();
     let mut expected = vec![local, remote];
     expected.sort();
@@ -247,18 +247,18 @@ async fn wildcard_cannot_use_unconfigured_membership_to_escape_a_scope() -> anyh
     let claims = common::make_claims("alice", &["admin"], "alice@example.com");
     let credential = JwtContext::from_claims(claims.clone(), common::sign_token(&keys, &claims));
     let admin = node.context_async(credential.clone()).await?;
-    assert_eq!(admin.get::<AttachmentView>(owned).await?.id(), owned, "the document grant applies to the whole entity");
-    assert!(admin.get::<DocumentView>(foreign).await.is_err(), "an unconfigured component must not bypass the document scope");
-    assert!(admin.get::<AttachmentView>(unconfigured).await.is_err());
+    assert_eq!(admin.get::<Attachment>(owned).await?.id(), owned, "the document grant applies to the whole entity");
+    assert!(admin.get::<Document>(foreign).await.is_err(), "an unconfigured component must not bypass the document scope");
+    assert!(admin.get::<Attachment>(unconfigured).await.is_err());
     assert!(agent.can_access_model(&credential, &attachment).is_err());
     for ids in [
-        admin.fetch::<DocumentView>("true").await?.iter().map(View::id).collect::<Vec<_>>(),
-        admin.fetch::<AttachmentView>("true").await?.iter().map(View::id).collect(),
+        admin.fetch::<Document>("true").await?.iter().map(View::id).collect::<Vec<_>>(),
+        admin.fetch::<Attachment>("true").await?.iter().map(View::id).collect(),
     ] {
         assert_eq!(ids, vec![owned]);
     }
 
-    let foreign = root.get::<DocumentView>(foreign).await?;
+    let foreign = root.get::<Document>(foreign).await?;
     assert!(agent.check_write(&credential, foreign.entity(), None).is_err());
     let trx = admin.begin();
     assert!(trx.create(&Attachment { caption: None }).await.is_err(), "wildcard must not invent a write grant");

@@ -76,11 +76,11 @@ async fn test_duplicate_ref_type_no_collision() -> Result<(), anyhow::Error> {
     };
 
     // Verify both work - fetch and check the refs
-    let album: AlbumWithRefView = ctx.get(album_id).await?;
+    let album = ctx.get::<AlbumWithRef>(album_id).await?;
     assert_eq!(album.name()?, "OK Computer");
     assert_eq!(album.artist()?.id()?, artist_id);
 
-    let track: TrackWithRefView = ctx.get(track_id).await?;
+    let track = ctx.get::<TrackWithRef>(track_id).await?;
     assert_eq!(track.title()?, "Paranoid Android");
     assert_eq!(track.artist()?.id()?, artist_id);
 

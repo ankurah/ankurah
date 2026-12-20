@@ -170,7 +170,7 @@ async fn query_rejects_unknown_names_before_registration() -> anyhow::Result<()>
         "widget.bogus = 'x'",
     ] {
         let selection = ankql::parser::parse_selection(text)?;
-        let error = ctx.query::<WidgetView>(selection).err().expect("unknown fields must fail synchronously");
+        let error = ctx.query::<Widget>(selection).err().expect("unknown fields must fail synchronously");
         assert!(error.to_string().contains("unknown property 'bogus'"), "{text}: {error}");
     }
 
@@ -188,11 +188,11 @@ async fn query_rejects_unknown_names_before_registration() -> anyhow::Result<()>
             operator: ComparisonOperator::Equal,
             right: Box::new(Expr::Literal(1.into())),
         });
-        let error = ctx.query::<WidgetView>(selection).err().expect("nested expressions must validate names");
+        let error = ctx.query::<Widget>(selection).err().expect("nested expressions must validate names");
         assert!(error.to_string().contains("unknown property 'bogus'"), "{error}");
     }
 
-    let query = ctx.query::<WidgetView>("widget.label = 'x' ORDER BY id")?;
+    let query = ctx.query::<Widget>("widget.label = 'x' ORDER BY id")?;
     assert!(query.selection().peek().is_none());
     let error = query.update_selection("label = 'x' AND bogus = 1").expect_err("updates must also reject unknown fields");
     assert!(error.to_string().contains("unknown property 'bogus'"), "{error}");
@@ -222,7 +222,7 @@ async fn query_update_before_initial_resolution_uses_latest_selection() -> anyho
         let ctx = Context::new(client.clone(), DEFAULT_CONTEXT);
         let mut args = nocache("label = 'old'")?;
         args.cache_policy = cache_policy;
-        let query = ctx.query::<WidgetView>(args)?;
+        let query = ctx.query::<Widget>(args)?;
         query.update_selection("label = 'intermediate'")?;
         query.update_selection("label = 'latest'")?;
         assert!(query.selection().peek().is_none());
@@ -253,16 +253,16 @@ async fn tracked_fetch_still_requires_a_durable_answer_after_success() -> anyhow
         Ok(MatchArgs { selection: ankql::parser::parse_selection(selection)?, cache_policy })
     };
     for policy in [CachePolicy::Durable, CachePolicy::Tracked] {
-        let rows = reader.fetch::<WidgetView>(args("true", policy)?).await?;
+        let rows = reader.fetch::<Widget>(args("true", policy)?).await?;
         assert_eq!(rows.iter().map(|row| row.id()).collect::<Vec<_>>(), vec![id]);
-        assert!(reader.fetch::<WidgetView>(args("size = 0", policy)?).await?.is_empty());
+        assert!(reader.fetch::<Widget>(args("size = 0", policy)?).await?.is_empty());
     }
     drop(connection);
 
     // Neither a populated nor an empty previous answer is tracked yet.
     for policy in [CachePolicy::Durable, CachePolicy::Tracked] {
         for selection in ["true", "size = 0"] {
-            let error = reader.fetch::<WidgetView>(args(selection, policy)?).await.unwrap_err();
+            let error = reader.fetch::<Widget>(args(selection, policy)?).await.unwrap_err();
             assert!(matches!(error, RetrievalError::NoDurablePeers), "{policy:?}: {error:?}");
         }
     }
@@ -289,8 +289,8 @@ async fn local_registration_resolution_does_not_require_a_write_credential() -> 
         assert!(sessions.write_credential().is_err());
         let context = node.context(sessions)?;
         assert_eq!(context.resolve_model_id::<Widget>().await?, model);
-        assert_eq!(context.get::<WidgetView>(id).await?.label()?, "present");
-        assert_eq!(context.fetch::<WidgetView>("label = 'present'").await?.len(), 1);
+        assert_eq!(context.get::<Widget>(id).await?.label()?, "present");
+        assert_eq!(context.fetch::<Widget>("label = 'present'").await?.len(), 1);
 
         let error = context.resolve_model_id::<Gadget>().await.expect_err("unavailable credentials must not grant privilege");
         assert!(matches!(error, RegistrationError::PolicyDenied { .. }));
@@ -305,7 +305,7 @@ async fn query_update_can_retry_failed_initial_registration() -> anyhow::Result<
     let (server, client, _conn) = connected_pair().await?;
     let sessions = SessionSet::new();
     let ctx = client.context(sessions.clone())?;
-    let query = ctx.query::<GadgetView>("name = 'old'")?;
+    let query = ctx.query::<Gadget>("name = 'old'")?;
     let error = tokio::time::timeout(Duration::from_secs(5), query.wait_initialized()).await?.expect_err("no write credential");
     assert!(error.to_string().contains("refused by policy"), "{error}");
     assert!(query.selection().peek().is_none());
@@ -325,7 +325,7 @@ async fn query_wait_defers_until_catalog_ready() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
     let client = ephemeral_sled_setup().await?;
     let ctx = Context::new(client.clone(), DEFAULT_CONTEXT);
-    let query = ctx.query_wait::<GadgetView>("name = 'x'");
+    let query = ctx.query_wait::<Gadget>("name = 'x'");
     tokio::pin!(query);
     tokio::select! {
         biased;
@@ -343,7 +343,7 @@ async fn query_wait_defers_until_catalog_ready() -> anyhow::Result<()> {
 async fn query_wait_rejects_unknown_names_without_registering() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
     let ctx = server.context(DEFAULT_CONTEXT)?;
-    let error = ctx.query_wait::<GadgetView>("bogus = 'x'").await.err().expect("unknown field");
+    let error = ctx.query_wait::<Gadget>("bogus = 'x'").await.err().expect("unknown field");
     assert!(error.to_string().contains("unknown property 'bogus'"), "{error}");
     assert!(server.catalog.model_by_label("gadget").unwrap().is_none());
     Ok(())
@@ -362,10 +362,10 @@ async fn query_registers_missing_fields_of_an_existing_model() -> anyhow::Result
 
     let ctx = client.context(DEFAULT_CONTEXT)?;
     let error =
-        ctx.query::<offline_v2::EvolvingView>("added = 1 AND bogus = 2").err().expect("an unregistered field must not hide a later typo");
+        ctx.query::<offline_v2::Evolving>("added = 1 AND bogus = 2").err().expect("an unregistered field must not hide a later typo");
     assert!(error.to_string().contains("unknown property 'bogus'"), "{error}");
 
-    let query = ctx.query::<offline_v2::EvolvingView>("label = 'x'")?;
+    let query = ctx.query::<offline_v2::Evolving>("label = 'x'")?;
     tokio::time::timeout(Duration::from_secs(5), query.wait_initialized()).await??;
     assert!(schema_registered(&client, offline_v2::Evolving::descriptor()));
     assert_eq!(resolve_by_collection(&server, "evolving", "label"), Some(before));
@@ -378,13 +378,13 @@ async fn query_registers_missing_fields_of_an_existing_model() -> anyhow::Result
 async fn query_registration_failure_reaches_signal_and_waiters() -> anyhow::Result<()> {
     let (server, client, _conn) = connected_pair().await?;
     let ctx = client.context(SessionSet::new())?;
-    let query = ctx.query::<GadgetView>("name = 'x'")?;
+    let query = ctx.query::<Gadget>("name = 'x'")?;
     let error =
         tokio::time::timeout(Duration::from_secs(5), query.wait_initialized()).await?.expect_err("registration needs a write credential");
     assert!(error.to_string().contains("refused by policy"), "{error}");
     assert_eq!(query.error().peek().expect("error signal").to_string(), error.to_string());
 
-    let error = tokio::time::timeout(Duration::from_secs(5), ctx.query_wait::<GadgetView>("name = 'x'"))
+    let error = tokio::time::timeout(Duration::from_secs(5), ctx.query_wait::<Gadget>("name = 'x'"))
         .await?
         .err()
         .expect("query_wait must return the registration failure");
@@ -534,7 +534,7 @@ async fn predicate_read_path_heals_and_defines() -> anyhow::Result<()> {
 
     // The compiled schema anticipates `doohickey`; the catalog does not know
     // it. The read defines it and answers.
-    let results = ctx.fetch::<DoohickeyView>("tag = 'x'").await?;
+    let results = ctx.fetch::<Doohickey>("tag = 'x'").await?;
     assert!(results.is_empty(), "a just-registered collection holds no entities");
 
     let tag_id = resolve_by_collection(&server, "doohickey", "tag");
@@ -570,7 +570,7 @@ async fn healing_registers_only_the_added_field() -> anyhow::Result<()> {
 
     // A binary compiled against the two-field shape reads; healing registers
     // the difference and the read answers.
-    let results = ctx.fetch::<offline_v2::EvolvingView>("added = 1").await?;
+    let results = ctx.fetch::<offline_v2::Evolving>("added = 1").await?;
     assert!(results.is_empty(), "nothing was ever created in this collection");
 
     assert_eq!(server.catalog.model_by_label("evolving").unwrap().expect("evolving model").0, model, "the model must not be re-minted");
@@ -604,7 +604,7 @@ async fn read_only_credential_cannot_heal() -> anyhow::Result<()> {
     // registration acts as.
     let ctx = server.context(SessionSet::new())?;
 
-    let error = ctx.fetch::<GadgetView>("name = 'x'").await.expect_err("a read that cannot heal must not answer");
+    let error = ctx.fetch::<Gadget>("name = 'x'").await.expect_err("a read that cannot heal must not answer");
     let msg = error.to_string();
     assert!(msg.contains("gadget") && msg.contains("refused by policy"), "the error must name the model and the refusal, got: {msg}");
     assert!(server.catalog.model_by_label("gadget").unwrap().is_none(), "a refused read must define nothing");
@@ -633,8 +633,7 @@ async fn offline_read_unregistered_fails_loud() -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    let err =
-        ctx.fetch::<ContraptionView>("state = 'x'").await.expect_err("offline fetch over a never-registered collection must fail loud");
+    let err = ctx.fetch::<Contraption>("state = 'x'").await.expect_err("offline fetch over a never-registered collection must fail loud");
     let msg = err.to_string();
     assert!(msg.contains("is not registered on this node") && msg.contains("contraption"), "loud error naming the collection, got: {msg}");
     assert!(!schema_registered(&client, Contraption::descriptor()), "a failed first-use registration must leave the descriptor unresolved");
@@ -665,7 +664,7 @@ async fn direct_get_registers_before_edit() -> anyhow::Result<()> {
     client_b.wait_ready().await?;
     let ctx_b = client_b.context_async(DEFAULT_CONTEXT).await.unwrap();
 
-    let view = ctx_b.get::<ContraptionView>(id).await?;
+    let view = ctx_b.get::<Contraption>(id).await?;
     assert!(schema_registered(&client_b, Contraption::descriptor()), "a typed direct id get must resolve its exact schema before decoding");
 
     let trx = ctx_b.begin();
@@ -790,7 +789,7 @@ async fn halted_node_cannot_reregister_even_an_already_bound_descriptor() -> any
         trx.commit().await?;
 
         let ctx = client.context_async(DEFAULT_CONTEXT).await?;
-        let retained_view = ctx.get::<GizmoView>(gizmo_id).await?;
+        let retained_view = ctx.get::<Gizmo>(gizmo_id).await?;
         let epoch = client.epoch();
         let binding = Gizmo::descriptor().resolved.get(epoch).expect("Gizmo is registered before halting");
         assert!(schema_registered(&client, Gizmo::descriptor()));
@@ -937,6 +936,6 @@ async fn catalog_lookup_waits_for_subscription_delivery() -> anyhow::Result<()> 
     let entity = trx.create(&ColdCatalog { value: "available after catalog delivery".into() }).await?;
     let id = entity.id();
     trx.commit().await?;
-    assert_eq!(client_ctx.get::<ColdCatalogView>(id).await?.value()?, "available after catalog delivery");
+    assert_eq!(client_ctx.get::<ColdCatalog>(id).await?.value()?, "available after catalog delivery");
     Ok(())
 }

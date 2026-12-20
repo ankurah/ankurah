@@ -10,7 +10,7 @@ use std::{
 };
 
 use ankurah::{EntityId, Ref};
-use ankurah_tests_uniffi::{Album, AlbumInput, AlbumOps, AlbumView, ArtistInput, ArtistOps, ArtistRef};
+use ankurah_tests_uniffi::{Album, AlbumInput, AlbumOps, ArtistInput, ArtistOps, ArtistRef};
 use anyhow::Result;
 use common::context;
 
@@ -32,7 +32,7 @@ async fn create_takes_id_objects_and_view_returns_them() -> Result<()> {
     let album_id = AlbumOps::new().create(&trx, input).await?.uniffi_id();
     trx.commit().await?;
 
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     assert_eq!(album.uniffi_artist()?.id()?, artist.id());
     assert!(album.uniffi_producer()?.is_none());
     assert_eq!(*album.uniffi_label()?, label);

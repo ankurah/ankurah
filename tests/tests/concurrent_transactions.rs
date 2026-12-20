@@ -24,7 +24,7 @@ async fn test_concurrent_transactions_same_entity() -> Result<()> {
     };
 
     // Get the entity so both transactions will fork from the same head
-    let album = context.get::<AlbumView>(album_id).await?;
+    let album = context.get::<Album>(album_id).await?;
 
     // Start two concurrent transactions
     let trx1 = context.begin();
@@ -48,7 +48,7 @@ async fn test_concurrent_transactions_same_entity() -> Result<()> {
     dag.enumerate(trx2.commit_and_return_events().await?); // C = second concurrent update
 
     // Verify both changes were applied via the live entity view
-    let final_album = context.get::<AlbumView>(album_id).await?;
+    let final_album = context.get::<Album>(album_id).await?;
     println!("Final album name: {:?}", final_album.name());
     println!("Final album year: {:?}", final_album.year());
     assert_eq!(final_album.name().unwrap(), "Updated by Trx1");
@@ -101,7 +101,7 @@ async fn test_many_concurrent_transactions() -> Result<()> {
         id
     };
 
-    let album = context.get::<AlbumView>(album_id).await?;
+    let album = context.get::<Album>(album_id).await?;
 
     // Create 5 concurrent transactions
     let mut handles = vec![];
@@ -158,7 +158,7 @@ async fn test_concurrent_commits_preserve_every_branch() -> Result<()> {
         trx.commit().await?;
         id
     };
-    let album = context.get::<AlbumView>(album_id).await?;
+    let album = context.get::<Album>(album_id).await?;
 
     const WRITERS: usize = 8;
     let ready = std::sync::Arc::new(tokio::sync::Barrier::new(WRITERS));
@@ -210,7 +210,7 @@ async fn test_concurrent_transactions_long_lineage() -> Result<()> {
 
     // Make 20 sequential updates to build lineage
     for i in 1..=20 {
-        let album = context.get::<AlbumView>(album_id).await?;
+        let album = context.get::<Album>(album_id).await?;
         let trx = context.begin();
         let album_mut = album.edit(&trx)?;
         album_mut.year()?.replace(&format!("{}", i))?;
@@ -218,7 +218,7 @@ async fn test_concurrent_transactions_long_lineage() -> Result<()> {
     }
 
     // Now create concurrent transactions that both fork from the same (latest) head
-    let album = context.get::<AlbumView>(album_id).await?;
+    let album = context.get::<Album>(album_id).await?;
 
     let trx1 = context.begin();
     let trx2 = context.begin();

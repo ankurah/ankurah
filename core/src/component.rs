@@ -1,11 +1,11 @@
-mod component_views;
 mod components;
 pub mod tsify;
+mod views;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
-pub use component_views::Views;
 pub use components::Components;
+pub use views::{Projection, Views};
 
 use std::sync::Arc;
 

@@ -11,8 +11,7 @@ use ankurah::{
 };
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_jwt_auth::{
-    Binding, ClaimParameterView, JwtAgent, JwtContext, JwtKeys, ModelPolicyView, PolicyPropertyView, PolicyScopeView,
-    ResolvedPolicyScopeView,
+    Binding, ClaimParameter, JwtAgent, JwtContext, JwtKeys, ModelPolicy, PolicyProperty, PolicyScope, ResolvedPolicyScope,
 };
 use ankurah_storage_sled::SledStorageEngine;
 use std::{sync::Arc, time::Duration};
@@ -61,15 +60,15 @@ async fn installing_a_minted_component_fills_the_pending_bindings_of_its_rules()
     }))?;
     agent.set_policy(&node, &config).await?;
     let root = node.context_async(JwtContext::Root).await?;
-    let policy = root.fetch::<ModelPolicyView>("true").await?[0].id();
-    assert_eq!(root.get::<ModelPolicyView>(policy).await?.model()?, Binding::Pending);
+    let policy = root.fetch::<ModelPolicy>("true").await?[0].id();
+    assert_eq!(root.get::<ModelPolicy>(policy).await?.model()?, Binding::Pending);
 
     let model = root.resolve_model_id::<MintedDocument>().await?;
-    assert_eq!(root.get::<ModelPolicyView>(policy).await?.model()?, Binding::AtRegistration(model));
-    let properties = root.fetch::<PolicyPropertyView>("true").await?;
+    assert_eq!(root.get::<ModelPolicy>(policy).await?.model()?, Binding::AtRegistration(model));
+    let properties = root.fetch::<PolicyProperty>("true").await?;
     assert_eq!(properties.len(), 2);
     assert!(properties.iter().all(|property| matches!(property.property(), Ok(Binding::AtRegistration(_)))));
-    assert!(root.fetch::<PolicyScopeView>("true").await?[0].resolved()?.is_some(), "the rule's scope binds with its properties");
+    assert!(root.fetch::<PolicyScope>("true").await?[0].resolved()?.is_some(), "the rule's scope binds with its properties");
     Ok(())
 }
 
@@ -86,7 +85,7 @@ async fn an_invalid_scope_rolls_back_the_mint_and_its_policy_bindings() -> anyho
     }))?;
     agent.set_policy(&node, &config).await?;
     let root = node.context_async(JwtContext::Root).await?;
-    let policy = root.fetch::<ModelPolicyView>("true").await?[0].id();
+    let policy = root.fetch::<ModelPolicy>("true").await?[0].id();
     let counts = node.catalog.counts();
 
     assert!(root.resolve_model_id::<MintedDocument>().await.is_err(), "the invalid scope must abort installation");
@@ -101,14 +100,14 @@ async fn an_invalid_scope_rolls_back_the_mint_and_its_policy_bindings() -> anyho
         assert!(matches!(node.storage.get_state(id).await, Err(RetrievalError::EntityNotFound(_))));
         assert!(node.storage.dump_entity_events(id).await?.is_empty());
     }
-    assert_eq!(root.get::<ModelPolicyView>(policy).await?.model()?, Binding::Pending);
-    let properties = root.fetch::<PolicyPropertyView>("true").await?;
+    assert_eq!(root.get::<ModelPolicy>(policy).await?.model()?, Binding::Pending);
+    let properties = root.fetch::<PolicyProperty>("true").await?;
     assert_eq!(properties.len(), 2);
     assert!(properties.iter().all(|property| matches!(property.property(), Ok(Binding::Pending))));
     assert!(properties.iter().all(|property| matches!(property.value_type(), Ok(None))));
-    assert!(root.fetch::<PolicyScopeView>("true").await?[0].resolved()?.is_none());
-    assert!(root.fetch::<ResolvedPolicyScopeView>("true").await?.is_empty());
-    assert!(root.fetch::<ClaimParameterView>("true").await?.is_empty());
+    assert!(root.fetch::<PolicyScope>("true").await?[0].resolved()?.is_none());
+    assert!(root.fetch::<ResolvedPolicyScope>("true").await?.is_empty());
+    assert!(root.fetch::<ClaimParameter>("true").await?.is_empty());
     Ok(())
 }
 
@@ -130,9 +129,9 @@ async fn an_offline_replica_installs_its_mint_without_binding_pending_policy() -
     let connection = LocalProcessConnection::new(&peer, &node).await?;
     let context = tokio::time::timeout(Duration::from_secs(5), node.context_async(JwtContext::NoUser)).await??;
     assert!(agent.policy_ready());
-    let policies = context.fetch::<ModelPolicyView>("true").await?;
-    let properties = context.fetch::<PolicyPropertyView>("true").await?;
-    let scopes = context.fetch::<PolicyScopeView>("true").await?;
+    let policies = context.fetch::<ModelPolicy>("true").await?;
+    let properties = context.fetch::<PolicyProperty>("true").await?;
+    let scopes = context.fetch::<PolicyScope>("true").await?;
     assert_eq!(policies.len(), 1);
     assert_eq!(policies[0].model()?, Binding::Pending);
     assert_eq!(properties.len(), 2);
@@ -186,13 +185,13 @@ async fn registration_fills_pending_bindings_and_restart_does_not_rebind() -> an
     }))?;
     agent.set_policy(&node, &config).await?;
     let root = node.context_async(JwtContext::Root).await?;
-    let policies = root.fetch::<ModelPolicyView>("true").await?;
+    let policies = root.fetch::<ModelPolicy>("true").await?;
     let policy = policies[0].id();
     assert_eq!(policies[0].model()?, Binding::Pending);
 
     let model = root.resolve_model_id::<Document>().await?;
-    assert_eq!(root.get::<ModelPolicyView>(policy).await?.model()?, Binding::AtRegistration(model));
-    let properties = root.fetch::<PolicyPropertyView>("true").await?;
+    assert_eq!(root.get::<ModelPolicy>(policy).await?.model()?, Binding::AtRegistration(model));
+    let properties = root.fetch::<PolicyProperty>("true").await?;
     let owner = properties.iter().find(|property| property.label().unwrap() == "owner").unwrap();
     let owner_id = owner.id();
     let owner_binding = owner.property()?;
@@ -211,7 +210,7 @@ async fn registration_fills_pending_bindings_and_restart_does_not_rebind() -> an
     );
 
     assert!(root.resolve_model_id::<InvalidDocument>().await.is_err(), "an invalid scope binding must abort its schema transaction");
-    let properties = root.fetch::<PolicyPropertyView>("true").await?;
+    let properties = root.fetch::<PolicyProperty>("true").await?;
     assert_eq!(properties.iter().find(|property| property.label().unwrap() == "embargo").unwrap().property()?, Binding::Pending);
     assert!(node
         .catalog
@@ -237,13 +236,9 @@ async fn registration_fills_pending_bindings_and_restart_does_not_rebind() -> an
             move |_| ContextPolicy::from_credentials(&agent, &reader).check_read(&id, &state).ok()
         })
         .await;
-    let scope = root.fetch::<PolicyScopeView>("true").await?[0].resolved()?;
+    let scope = root.fetch::<PolicyScope>("true").await?[0].resolved()?;
     assert!(scope.is_some());
-    assert_eq!(
-        root.get::<PolicyPropertyView>(owner_id).await?.property()?,
-        owner_binding,
-        "adding a property must retain earlier bindings"
-    );
+    assert_eq!(root.get::<PolicyProperty>(owner_id).await?.property()?, owner_binding, "adding a property must retain earlier bindings");
     let before_restart = ContextPolicy::from_credentials(&agent, &reader).filter_predicate(selection.clone())?;
     drop(root);
     drop(node);
@@ -253,10 +248,10 @@ async fn registration_fills_pending_bindings_and_restart_does_not_rebind() -> an
     let node = Node::new_durable(storage, agent.clone());
     let root = node.context_async(JwtContext::Root).await?;
     assert_eq!(ContextPolicy::from_credentials(&agent, &reader).filter_predicate(selection)?, before_restart);
-    assert_eq!(root.get::<ModelPolicyView>(policy).await?.model()?, Binding::AtRegistration(model));
-    assert_eq!(root.get::<PolicyPropertyView>(owner_id).await?.property()?, owner_binding);
+    assert_eq!(root.get::<ModelPolicy>(policy).await?.model()?, Binding::AtRegistration(model));
+    assert_eq!(root.get::<PolicyProperty>(owner_id).await?.property()?, owner_binding);
     assert_eq!(
-        root.fetch::<PolicyScopeView>("true").await?[0].resolved()?.map(|reference| reference.id()),
+        root.fetch::<PolicyScope>("true").await?[0].resolved()?.map(|reference| reference.id()),
         scope.map(|reference| reference.id())
     );
     Ok(())

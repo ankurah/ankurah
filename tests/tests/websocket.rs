@@ -50,11 +50,11 @@ async fn test_websocket_client_server_fetch() -> Result<()> {
 
     // Test fetching data through websocket connection
     let query = "name = 'Dark Side of the Moon'";
-    let results = client_ctx.fetch::<AlbumView>(query).await?;
+    let results = client_ctx.fetch::<Album>(query).await?;
     assert_eq!(names(results), ["Dark Side of the Moon"]);
 
     // Test broader query
-    let all_results = client_ctx.fetch("year > '1970'").await?;
+    let all_results = client_ctx.fetch::<Album>("year > '1970'").await?;
     let mut all_names = names(all_results);
     all_names.sort();
     assert_eq!(all_names, ["Animals", "Dark Side of the Moon", "Wish You Were Here"]);
@@ -99,7 +99,7 @@ async fn test_websocket_client_create_propagation() -> Result<()> {
 
     // Verify it's queryable on server
     let query = "name = 'The Wall'";
-    let server_results = server_ctx.fetch(query).await?;
+    let server_results = server_ctx.fetch::<Album>(query).await?;
     assert_eq!(names(server_results), ["The Wall"]);
 
     info!("Create propagation test passed");
@@ -134,8 +134,8 @@ async fn test_websocket_subscription_propagation() -> Result<()> {
 
     use ankurah::signals::Subscribe;
     // Create and initialize LiveQueries, then subscribe
-    let _server_sub = server_ctx.query_wait::<AlbumView>("name = 'Abbey Road'").await?.subscribe(&server_watcher);
-    let _client_sub = client_ctx.query_wait::<AlbumView>("name = 'Abbey Road'").await?.subscribe(&client_watcher);
+    let _server_sub = server_ctx.query_wait::<Album>("name = 'Abbey Road'").await?.subscribe(&server_watcher);
+    let _client_sub = client_ctx.query_wait::<Album>("name = 'Abbey Road'").await?.subscribe(&client_watcher);
 
     // No notifications because we waited for initialization before subscribing
     assert_eq!(server_watcher.drain(), vec![] as Vec<Vec<(EntityId, ChangeKind)>>);
@@ -193,8 +193,8 @@ async fn test_websocket_bidirectional_subscription_impl() -> Result<()> {
 
     // Subscribe to pets with age > 5
     use ankurah::signals::Subscribe;
-    let server_livequery = server_ctx.query_wait::<PetView>("age > 5 ORDER BY name").await?;
-    let client_livequery = client_ctx.query_wait::<PetView>("age > 5 ORDER BY name").await?;
+    let server_livequery = server_ctx.query_wait::<Pet>("age > 5 ORDER BY name").await?;
+    let client_livequery = client_ctx.query_wait::<Pet>("age > 5 ORDER BY name").await?;
 
     let _server_sub = server_livequery.subscribe(&server_watcher);
     let _client_sub = client_livequery.subscribe(&client_watcher);

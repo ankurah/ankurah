@@ -26,7 +26,7 @@ async fn test_single_event_entity() -> Result<()> {
     // The degenerate base case: a single-event entity reads back its genesis
     // write. Forking from genesis is covered by
     // dag_auditing::test_simple_diamond_structure.
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     assert_eq!(album.name().unwrap(), "Genesis");
 
     Ok(())
@@ -47,7 +47,7 @@ async fn test_rapid_concurrent_transactions() -> Result<()> {
         trx.commit().await?;
         id
     };
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
 
     // Launch 20 concurrent transactions
     let mut handles = vec![];
@@ -91,7 +91,7 @@ async fn test_rapid_concurrent_transactions() -> Result<()> {
     assert!(successes >= 1, "At least one transaction should succeed");
 
     // Final state should be consistent - with Yrs CRDT, concurrent replaces may merge
-    let final_album = ctx.get::<AlbumView>(album_id).await?;
+    let final_album = ctx.get::<Album>(album_id).await?;
     let final_year = final_album.year().unwrap();
     // Year should contain at least some numeric content from concurrent operations
     assert!(!final_year.is_empty(), "Year should not be empty after concurrent updates");
@@ -131,14 +131,14 @@ async fn test_deep_lineage_concurrent_fork() -> Result<()> {
 
     // Build deep lineage
     for i in 1..=50 {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.year()?.replace(&format!("{}", i))?;
         trx.commit().await?;
     }
 
     // Now create concurrent transactions that both fork from the same deep head
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
 
     let trx1 = ctx.begin();
     let trx2 = ctx.begin();
@@ -151,7 +151,7 @@ async fn test_deep_lineage_concurrent_fork() -> Result<()> {
     trx2.commit().await?;
 
     // Verify final state - with Yrs CRDT concurrent replaces may merge
-    let final_album = ctx.get::<AlbumView>(album_id).await?;
+    let final_album = ctx.get::<Album>(album_id).await?;
     let final_name = final_album.name().unwrap();
     assert!(
         final_name.contains("Branch1") || final_name.contains("Branch2"),
@@ -181,7 +181,7 @@ async fn test_multiple_merge_cycles() -> Result<()> {
     };
 
     // First fork-merge cycle
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     let trx1 = ctx.begin();
     let trx2 = ctx.begin();
     album.edit(&trx1)?.name()?.replace("B")?;
@@ -190,13 +190,13 @@ async fn test_multiple_merge_cycles() -> Result<()> {
     dag.enumerate(trx2.commit_and_return_events().await?); // C
 
     // Merge with D
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     let trx = ctx.begin();
     album.edit(&trx)?.name()?.replace("D")?;
     dag.enumerate(trx.commit_and_return_events().await?); // D
 
     // Second fork-merge cycle
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     let trx1 = ctx.begin();
     let trx2 = ctx.begin();
     album.edit(&trx1)?.name()?.replace("E")?;
@@ -205,7 +205,7 @@ async fn test_multiple_merge_cycles() -> Result<()> {
     dag.enumerate(trx2.commit_and_return_events().await?); // F
 
     // Final merge with G
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     let trx = ctx.begin();
     album.edit(&trx)?.name()?.replace("Final")?;
     dag.enumerate(trx.commit_and_return_events().await?); // G
@@ -256,7 +256,7 @@ async fn test_empty_transaction() -> Result<()> {
     // Begin transaction but don't edit anything
     let trx = ctx.begin();
     // Get entity but don't edit
-    let _album = ctx.get::<AlbumView>(album_id).await?;
+    let _album = ctx.get::<Album>(album_id).await?;
     // Commit empty transaction
     trx.commit().await?;
 
@@ -265,7 +265,7 @@ async fn test_empty_transaction() -> Result<()> {
     assert_eq!(events_after.len(), count_before, "Empty transaction should not create events");
 
     // State should be unchanged
-    let final_album = ctx.get::<AlbumView>(album_id).await?;
+    let final_album = ctx.get::<Album>(album_id).await?;
     assert_eq!(final_album.name().unwrap(), "Initial");
     assert_eq!(final_album.year().unwrap(), "0");
 
@@ -290,7 +290,7 @@ async fn test_apply_state_diverged_since() -> Result<()> {
         id
     };
 
-    let album = ctx.get::<AlbumView>(album_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
 
     // Create two concurrent transactions from the same head (A)
     // This creates a DivergedSince scenario: both B and C have parent A
@@ -317,7 +317,7 @@ async fn test_apply_state_diverged_since() -> Result<()> {
     clock_eq!(dag, state.payload.state.head, [B, C]);
 
     // Both concurrent changes should be reflected in the final state
-    let final_album = ctx.get::<AlbumView>(album_id).await?;
+    let final_album = ctx.get::<Album>(album_id).await?;
     assert!(final_album.name().unwrap().contains("Name-B"), "Should have B's name update");
     assert_eq!(final_album.year().unwrap(), "2025", "Should have C's year update");
 
@@ -346,13 +346,13 @@ async fn test_apply_state_strict_ascends() -> Result<()> {
 
     // Advance: A → B → C
     {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.name()?.replace("Name-B")?;
         trx.commit().await?;
     }
     {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.name()?.replace("Name-C")?;
         trx.commit().await?;
@@ -368,12 +368,12 @@ async fn test_apply_state_strict_ascends() -> Result<()> {
     // This is implicitly tested by the system behavior - older states don't overwrite newer
 
     // Verify the current state is at C
-    let final_album = ctx.get::<AlbumView>(album_id).await?;
+    let final_album = ctx.get::<Album>(album_id).await?;
     assert_eq!(final_album.name().unwrap(), "Name-C", "Current state should be at C");
 
     // Verify that fetching gives us the latest state
     let query = format!("id = '{}'", album_id);
-    let results = ctx.fetch::<AlbumView>(query.as_str()).await?;
+    let results = ctx.fetch::<Album>(query.as_str()).await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].name().unwrap(), "Name-C", "Fetch should return latest state");
 
@@ -436,7 +436,7 @@ async fn test_state_buffer_round_trip() -> Result<()> {
 
     // Apply event B that sets name
     {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.name()?.replace("Name-B")?;
         dag.enumerate(trx.commit_and_return_events().await?); // B
@@ -459,7 +459,7 @@ async fn test_state_buffer_round_trip() -> Result<()> {
 
     // Apply concurrent event C on the original entity
     {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.year()?.replace("2025")?;
         dag.enumerate(trx.commit_and_return_events().await?); // C
@@ -474,7 +474,7 @@ async fn test_state_buffer_round_trip() -> Result<()> {
     });
 
     // Verify final state reflects both changes
-    let final_album = ctx.get::<AlbumView>(album_id).await?;
+    let final_album = ctx.get::<Album>(album_id).await?;
     assert!(final_album.name().unwrap().contains("Name-B"), "Name should contain B's update");
     assert_eq!(final_album.year().unwrap(), "2025", "Year should reflect C's update");
 
@@ -541,7 +541,7 @@ async fn test_multi_head_extend_single_tip_lww() -> Result<()> {
         id
     };
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
 
     // Create two concurrent events B and C from A, both setting title
     let trx_b = ctx.begin();
@@ -563,7 +563,7 @@ async fn test_multi_head_extend_single_tip_lww() -> Result<()> {
     let bc_winner = if b_id > c_id { "Title-B" } else { "Title-C" };
 
     // Verify the winner's value is in the state
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     assert_eq!(record.title().unwrap(), bc_winner, "LWW winner should be in state");
 
     // Now create event E extending only B (not C)
@@ -576,7 +576,7 @@ async fn test_multi_head_extend_single_tip_lww() -> Result<()> {
     // 2. LWW resolution is correct
 
     // Get a fresh view that sees both B and C
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     let trx_e = ctx.begin();
     record.edit(&trx_e)?.title()?.set(&"Title-E".to_owned())?;
     dag.enumerate(trx_e.commit_and_return_events().await?); // D (really E in our naming)
@@ -627,11 +627,11 @@ async fn test_multi_head_single_tip_extension_cross_node() -> Result<()> {
 
     // 2. Ephemeral fetches entity (sees A)
     let query = format!("id = '{}'", record_id);
-    let _fetch = ctx_e.fetch::<RecordView>(query.as_str()).await?;
+    let _fetch = ctx_e.fetch::<Record>(query.as_str()).await?;
 
     // 3. Both nodes create concurrent updates from their current view
-    let record_d = ctx_d.get::<RecordView>(record_id).await?;
-    let record_e = ctx_e.get::<RecordView>(record_id).await?;
+    let record_d = ctx_d.get::<Record>(record_id).await?;
+    let record_e = ctx_e.get::<Record>(record_id).await?;
 
     // Start transactions on both before either commits
     let trx_b = ctx_d.begin();
@@ -659,7 +659,7 @@ async fn test_multi_head_single_tip_extension_cross_node() -> Result<()> {
     let bc_winner_title = if b_id > c_id { "Title-B" } else { "Title-C" };
 
     // Verify winner's value
-    let record_d = ctx_d.get::<RecordView>(record_id).await?;
+    let record_d = ctx_d.get::<Record>(record_id).await?;
     assert_eq!(record_d.title().unwrap(), bc_winner_title, "LWW winner should be in state");
 
     // 5. Now ephemeral (which may have stale view) creates another event
@@ -667,8 +667,8 @@ async fn test_multi_head_single_tip_extension_cross_node() -> Result<()> {
     // the other tip's values are still considered in LWW
 
     // Ephemeral fetches current state first
-    let _fetch = ctx_e.fetch::<RecordView>(query.as_str()).await?;
-    let record_e = ctx_e.get::<RecordView>(record_id).await?;
+    let _fetch = ctx_e.fetch::<Record>(query.as_str()).await?;
+    let record_e = ctx_e.get::<Record>(record_id).await?;
 
     let trx_d = ctx_e.begin();
     // Set title to something that should compete with B and C's values
@@ -679,7 +679,7 @@ async fn test_multi_head_single_tip_extension_cross_node() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
     // 6. Verify final state on durable
-    let final_record = ctx_d.get::<RecordView>(record_id).await?;
+    let final_record = ctx_d.get::<Record>(record_id).await?;
     let final_title = final_record.title().unwrap();
 
     // D has parent [B, C] (since ephemeral fetched before creating D)
@@ -727,7 +727,7 @@ async fn test_redelivery_of_ancestor_event_is_noop() -> Result<()> {
     // Step 2: Commit event B with parent A, head=[B]
     let events_b;
     {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.name()?.replace("Name-B")?;
         events_b = trx.commit_and_return_events().await?;
@@ -739,7 +739,7 @@ async fn test_redelivery_of_ancestor_event_is_noop() -> Result<()> {
 
     // Step 3: Commit event C with parent B, head=[C]
     {
-        let album = ctx.get::<AlbumView>(album_id).await?;
+        let album = ctx.get::<Album>(album_id).await?;
         let trx = ctx.begin();
         album.edit(&trx)?.name()?.replace("Name-C")?;
         dag.enumerate(trx.commit_and_return_events().await?); // C
@@ -749,7 +749,7 @@ async fn test_redelivery_of_ancestor_event_is_noop() -> Result<()> {
     clock_eq!(dag, state.payload.state.head, [C]);
 
     // Snapshot the album state before re-delivery
-    let album_before = ctx.get::<AlbumView>(album_id).await?;
+    let album_before = ctx.get::<Album>(album_id).await?;
     let name_before = album_before.name().unwrap();
     assert_eq!(name_before, "Name-C", "State should be at C before re-delivery");
 
@@ -766,7 +766,7 @@ async fn test_redelivery_of_ancestor_event_is_noop() -> Result<()> {
     clock_eq!(dag, state.payload.state.head, [C]);
 
     // Also verify the entity state was not corrupted
-    let album_after = ctx.get::<AlbumView>(album_id).await?;
+    let album_after = ctx.get::<Album>(album_id).await?;
     assert_eq!(album_after.name().unwrap(), "Name-C", "State should still be at C after re-delivery of B");
 
     // Verify DAG structure is intact

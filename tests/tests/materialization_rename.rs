@@ -34,7 +34,7 @@ async fn property_rename_preserves_materialization_and_live_ordering() -> Result
     let three = trx.create(&before_rename::Ledger { release_year: "2003".into() }).await?.id();
     trx.commit().await?;
 
-    let active = ctx.query_wait::<before_rename::LedgerView>("release_year > '2000' ORDER BY release_year ASC").await?;
+    let active = ctx.query_wait::<before_rename::Ledger>("release_year > '2000' ORDER BY release_year ASC").await?;
     assert_eq!(active.ids(), vec![two, three, ten]);
     let selection = active.selection().peek().expect("initialized selection");
     let watcher = TestWatcher::changeset();
@@ -49,15 +49,15 @@ async fn property_rename_preserves_materialization_and_live_ordering() -> Result
     );
     assert_eq!(active.selection().peek(), Some(selection), "an installed query retains its resolved identity");
 
-    let stale = ctx.get::<before_rename::LedgerView>(ten).await?;
+    let stale = ctx.get::<before_rename::Ledger>(ten).await?;
     let trx = ctx.begin();
     stale.edit(&trx)?.release_year()?.replace("2012")?;
     trx.commit().await?;
-    assert_eq!(ctx.get::<after_rename::LedgerView>(ten).await?.year()?, "2012");
+    assert_eq!(ctx.get::<after_rename::Ledger>(ten).await?.year()?, "2012");
 
-    let current = ctx.fetch::<after_rename::LedgerView>("year > '2000' ORDER BY year ASC").await?;
+    let current = ctx.fetch::<after_rename::Ledger>("year > '2000' ORDER BY year ASC").await?;
     assert_eq!(current.iter().map(|view| view.year().unwrap()).collect::<Vec<_>>(), vec!["2002", "2003", "2012"]);
-    let old = ctx.fetch::<before_rename::LedgerView>("release_year > '2000' ORDER BY release_year ASC").await?;
+    let old = ctx.fetch::<before_rename::Ledger>("release_year > '2000' ORDER BY release_year ASC").await?;
     assert_eq!(old.iter().map(View::id).collect::<Vec<_>>(), vec![two, three, ten]);
     watcher.quiesce_drain().await;
 

@@ -191,9 +191,9 @@ impl CatalogManager {
     {
         let node = node.upgrade().ok_or(NodeDropped)?;
         let ctx = Context::new_weak(&node, SessionSet::new());
-        let models = ctx.query::<SysModelRowView>(CACHED_TRUE)?;
-        let properties = ctx.query::<SysPropertyRowView>(CACHED_TRUE)?;
-        let memberships = ctx.query::<SysModelPropertyRowView>(CACHED_TRUE)?;
+        let models = ctx.query::<SysModelRow>(CACHED_TRUE)?;
+        let properties = ctx.query::<SysPropertyRow>(CACHED_TRUE)?;
+        let memberships = ctx.query::<SysModelPropertyRow>(CACHED_TRUE)?;
         let entities = CatalogEntities { models: EntityLiveQuery::resultset(&models), properties: EntityLiveQuery::resultset(&properties) };
         self.entities.set(entities).map_err(|_| RetrievalError::Other("catalog already initialized".into()))?;
         let ready = futures::future::try_join_all([
@@ -529,7 +529,7 @@ mod tests {
             storage.hold_fetch.lock().unwrap().insert(ComponentId::System(proto::SystemComponent::Model), (entered, release_rx));
             let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
             // A context built directly skips the readiness check, so this query waits on the catalog.
-            let query = Context::new(node.clone(), DEFAULT_CONTEXT).query::<PublicationModelView>(CACHED_TRUE)?;
+            let query = Context::new(node.clone(), DEFAULT_CONTEXT).query::<PublicationModel>(CACHED_TRUE)?;
             entered_rx.await?;
             release.send(()).unwrap();
 
@@ -562,7 +562,7 @@ mod tests {
             assert_eq!(node.state().value(), crate::NodeState::Startup);
             assert!(node.get_durable_peers().is_empty());
 
-            let query = Context::new(node.clone(), DEFAULT_CONTEXT).query::<PublicationModelView>(CACHED_TRUE)?;
+            let query = Context::new(node.clone(), DEFAULT_CONTEXT).query::<PublicationModel>(CACHED_TRUE)?;
             let mut initialized = Box::pin(query.wait_initialized());
             assert!(futures::poll!(&mut initialized).is_pending());
             assert!(query.selection().value().is_none());

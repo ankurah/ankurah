@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ankurah::BaseComponent;
-use common::{Album, Pet, PetView};
+use common::{Album, Pet};
 
 #[tokio::test]
 async fn peer_get_preserves_denial_and_absence_even_with_a_cached_entity() -> Result<()> {
@@ -38,7 +38,7 @@ async fn peer_get_preserves_denial_and_absence_even_with_a_cached_entity() -> Re
     let client = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
     let _connection = LocalProcessConnection::new(&client, &server).await?;
     let reader = client.context_async(DEFAULT_CONTEXT).await?;
-    let retained = reader.get::<PetView>(id).await?;
+    let retained = reader.get::<Pet>(id).await?;
     agent.deny_read_states.lock().unwrap().insert(id);
 
     let model = *Pet::descriptor().bind_local(&server.catalog, server.epoch())?.as_entity_id().unwrap();
@@ -55,9 +55,9 @@ async fn peer_get_preserves_denial_and_absence_even_with_a_cached_entity() -> Re
         response => panic!("unexpected response: {response:?}"),
     }
     for cached in [false, true] {
-        let result = if cached { reader.get_cached::<PetView>(id).await } else { reader.get::<PetView>(id).await };
+        let result = if cached { reader.get_cached::<Pet>(id).await } else { reader.get::<Pet>(id).await };
         assert!(matches!(result, Err(RetrievalError::AccessDenied(_))), "peer denial must not fall back to retained state");
-        let result = if cached { reader.get_cached::<PetView>(missing).await } else { reader.get::<PetView>(missing).await };
+        let result = if cached { reader.get_cached::<Pet>(missing).await } else { reader.get::<Pet>(missing).await };
         assert!(matches!(result, Err(RetrievalError::EntityNotFound(absent)) if absent == missing));
     }
     assert_eq!(retained.name()?, "Nori", "already-returned views remain usable");
@@ -77,31 +77,31 @@ async fn state_read_hook_filters_fetch_cache_and_live_updates() -> Result<()> {
     let hidden = trx.create(&Pet { name: "Hidden".into(), age: "3".into() }).await?.id();
     let visible = trx.create(&Pet { name: "Visible".into(), age: "4".into() }).await?.id();
     trx.commit().await?;
-    let retained = context.get::<PetView>(hidden).await?;
-    let query = context.query_wait::<PetView>("true").await?;
+    let retained = context.get::<Pet>(hidden).await?;
+    let query = context.query_wait::<Pet>("true").await?;
     assert_eq!(query.peek().len(), 2);
 
     // The predicate still allows both entities; only the post-retrieval hook denies this one.
     agent.deny_read_states.lock().unwrap().insert(hidden);
-    assert!(matches!(context.get_cached::<PetView>(hidden).await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(context.get_cached::<Pet>(hidden).await, Err(RetrievalError::AccessDenied(_))));
     let anonymous = ankurah::Context::new(node.clone(), ankurah::core::session::SessionSet::new());
     assert!(
-        matches!(anonymous.get_cached::<PetView>(hidden).await, Err(RetrievalError::AccessDenied(_))),
+        matches!(anonymous.get_cached::<Pet>(hidden).await, Err(RetrievalError::AccessDenied(_))),
         "an empty session set must not bypass policy"
     );
-    assert_eq!(context.fetch::<PetView>("true").await?.iter().map(View::id).collect::<Vec<_>>(), vec![visible]);
+    assert_eq!(context.fetch::<Pet>("true").await?.iter().map(View::id).collect::<Vec<_>>(), vec![visible]);
 
     let trx = context.begin();
     trx.edit::<Pet>(retained.entity())?.name()?.insert(0, "Now ")?;
     trx.commit().await?;
     assert_eq!(query.peek().iter().map(View::id).collect::<Vec<_>>(), vec![visible]);
-    let new_query = context.query_wait::<PetView>("true").await?;
+    let new_query = context.query_wait::<Pet>("true").await?;
     assert_eq!(new_query.peek().iter().map(View::id).collect::<Vec<_>>(), vec![visible]);
 
     let client = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
     let _connection = LocalProcessConnection::new(&client, &node).await?;
     let reader = client.context_async(DEFAULT_CONTEXT).await?;
-    let remote = reader.query_wait::<PetView>(common::nocache("true")?).await?;
+    let remote = reader.query_wait::<Pet>(common::nocache("true")?).await?;
     assert_eq!(remote.peek().iter().map(View::id).collect::<Vec<_>>(), vec![visible]);
     Ok(())
 }
@@ -345,17 +345,17 @@ async fn test_event_bridge_events_are_policy_validated_on_receive() -> Result<()
 
     // Client learns the entity at its initial head (state snapshot, no events).
     let query = format!("id = '{}'", pet_id);
-    let initial = ctx_c.fetch::<PetView>(query.as_str()).await?;
+    let initial = ctx_c.fetch::<Pet>(query.as_str()).await?;
     assert_eq!(initial.len(), 1);
     let validate_calls_before = client_agent.validate_calls.load(Ordering::SeqCst);
 
     // Server advances two events; the client's re-fetch is served by a bridge.
     for age in ["2", "3"] {
         let trx = ctx_s.begin();
-        ctx_s.get::<PetView>(pet_id).await?.edit(&trx)?.age()?.replace(age)?;
+        ctx_s.get::<Pet>(pet_id).await?.edit(&trx)?.age()?.replace(age)?;
         trx.commit().await?;
     }
-    let results = ctx_c.fetch::<PetView>(query.as_str()).await?;
+    let results = ctx_c.fetch::<Pet>(query.as_str()).await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].age().unwrap(), "3");
 
@@ -396,19 +396,19 @@ async fn test_event_bridge_respects_read_policy_on_send() -> Result<()> {
     };
 
     let query = format!("id = '{}'", pet_id);
-    let initial = ctx_c.fetch::<PetView>(query.as_str()).await?;
+    let initial = ctx_c.fetch::<Pet>(query.as_str()).await?;
     assert_eq!(initial.len(), 1);
 
     // Two more server events; the first one is read-denied for peers.
     let denied_id = {
         let trx = ctx_s.begin();
-        ctx_s.get::<PetView>(pet_id).await?.edit(&trx)?.age()?.replace("2")?;
+        ctx_s.get::<Pet>(pet_id).await?.edit(&trx)?.age()?.replace("2")?;
         trx.commit_and_return_events().await?[0].id()
     };
     server_agent.deny_read_events.lock().unwrap().insert(denied_id.clone());
     let open_id = {
         let trx = ctx_s.begin();
-        ctx_s.get::<PetView>(pet_id).await?.edit(&trx)?.age()?.replace("3")?;
+        ctx_s.get::<Pet>(pet_id).await?.edit(&trx)?.age()?.replace("3")?;
         trx.commit_and_return_events().await?[0].id()
     };
 
@@ -417,7 +417,7 @@ async fn test_event_bridge_respects_read_policy_on_send() -> Result<()> {
     // lineage-verified without the hidden event, so the client refuses it
     // (the fetch surfaces the per-item failure) rather than adopting
     // unverifiable state.
-    let refetch = ctx_c.fetch::<PetView>(query.as_str()).await;
+    let refetch = ctx_c.fetch::<Pet>(query.as_str()).await;
     assert!(refetch.is_err(), "client must not silently adopt state whose lineage it cannot verify, got {refetch:?}");
 
     // The security property: the hidden event never reached the client, and

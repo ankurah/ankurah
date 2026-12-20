@@ -172,35 +172,35 @@ async fn guest_retrieves_named_rows_and_scans_nothing() -> anyhow::Result<()> {
     let guest = node.context_async(guest_ctx()).await?;
 
     // The retrieval surface: the by-id get path (what a `Ref` follow runs).
-    assert_eq!(guest.get::<UserView>(user_id).await?.name()?, "Ada");
+    assert_eq!(guest.get::<User>(user_id).await?.name()?, "Ada");
 
     // Every predicate answers empty — id-shaped included. Predicate-shaped
     // retrieval (and with it, named-row liveness) is the follow-up change.
-    assert_eq!(guest.fetch::<UserView>(format!("id = '{user_id}'").as_str()).await?.len(), 0, "an id predicate is still a scan");
-    assert_eq!(guest.fetch::<UserView>("true").await?.len(), 0, "a guest's roster scan answers empty");
-    assert_eq!(guest.fetch::<UserView>("name = 'Ada'").await?.len(), 0);
+    assert_eq!(guest.fetch::<User>(format!("id = '{user_id}'").as_str()).await?.len(), 0, "an id predicate is still a scan");
+    assert_eq!(guest.fetch::<User>("true").await?.len(), 0, "a guest's roster scan answers empty");
+    assert_eq!(guest.fetch::<User>("name = 'Ada'").await?.len(), 0);
 
     // Row scopes still bind by-id reads: no retrieve field on note, so the
     // guest dies at the gate; a different member passes the gate and dies
     // at the scope; the owner reads its row.
-    assert!(matches!(guest.get::<NoteView>(note_id).await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(guest.get::<Note>(note_id).await, Err(RetrievalError::AccessDenied(_))));
     let other = node.context_async(member_ctx("member-2")).await?;
-    assert!(matches!(other.get::<NoteView>(note_id).await, Err(RetrievalError::AccessDenied(_))));
-    assert_eq!(member.get::<NoteView>(note_id).await?.body()?, "mine");
+    assert!(matches!(other.get::<Note>(note_id).await, Err(RetrievalError::AccessDenied(_))));
+    assert_eq!(member.get::<Note>(note_id).await?.body()?, "mine");
 
     let missing = ankurah::proto::EntityId::random();
-    assert!(matches!(other.get::<NoteView>(missing).await, Err(RetrievalError::EntityNotFound(id)) if id == missing));
+    assert!(matches!(other.get::<Note>(missing).await, Err(RetrievalError::EntityNotFound(id)) if id == missing));
 
     let client = Node::new(Arc::new(SledStorageEngine::new_test()?), JwtAgent::new_ephemeral());
     let _connection = ankurah_connector_local_process::LocalProcessConnection::new(&client, &node).await?;
     let remote = client.context_async(member_ctx("member-2")).await?;
-    assert_eq!(remote.get::<UserView>(user_id).await?.name()?, "Ada");
-    assert!(matches!(remote.get::<NoteView>(note_id).await, Err(RetrievalError::AccessDenied(_))));
-    assert!(matches!(remote.get::<NoteView>(missing).await, Err(RetrievalError::EntityNotFound(id)) if id == missing));
-    assert!(remote.fetch::<NoteView>("true").await?.is_empty(), "a scan still filters unauthorized rows silently");
+    assert_eq!(remote.get::<User>(user_id).await?.name()?, "Ada");
+    assert!(matches!(remote.get::<Note>(note_id).await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(remote.get::<Note>(missing).await, Err(RetrievalError::EntityNotFound(id)) if id == missing));
+    assert!(remote.fetch::<Note>("true").await?.is_empty(), "a scan still filters unauthorized rows silently");
 
     // The member's roster is intact.
-    assert_eq!(member.fetch::<UserView>("true").await?.len(), 1);
+    assert_eq!(member.fetch::<User>("true").await?.len(), 1);
 
     Ok(())
 }

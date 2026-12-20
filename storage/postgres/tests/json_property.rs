@@ -101,7 +101,7 @@ async fn test_json_property_storage_and_simple_query() -> Result<()> {
     }
 
     // Simple query - should work
-    let tracks: Vec<TrackView> = ctx.fetch("name = 'Test Track'").await?;
+    let tracks = ctx.fetch::<Track>("name = 'Test Track'").await?;
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].name().unwrap(), "Test Track");
 
@@ -233,7 +233,7 @@ async fn test_json_path_query_string_equality() -> Result<()> {
     // Query by JSON path - THIS WILL FAIL with current implementation
     // because "licensing" column is BYTEA but we generate JSONB operators
     println!("About to fetch with JSON path query...");
-    let fetch_result = ctx.fetch::<TrackView>("licensing.territory = 'US'").await;
+    let fetch_result = ctx.fetch::<Track>("licensing.territory = 'US'").await;
     println!("Fetch result: {:?}", fetch_result.as_ref().map(|v| v.len()).map_err(|e| e.to_string()));
     let us_tracks = fetch_result?;
     println!("Found {} tracks", us_tracks.len());
@@ -266,7 +266,7 @@ async fn test_json_path_query_numeric_comparison() -> Result<()> {
     }
 
     // Query with numeric comparison
-    let long_tracks: Vec<TrackView> = ctx.fetch("licensing.duration > 200").await?;
+    let long_tracks = ctx.fetch::<Track>("licensing.duration > 200").await?;
 
     assert_eq!(long_tracks.len(), 1);
     assert_eq!(long_tracks[0].name().unwrap(), "Long Track");
@@ -306,7 +306,7 @@ async fn test_json_path_nested_query() -> Result<()> {
     }
 
     // Query nested JSON path
-    let label_a_tracks: Vec<TrackView> = ctx.fetch("licensing.rights.holder = 'Label A'").await?;
+    let label_a_tracks = ctx.fetch::<Track>("licensing.rights.holder = 'Label A'").await?;
 
     assert_eq!(label_a_tracks.len(), 1);
     assert_eq!(label_a_tracks[0].name().unwrap(), "Label A Track");
@@ -329,7 +329,7 @@ async fn test_json_path_combined_with_regular_field() -> Result<()> {
     }
 
     // Combined query: regular field AND JSON path
-    let tracks: Vec<TrackView> = ctx.fetch("name = 'Track A' AND licensing.territory = 'US'").await?;
+    let tracks = ctx.fetch::<Track>("name = 'Track A' AND licensing.territory = 'US'").await?;
 
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].name().unwrap(), "Track A");

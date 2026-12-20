@@ -409,7 +409,7 @@ mod tests {
         let node = Node::new_durable(std::sync::Arc::new(TestStorage::default()), PermissiveAgent::new());
         node.wait_ready().await.unwrap();
         let query =
-            node.context_async(DEFAULT_CONTEXT).await.unwrap().query_wait::<crate::schema::catalog::SysModelRowView>("true").await.unwrap();
+            node.context_async(DEFAULT_CONTEXT).await.unwrap().query_wait::<crate::schema::catalog::SysModelRow>("true").await.unwrap();
         assert!(query.loaded());
 
         let notify = node.reactor.0.notify_lock.lock().await;

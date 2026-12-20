@@ -6,7 +6,7 @@ use ankurah_core::{
     connector::{PeerSender, SendError},
     error::{MutationError, RetrievalError},
     policy::AccessDenied,
-    schema::catalog::SysModelRowView,
+    schema::catalog::SysModelRow,
     signals::Get,
     storage::StorageEngine,
 };
@@ -122,7 +122,7 @@ async fn anonymous_registration_cannot_mutate_catalog_locally_or_over_wire() -> 
     assert!(matches!(response, proto::NodeResponseBody::SchemaRegistered { model } if model.id == registered.id));
     assert_eq!(catalog_states(&node).await?, after, "anonymous no-op registration is still allowed");
     assert_eq!(anonymous.resolve_model_id::<RegistrationRecord>().await?, proto::ComponentId::EntityId(registered.id));
-    assert_eq!(anonymous.get::<SysModelRowView>(registered.id).await?.id(), registered.id, "catalog reads remain public");
+    assert_eq!(anonymous.get::<SysModelRow>(registered.id).await?.id(), registered.id, "catalog reads remain public");
 
     let mut extension = model;
     let mut extra = extension.properties[0].clone();
@@ -201,12 +201,12 @@ async fn catalog_read_exemption_does_not_cover_a_resident_application_entity() -
         trx.commit().await?;
         id
     };
-    let resident = root.get::<RegistrationRecordView>(id).await?;
+    let resident = root.get::<RegistrationRecord>(id).await?;
     let anonymous = node.context_async(JwtContext::NoUser).await?;
-    assert!(matches!(anonymous.get::<RegistrationRecordView>(id).await, Err(RetrievalError::AccessDenied(_))));
-    assert!(matches!(anonymous.get::<SysModelRowView>(id).await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(anonymous.get::<RegistrationRecord>(id).await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(anonymous.get::<SysModelRow>(id).await, Err(RetrievalError::AccessDenied(_))));
     let model_id = node.catalog.model_by_label("registrationrecord").unwrap().expect("registered model").0;
-    assert_eq!(anonymous.get::<SysModelRowView>(model_id).await?.id(), model_id);
+    assert_eq!(anonymous.get::<SysModelRow>(model_id).await?.id(), model_id);
     assert_eq!(resident.id(), id, "keep the inaccessible entity resident through the mismatched read");
     Ok(())
 }
@@ -327,10 +327,10 @@ async fn registration_completes_before_catalog_delivery() -> anyhow::Result<()> 
             client.handle_message(update).await?;
         }
 
-        let query = context.query::<ScopeProbeView>("body = 'hello'")?;
+        let query = context.query::<ScopeProbe>("body = 'hello'")?;
         query.wait_durable_answered().await?;
         assert!(query.get().iter().any(|row| row.id() == id));
-        assert_eq!(context.fetch::<ScopeProbeView>("body = 'hello'").await?.len(), 1);
+        assert_eq!(context.fetch::<ScopeProbe>("body = 'hello'").await?.len(), 1);
 
         server.deregister_peer(client.id);
         client.deregister_peer(server.id);

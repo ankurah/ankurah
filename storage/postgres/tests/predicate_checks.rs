@@ -138,7 +138,7 @@ async fn test_postgres_predicate_checks() -> Result<()> {
         for exp in &case.expectations {
             let mut expected: Vec<String> = exp.matches.clone();
             expected.sort();
-            let results: Vec<QueryTestView> = ctx.fetch(exp.query.as_str()).await?;
+            let results = ctx.fetch::<QueryTest>(exp.query.as_str()).await?;
             let mut actual: Vec<String> = results.iter().map(|r| r.label().unwrap()).collect();
             actual.sort();
             assert_eq!(actual, expected, "[Postgres] case={} query='{}'", case.name, exp.query);

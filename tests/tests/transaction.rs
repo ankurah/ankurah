@@ -112,7 +112,7 @@ async fn get_enforces_the_same_write_policy_as_edit() -> Result<()> {
     let id = seed_album(&context).await?;
     allow_write.store(false, Ordering::SeqCst);
 
-    let view = context.get::<AlbumView>(id).await?;
+    let view = context.get::<Album>(id).await?;
     let trx = context.begin();
     assert!(matches!(view.edit(&trx), Err(RetrievalError::AccessDenied(AccessDenied::ByPolicy("read-only test context")))));
     assert!(matches!(trx.get::<Album>(&id).await, Err(RetrievalError::AccessDenied(AccessDenied::ByPolicy("read-only test context")))));
@@ -152,7 +152,7 @@ async fn concurrent_get_and_edit_share_one_snapshot() -> Result<()> {
         node.wait_ready().await?;
         let context = node.context_async(DEFAULT_CONTEXT).await?;
         let id = seed_album(&context).await?;
-        let view = context.get::<AlbumView>(id).await?;
+        let view = context.get::<Album>(id).await?;
         let trx = context.begin();
         let runtime = tokio::runtime::Handle::current();
         armed.store(true, Ordering::SeqCst);
@@ -220,8 +220,8 @@ async fn create_tuple_returns_mutables_for_one_entity() -> Result<()> {
     let id = album.id();
     assert_eq!(review.id(), id);
     trx.commit().await?;
-    assert_eq!(ctx.get::<AlbumView>(id).await?.name()?, "Updated");
-    assert_eq!(ctx.get::<ReviewView>(id).await?.text()?, "Great");
+    assert_eq!(ctx.get::<Album>(id).await?.name()?, "Updated");
+    assert_eq!(ctx.get::<Review>(id).await?.text()?, "Great");
     Ok(())
 }
 
@@ -232,7 +232,7 @@ async fn create_tuple_rejects_duplicate_components() -> Result<()> {
     let album = || Album { name: "Original".into(), year: "2024".into() };
     assert!(matches!(trx.create(&(album(), album())).await, Err(MutationError::DuplicateComponent(_))));
     trx.commit().await?;
-    assert!(ctx.fetch::<AlbumView>("true").await?.is_empty());
+    assert!(ctx.fetch::<Album>("true").await?.is_empty());
     Ok(())
 }
 
@@ -254,7 +254,7 @@ async fn failed_component_conversion_leaves_the_pending_entity_unchanged() -> Re
     review.text()?.replace("Great")?;
     let id = album.id();
     trx.commit().await?;
-    assert_eq!(ctx.get::<ReviewView>(id).await?.text()?, "Great");
+    assert_eq!(ctx.get::<Review>(id).await?.text()?, "Great");
     Ok(())
 }
 
@@ -282,9 +282,9 @@ async fn adding_components_notifies_once_with_the_complete_tuple() -> Result<()>
     let duplicate = Review { text: "Again".into(), rating: Rating::Stars(5) };
     assert!(matches!(album.add_components(duplicate).await, Err(MutationError::DuplicateComponent(_))));
     trx.commit().await?;
-    assert_eq!(ctx.get::<RecordView>(id).await?.artist()?, "Muse");
-    assert_eq!(ctx.get::<AlbumView>(id).await?.name()?, "Initial");
-    assert_eq!(ctx.get::<ReviewView>(id).await?.text()?, "Good");
+    assert_eq!(ctx.get::<Record>(id).await?.artist()?, "Muse");
+    assert_eq!(ctx.get::<Album>(id).await?.name()?, "Initial");
+    assert_eq!(ctx.get::<Review>(id).await?.text()?, "Good");
     Ok(())
 }
 
@@ -318,7 +318,7 @@ async fn creation_freezes_only_when_identity_is_needed() -> Result<()> {
         assert_eq!(view.name()?, "Initial");
         let reference = early_reference.then(|| ankurah::property::Ref::<Album>::from(&view));
         if let Some(reference) = &reference {
-            assert!(matches!(context.get::<AlbumView>(reference.id()?).await, Err(RetrievalError::EntityNotFound(_))));
+            assert!(matches!(context.get::<Album>(reference.id()?).await, Err(RetrievalError::EntityNotFound(_))));
         }
         let editing = view.edit(&trx)?;
         assert_eq!(editing.entity(), album.entity(), "the View reuses its own transaction's entity");
@@ -334,7 +334,7 @@ async fn creation_freezes_only_when_identity_is_needed() -> Result<()> {
             assert_eq!(reference.id()?, view.id());
         }
         assert!(name.replace("too late").is_err());
-        assert_eq!(context.get::<AlbumView>(view.id()).await?.name()?, "Edited before commit");
+        assert_eq!(context.get::<Album>(view.id()).await?.name()?, "Edited before commit");
     }
     Ok(())
 }

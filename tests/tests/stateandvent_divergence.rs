@@ -48,16 +48,16 @@ async fn test_stateandvent_divergence_subscription() -> Result<()> {
     // 2. Ephemeral sets up a subscription via LiveQuery
     // This is key - query_wait establishes a predicate subscription with the server
     // Future changes will come via StateAndEvent updates
-    let _livequery = ctx_e.query_wait::<RecordView>(nocache(format!("id = '{}'", record_id).as_str())?).await?;
+    let _livequery = ctx_e.query_wait::<Record>(nocache(format!("id = '{}'", record_id).as_str())?).await?;
 
     // Verify ephemeral has the entity from subscription initialization
-    let record_e = ctx_e.get::<RecordView>(record_id).await?;
+    let record_e = ctx_e.get::<Record>(record_id).await?;
     assert_eq!(record_e.title().unwrap(), "Genesis");
     assert_eq!(record_e.artist().unwrap(), "Original");
 
     // 3. Both begin transactions from the same point (A)
-    let record_d = ctx_d.get::<RecordView>(record_id).await?;
-    let record_e = ctx_e.get::<RecordView>(record_id).await?;
+    let record_d = ctx_d.get::<Record>(record_id).await?;
+    let record_e = ctx_e.get::<Record>(record_id).await?;
 
     let trx_b = ctx_e.begin(); // E's transaction (will be B)
     let trx_c = ctx_d.begin(); // D's transaction (will be C)
@@ -83,13 +83,13 @@ async fn test_stateandvent_divergence_subscription() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
 
     // Verify final state on durable - should have both changes
-    let final_d = ctx_d.get::<RecordView>(record_id).await?;
+    let final_d = ctx_d.get::<Record>(record_id).await?;
     assert_eq!(final_d.title().unwrap(), "Title-from-E", "Durable should have E's title change");
     assert_eq!(final_d.artist().unwrap(), "Artist-from-D", "Durable should have D's artist change");
 
     // THE BUG TEST: Verify ephemeral has BOTH changes
     // If the bug is present, ephemeral will only have its own change (B) and not D's change (C)
-    let final_e = ctx_e.get::<RecordView>(record_id).await?;
+    let final_e = ctx_e.get::<Record>(record_id).await?;
 
     assert_eq!(final_e.title().unwrap(), "Title-from-E", "Ephemeral should have its own title change");
     assert_eq!(
@@ -151,12 +151,12 @@ async fn test_two_ephemeral_divergence_subscription() -> Result<()> {
 
     // Both ephemeral nodes subscribe via LiveQuery
     let query_str = format!("id = '{}'", record_id);
-    let _lq1 = ctx_e1.query_wait::<RecordView>(nocache(query_str.as_str())?).await?;
-    let _lq2 = ctx_e2.query_wait::<RecordView>(nocache(query_str.as_str())?).await?;
+    let _lq1 = ctx_e1.query_wait::<Record>(nocache(query_str.as_str())?).await?;
+    let _lq2 = ctx_e2.query_wait::<Record>(nocache(query_str.as_str())?).await?;
 
     // Verify both have the entity
-    let record_e1 = ctx_e1.get::<RecordView>(record_id).await?;
-    let record_e2 = ctx_e2.get::<RecordView>(record_id).await?;
+    let record_e1 = ctx_e1.get::<Record>(record_id).await?;
+    let record_e2 = ctx_e2.get::<Record>(record_id).await?;
     assert_eq!(record_e1.title().unwrap(), "Genesis");
     assert_eq!(record_e2.title().unwrap(), "Genesis");
 
@@ -178,9 +178,9 @@ async fn test_two_ephemeral_divergence_subscription() -> Result<()> {
     tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
 
     // All nodes should have converged to the same state
-    let final_d = ctx_d.get::<RecordView>(record_id).await?;
-    let final_e1 = ctx_e1.get::<RecordView>(record_id).await?;
-    let final_e2 = ctx_e2.get::<RecordView>(record_id).await?;
+    let final_d = ctx_d.get::<Record>(record_id).await?;
+    let final_e1 = ctx_e1.get::<Record>(record_id).await?;
+    let final_e2 = ctx_e2.get::<Record>(record_id).await?;
 
     // Durable should have both changes
     assert_eq!(final_d.title().unwrap(), "Title-from-E1", "Durable should have E1's title");

@@ -179,28 +179,28 @@ pub fn selection(input: TokenStream) -> TokenStream { selection::selection_macro
 
 /// Convenience macro for fetch operations with predicate syntax.
 ///
-/// This macro forwards all arguments (except the context) to the `selection!` macro
-/// and then calls `fetch` on the context with the resulting predicate.
+/// This macro uses the same syntax as `selection!` and infers the requested views
+/// from the result type. To choose the projection explicitly, use `ctx.fetch::<User>(selection!(...))`.
 ///
 /// # Examples
 ///
 /// **Unquoted form** - The most terse syntax. Supports inlined variable substitution:
 /// ```rust,ignore
 /// // Expand variables into comparisons of the same name. Equivalent to status = {status}
-/// let results = fetch!(ctx, {status}).await?;
+/// let results: Vec<UserView> = fetch!(ctx, {status}).await?;
 /// // Default comparison is equality but you can prefix with >, <, >=, <=, !=
-/// let results = fetch!(ctx, {name} AND {>age}).await?;
+/// let results: Vec<UserView> = fetch!(ctx, {name} AND {>age}).await?;
 /// // Equivalent to the above
-/// let results = fetch!(ctx, {name} AND age > {age}).await?;
+/// let results: Vec<UserView> = fetch!(ctx, {name} AND age > {age}).await?;
 /// // Equivalent to:
-/// let results = ctx.fetch(selection!({name} AND {>age})).await?;
+/// let results = ctx.fetch::<User>(selection!({name} AND {>age})).await?;
 /// ```
 ///
 /// **Quoted form** - Required for quoted string literals and positional arguments:
 /// ```rust,ignore
-/// let results = fetch!(ctx, "status = 'active'").await?;              // Pure literals
-/// let results = fetch!(ctx, "status = 'active' AND {name}").await?;   // Mixed: variable + literal
-/// let results = fetch!(ctx, "status = 'active' AND {}", name).await?; // Equivalent to the above
+/// let results: Vec<UserView> = fetch!(ctx, "status = 'active'").await?;              // Pure literals
+/// let results: Vec<UserView> = fetch!(ctx, "status = 'active' AND {name}").await?;   // Mixed: variable + literal
+/// let results: Vec<UserView> = fetch!(ctx, "status = 'active' AND {}", name).await?; // Equivalent to the above
 /// ```
 ///
 /// See [`ankurah_derive::selection!`] documentation for complete syntax details.
@@ -223,8 +223,8 @@ pub fn fetch(input: TokenStream) -> TokenStream { selection::fetch_macro(input) 
 /// let handle = livequery!(ctx, callback, {name} AND {>age}).await?;
 /// // Equivalent to the above
 /// let handle = livequery!(ctx, callback, {name} AND age > {age}).await?;
-/// // Equivalent to:
-/// let livequery = ctx.query(selection!({name} AND {>age}), callback).await?;
+/// // To subscribe to a query directly:
+/// let handle = ctx.query::<User>(selection!({name} AND {>age}))?.subscribe(callback);
 /// ```
 ///
 /// **Quoted form** - Required for quoted string literals and positional arguments:

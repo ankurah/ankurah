@@ -16,7 +16,7 @@ async fn concurrent_lww_writes_choose_the_higher_event_id() -> Result<()> {
         id
     };
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     let trx_b = ctx.begin();
     let trx_c = ctx.begin();
 
@@ -29,7 +29,7 @@ async fn concurrent_lww_writes_choose_the_higher_event_id() -> Result<()> {
     dag.enumerate(trx_b.commit_and_return_events().await?); // B
     dag.enumerate(trx_c.commit_and_return_events().await?); // C
 
-    let title = ctx.get::<RecordView>(record_id).await?.title()?;
+    let title = ctx.get::<Record>(record_id).await?.title()?;
     let events = node.storage.dump_entity_events(record_id).await?;
 
     assert_dag!(dag, events, {
@@ -67,30 +67,30 @@ async fn test_deep_diamond_determinism() -> Result<()> {
     };
 
     // Build Branch 1: A -> B -> C -> D -> E (sets title at various depths)
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     {
         let trx = ctx.begin();
         record.edit(&trx)?.title()?.set(&"Branch1-depth1".to_owned())?; // B
         dag.enumerate(trx.commit_and_return_events().await?);
     }
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     {
         let trx = ctx.begin();
         record.edit(&trx)?.artist()?.set(&"Artist1".to_owned())?; // C - different property
         dag.enumerate(trx.commit_and_return_events().await?);
     }
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     {
         let trx = ctx.begin();
         record.edit(&trx)?.title()?.set(&"Branch1-depth3".to_owned())?; // D
         dag.enumerate(trx.commit_and_return_events().await?);
     }
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     let branch1_head = {
         let trx = ctx.begin();
         record.edit(&trx)?.artist()?.set(&"Artist2".to_owned())?; // E
         dag.enumerate(trx.commit_and_return_events().await?);
-        ctx.get::<RecordView>(record_id).await?
+        ctx.get::<Record>(record_id).await?
     };
 
     // Now verify the deep chain has correct structure
@@ -128,7 +128,7 @@ async fn test_multi_property_determinism() -> Result<()> {
         id
     };
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
 
     // Start two concurrent transactions from same head
     let trx1 = ctx.begin();
@@ -155,7 +155,7 @@ async fn test_multi_property_determinism() -> Result<()> {
 
     // Both properties should reflect their respective updates
     // (no conflict since different properties)
-    let final_record = ctx.get::<RecordView>(record_id).await?;
+    let final_record = ctx.get::<Record>(record_id).await?;
     assert_eq!(final_record.title().unwrap(), "Title from T1");
     assert_eq!(final_record.artist().unwrap(), "Artist from T2");
 
@@ -182,7 +182,7 @@ async fn test_three_way_concurrent_determinism() -> Result<()> {
         id
     };
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
 
     // Start three concurrent transactions
     let trx1 = ctx.begin();
@@ -214,7 +214,7 @@ async fn test_three_way_concurrent_determinism() -> Result<()> {
     clock_eq!(dag, state.payload.state.head, [B, C, D]);
 
     // Winner is determined by lexicographic EventId (all same depth)
-    let final_record = ctx.get::<RecordView>(record_id).await?;
+    let final_record = ctx.get::<Record>(record_id).await?;
     let final_title = final_record.title().unwrap();
 
     // Find which event has the highest ID
