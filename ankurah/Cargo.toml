@@ -1,6 +1,6 @@
 [package]
 name          = "ankurah"
-version       = "0.10.1"
+version       = "0.10.2"
 edition       = "2021"
 description   = "Observable, event-driven state management for native and web"
 license       = "MIT OR Apache-2.0"
@@ -44,13 +44,13 @@ instrument = ["core", "ankurah-core/instrument"]
 test-helpers = ["core", "ankurah-core/test-helpers"]
 
 [dependencies]
-ankurah-core-types = { path = "../core-types", version = "=0.10.1" }
-ankurah-stream     = { path = "../stream", version = "=0.10.1", default-features = false, optional = true }
-ankurah-core       = { path = "../core", version = "=0.10.1", optional = true }
-ankurah-proto      = { path = "../proto", version = "=0.10.1", optional = true }
-ankurah-derive     = { path = "../derive", version = "=0.10.1", optional = true }
-ankurah-signals    = { path = "../signals", version = "=0.10.1", optional = true }
-ankql              = { path = "../ankql", version = "=0.10.1", optional = true }
+ankurah-core-types = { path = "../core-types", version = "=0.10.2" }
+ankurah-stream     = { path = "../stream", version = "=0.10.2", default-features = false, optional = true }
+ankurah-core       = { path = "../core", version = "=0.10.2", optional = true }
+ankurah-proto      = { path = "../proto", version = "=0.10.2", optional = true }
+ankurah-derive     = { path = "../derive", version = "=0.10.2", optional = true }
+ankurah-signals    = { path = "../signals", version = "=0.10.2", optional = true }
+ankql              = { path = "../ankql", version = "=0.10.2", optional = true }
 serde_json         = { version = "1.0" }
 serde              = { version = "1.0" }
 tracing            = { version = "0.1.40" }

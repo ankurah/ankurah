@@ -1,5 +1,5 @@
 use crate::error::RetrievalError;
-use ankql::ast::{Parsed, Stage};
+use ankql::ast::{Expr, Parsed, Stage};
 
 /// Whether a query may answer from local storage before hearing from a durable peer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -17,6 +17,10 @@ pub enum CachePolicy {
 }
 
 /// A staged selection and its local-cache preference.
+///
+/// Pass a selection string followed by up to twelve values in a flat tuple.
+/// Each `?` in the predicate takes the next value, as in
+/// `("assignee = ? AND deadline < ?", alice, tomorrow)`.
 pub struct MatchArgs<S: Stage> {
     pub selection: ankql::ast::Selection<S>,
     pub cache_policy: CachePolicy,
@@ -34,6 +38,24 @@ impl TryInto<MatchArgs<Parsed>> for String {
         Ok(MatchArgs { selection: ankql::parser::parse_selection(&self)?, cache_policy: CachePolicy::Local })
     }
 }
+
+macro_rules! match_args_for_tuples {
+    ($first:ident $(, $rest:ident)*) => {
+        impl<Q: AsRef<str>, $first: Into<Expr<Parsed>> $(, $rest: Into<Expr<Parsed>>)*> TryFrom<(Q, $first, $($rest,)*)> for MatchArgs<Parsed> {
+            type Error = ankql::error::ParseError;
+
+            #[allow(non_snake_case)]
+            fn try_from((query, $first, $($rest,)*): (Q, $first, $($rest,)*)) -> Result<Self, Self::Error> {
+                let mut args: Self = query.as_ref().try_into()?;
+                args.selection.predicate = args.selection.predicate.populate([$first.into(), $($rest.into(),)*])?;
+                Ok(args)
+            }
+        }
+        match_args_for_tuples!($($rest),*);
+    };
+    () => {};
+}
+match_args_for_tuples!(A, B, C, D, E, F, G, H, I, J, K, L);
 
 impl<S: Stage> From<ankql::ast::Predicate<S>> for MatchArgs<S> {
     fn from(val: ankql::ast::Predicate<S>) -> Self {

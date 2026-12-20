@@ -1,7 +1,7 @@
 [package]
 name          = "ankurah-evpack"
 description   = "Ankurah events as text: the .evpack format, read and written"
-version       = "0.10.1"
+version       = "0.10.2"
 edition       = "2021"
 license       = "MIT OR Apache-2.0"
 documentation = "https://docs.rs/ankurah-evpack"
@@ -10,6 +10,6 @@ repository    = "https://github.com/ankurah/ankurah"
 
 [dependencies]
 # The ids and values a block states.
-ankurah-core-types = { path = "../core-types", version = "=0.10.1" }
+ankurah-core-types = { path = "../core-types", version = "=0.10.2" }
 # Operation bytes of any length, in the base64 of Ankurah's ids.
 base64 = "0.22"

@@ -22,8 +22,8 @@ async fn bare_names_filter_across_the_components_of_a_tuple() -> anyhow::Result<
     assert_eq!(f.names(f.ctx.fetch::<Assignment>("assignee = 'ada'").await?.iter().map(View::id)), ["ada", "done", "stray"]);
     assert_eq!(f.fetch_pairs("status = 'open'").await?, ["ada", "bob"]);
 
-    let all_three = f.ctx.fetch::<(Task, Assignment, Closure)>("closed_at = 5 AND assignee = 'ada'").await?;
-    assert_eq!(f.names(all_three.iter().map(|(task, _, _)| task.id())), ["done"]);
+    let (task, _, _) = f.ctx.fetch_one::<(Task, Assignment, Closure)>(("closed_at = ? AND assignee = ?", 5, "ada")).await?.unwrap();
+    assert_eq!(f.name(task.id()), "done");
     let nested = f.ctx.fetch::<((Task, Assignment), Closure)>("closed_at = 5 AND assignee = 'ada'").await?;
     assert_eq!(f.names(nested.iter().map(|((task, _), _)| task.id())), ["done"]);
     Ok(())
@@ -37,7 +37,7 @@ async fn order_by_a_property_of_the_second_component() -> anyhow::Result<()> {
     assert_eq!(f.fetch_pairs_in_order("status = 'open' ORDER BY assignee").await?, ["ada", "bob"]);
     assert_eq!(f.fetch_pairs_in_order("status = 'open' ORDER BY assignee DESC").await?, ["bob", "ada"]);
 
-    let live = f.ctx.query_wait::<(Task, Assignment)>("status = 'open' ORDER BY assignee").await?;
+    let live = f.ctx.query_wait::<(Task, Assignment)>(("status = ? ORDER BY assignee", "open")).await?;
     assert_eq!(f.ordered(live.peek().iter().map(|(task, _)| task.id())), ["ada", "bob"]);
     f.add("unassigned", &assignment("abe")).await?;
     assert_eq!(f.ordered(live.peek().iter().map(|(task, _)| task.id())), ["unassigned", "ada", "bob"]);
