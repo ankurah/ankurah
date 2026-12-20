@@ -87143,6 +87143,11 @@
       "id": "50681965639-1",
       "reason": "Concurrent identical source/configuration",
       "reuses": "50681987368-1"
+    },
+    {
+      "id": "50682207354-1",
+      "reason": "Concurrent identical source/configuration",
+      "reuses": "50681914063-1"
     }
   ],
   "runs": [
@@ -295225,6 +295230,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-jwt-auth-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-jwt-auth-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-proto-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
         },
@@ -295237,6 +295247,16 @@
           "kind": "release",
           "label": "ankurah-storage-common-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-common-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-indexeddb-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-postgres-v0.10.0"
         },
         {
           "kind": "release",
@@ -295262,6 +295282,11 @@
           "kind": "release",
           "label": "ankurah-websocket-client-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-wasm-v0.10.0"
         },
         {
           "kind": "release",
@@ -296310,6 +296335,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-connector-local-process-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-connector-local-process-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-core-types-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-types-v0.10.0"
         },
@@ -296335,6 +296365,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-jwt-auth-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-jwt-auth-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-proto-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
         },
@@ -296350,6 +296385,26 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-indexeddb-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-postgres-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sled-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sled-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sqlite-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sqlite-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-stream-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-stream-v0.10.0"
         },
@@ -296357,6 +296412,21 @@
           "kind": "release",
           "label": "ankurah-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-server-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-server-v0.10.0"
         }
       ],
       "measurements": [
@@ -297400,6 +297470,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-connector-local-process-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-connector-local-process-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-core-types-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-types-v0.10.0"
         },
@@ -297425,6 +297500,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-jwt-auth-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-jwt-auth-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-proto-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
         },
@@ -297440,6 +297520,26 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-indexeddb-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-postgres-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sled-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sled-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sqlite-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sqlite-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-stream-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-stream-v0.10.0"
         },
@@ -297447,6 +297547,21 @@
           "kind": "release",
           "label": "ankurah-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-server-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-server-v0.10.0"
         }
       ],
       "measurements": [
@@ -298490,6 +298605,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-connector-local-process-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-connector-local-process-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-core-types-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-types-v0.10.0"
         },
@@ -298515,6 +298635,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-jwt-auth-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-jwt-auth-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-proto-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
         },
@@ -298525,8 +298650,53 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-storage-common-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-common-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-indexeddb-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-postgres-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sled-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sled-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sqlite-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sqlite-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-stream-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-stream-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-server-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-server-v0.10.0"
         }
       ],
       "measurements": [
@@ -299570,6 +299740,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-connector-local-process-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-connector-local-process-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-core-types-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-types-v0.10.0"
         },
@@ -299595,6 +299770,11 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-jwt-auth-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-jwt-auth-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-proto-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
         },
@@ -299605,8 +299785,53 @@
         },
         {
           "kind": "release",
+          "label": "ankurah-storage-common-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-common-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-indexeddb-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-postgres-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sled-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sled-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sqlite-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sqlite-v0.10.0"
+        },
+        {
+          "kind": "release",
           "label": "ankurah-stream-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-stream-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-wasm-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-server-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-server-v0.10.0"
         }
       ],
       "measurements": [
