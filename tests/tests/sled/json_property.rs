@@ -45,7 +45,7 @@ async fn test_json_property_storage_and_simple_query() -> Result<()> {
     }
 
     // Simple query (non-JSON) - should work
-    let tracks: Vec<TrackView> = ctx.fetch("name = 'Test Track'").await?;
+    let tracks = ctx.fetch::<Track>("name = 'Test Track'").await?;
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].name().unwrap(), "Test Track");
 
@@ -73,11 +73,11 @@ async fn test_json_path_query_string_equality() -> Result<()> {
     }
 
     // Query by JSON path
-    let us_tracks: Vec<TrackView> = ctx.fetch("licensing.territory = 'US'").await?;
+    let us_tracks = ctx.fetch::<Track>("licensing.territory = 'US'").await?;
     assert_eq!(us_tracks.len(), 1);
     assert_eq!(us_tracks[0].name().unwrap(), "US Track");
 
-    let uk_tracks: Vec<TrackView> = ctx.fetch("licensing.territory = 'UK'").await?;
+    let uk_tracks = ctx.fetch::<Track>("licensing.territory = 'UK'").await?;
     assert_eq!(uk_tracks.len(), 1);
     assert_eq!(uk_tracks[0].name().unwrap(), "UK Track");
 
@@ -101,11 +101,11 @@ async fn test_json_path_query_numeric_comparison() -> Result<()> {
     }
 
     // Numeric comparison - should use proper numeric ordering (not lexicographic)
-    let cheap: Vec<TrackView> = ctx.fetch("licensing.price < 50").await?;
+    let cheap = ctx.fetch::<Track>("licensing.price < 50").await?;
     assert_eq!(cheap.len(), 1);
     assert_eq!(cheap[0].name().unwrap(), "Cheap Track");
 
-    let expensive: Vec<TrackView> = ctx.fetch("licensing.price >= 50").await?;
+    let expensive = ctx.fetch::<Track>("licensing.price >= 50").await?;
     assert_eq!(expensive.len(), 1);
     assert_eq!(expensive[0].name().unwrap(), "Expensive Track");
 
@@ -132,7 +132,7 @@ async fn test_json_path_nested_query() -> Result<()> {
     }
 
     // Nested JSON path query
-    let tracks: Vec<TrackView> = ctx.fetch("licensing.rights.holder = 'Label'").await?;
+    let tracks = ctx.fetch::<Track>("licensing.rights.holder = 'Label'").await?;
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].name().unwrap(), "Deep Track");
 
@@ -152,7 +152,7 @@ async fn test_json_path_combined_with_regular_field() -> Result<()> {
     }
 
     // Combined query: regular field AND JSON path
-    let tracks: Vec<TrackView> = ctx.fetch("name = 'US Track A' AND licensing.territory = 'US'").await?;
+    let tracks = ctx.fetch::<Track>("name = 'US Track A' AND licensing.territory = 'US'").await?;
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].name().unwrap(), "US Track A");
 
@@ -174,7 +174,7 @@ async fn test_json_path_missing_field() -> Result<()> {
     }
 
     // Query should only find the track that HAS the territory field
-    let tracks: Vec<TrackView> = ctx.fetch("licensing.territory = 'US'").await?;
+    let tracks = ctx.fetch::<Track>("licensing.territory = 'US'").await?;
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].name().unwrap(), "Has Territory");
 

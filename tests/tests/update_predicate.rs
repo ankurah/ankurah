@@ -17,7 +17,7 @@ async fn test_predicate_update() -> Result<()> {
     let c_id = trx.create(&Album { name: "Charlie".to_owned(), year: "2022".to_owned() }).await?.id();
     trx.commit().await?;
 
-    let albums = context.query_wait::<AlbumView>("year > 2020").await?;
+    let albums = context.query_wait::<Album>("year > 2020").await?;
 
     let watcher = TestWatcher::changeset();
     let _guard = albums.subscribe(&watcher);
@@ -73,7 +73,7 @@ async fn test_predicate_update_inter_node() -> Result<()> {
     };
 
     // Create LiveQuery on client with initial predicate
-    let albums = client_ctx.query_wait::<AlbumView>(nocache("year > 2020")?).await?;
+    let albums = client_ctx.query_wait::<Album>(nocache("year > 2020")?).await?;
 
     let watcher = TestWatcher::changeset();
     let _guard = albums.subscribe(&watcher);

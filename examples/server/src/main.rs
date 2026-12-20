@@ -3,7 +3,7 @@ use ankurah::{policy::DEFAULT_CONTEXT as c, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use ankurah_websocket_server::WebsocketServer;
 use anyhow::Result;
-use example_model::{FlagsView, Level as LogLevel, LogEntry, Payload};
+use example_model::{Flags, Level as LogLevel, LogEntry, Payload};
 use std::sync::Arc;
 use tokio::time::{interval, Duration};
 use tracing::Level;
@@ -40,7 +40,7 @@ async fn log_generation_task(node: Node<SledStorageEngine, PermissiveAgent>) -> 
     let context = node.context_async(c).await?;
 
     // Subscribe to flags changes
-    let flags_query = context.query_wait::<FlagsView>("name = 'generate_logs'").await?;
+    let flags_query = context.query_wait::<Flags>("name = 'generate_logs'").await?;
 
     let mut interval = interval(Duration::from_millis(100)); // 10 logs per second
     let mut log_counter = 0u64;

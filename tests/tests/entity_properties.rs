@@ -4,7 +4,7 @@ mod common;
 mod component_fixture;
 use component_fixture::*;
 
-use ankurah::entity::{ComponentProperties, EntityProperty, EntityView};
+use ankurah::entity::{ComponentProperties, Entity, EntityProperty};
 use ankurah::policy::DEFAULT_CONTEXT;
 use ankurah::{
     error::MutationError, proto::NodeMessage, BuiltinActiveValue, Component, ComponentId, EntityId, LWWValue, PropertyId, Value,
@@ -28,7 +28,7 @@ fn text(value: &str) -> Option<Value> { Some(Value::String(value.into())) }
 async fn an_entity_lists_its_components_with_their_properties() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     f.add("ada", &Review { verdict: None }).await?;
-    let ada = f.ctx.get::<EntityView>(f.id("ada")).await?;
+    let ada = f.ctx.get::<Entity>(f.id("ada")).await?;
 
     let components = ada.properties_by_component()?;
     let mut groups = BTreeMap::new();
@@ -71,7 +71,7 @@ async fn an_entity_lists_its_components_with_their_properties() -> anyhow::Resul
 async fn a_catalog_row_is_named_by_its_system_component() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let ComponentId::EntityId(task) = f.ctx.resolve_model_id::<Task>().await? else { panic!("Task is a registered component") };
-    let row = f.ctx.get::<EntityView>(EntityId::from_base64(PROJECT)?).await?;
+    let row = f.ctx.get::<Entity>(EntityId::from_base64(PROJECT)?).await?;
 
     let expected = [
         ("backend", text("lww")),
@@ -110,7 +110,7 @@ async fn a_peer_can_inspect_and_edit_a_late_registered_property() -> anyhow::Res
     let trx = source.begin();
     let closure = trx.create(&Closure { closed_at: 5 }).await?.id();
     trx.commit().await?;
-    let closure = ctx.get::<EntityView>(closure).await?;
+    let closure = ctx.get::<Entity>(closure).await?;
 
     assert!(ephemeral.catalog.model_by_label("records.closure")?.is_none());
     let [mut field] = closure.properties()?.try_into().unwrap();
@@ -136,7 +136,7 @@ async fn a_peer_can_inspect_and_edit_a_late_registered_property() -> anyhow::Res
     let BuiltinActiveValue::LWW(LWWValue::I64(time)) = mutable.get(field.id)? else { panic!("expected a timestamp") };
     time.set(&9)?;
     trx.commit().await?;
-    assert_eq!(source.get::<ClosureView>(closure.id()).await?.closed_at()?, 9);
+    assert_eq!(source.get::<Closure>(closure.id()).await?.closed_at()?, 9);
     Ok(())
 }
 

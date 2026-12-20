@@ -94,9 +94,9 @@
 //     let root_context = node.context(MyContextData::Root);
 //     create_test_dataset(root_context.clone()).await?;
 
-//     let alice = root_context.fetch_one::<UserView>("username = 'alice'").await?.unwrap();
-//     let bob = root_context.fetch_one::<UserView>("username = 'bob'").await?.unwrap();
-//     let charlie = root_context.fetch_one::<UserView>("username = 'charlie'").await?.unwrap();
+//     let alice = root_context.fetch_one::<User>("username = 'alice'").await?.unwrap();
+//     let bob = root_context.fetch_one::<User>("username = 'bob'").await?.unwrap();
+//     let charlie = root_context.fetch_one::<User>("username = 'charlie'").await?.unwrap();
 
 //     let c_alice = node.context(alice.try_into()?);
 //     let _c_bob = node.context(bob.try_into()?);
@@ -107,7 +107,7 @@
 //     // ALICE
 
 //     // 1. Alice is allowed to fetch all users (this will just work because we're not actually checking anything yet)
-//     let all_users = c_alice.fetch::<UserView>(Predicate::True).await?;
+//     let all_users = c_alice.fetch::<User>(Predicate::True).await?;
 //     assert!(all_users.len() == 3);
 
 //     // 2. Alice is allowed to create a new user
@@ -116,12 +116,12 @@
 //     trx.commit().await?;
 
 //     // 3. Charlie does a wildcard fetch for docs, but only Press Release and HR Policies are returned
-//     let charlie_docs = c_charlie.fetch::<DocView>(Predicate::True).await?;
+//     let charlie_docs = c_charlie.fetch::<Doc>(Predicate::True).await?;
 //     let mut titles: Vec<_> = charlie_docs.iter().map(|d| d.title().unwrap()).collect();
 //     titles.sort();
 //     assert_eq!(titles, vec!["HR Policies", "Press Release"]);
 //     // 4. Charlie is allowed to fetch all users
-//     let charlie_users = c_charlie.fetch::<UserView>(Predicate::True).await?;
+//     let charlie_users = c_charlie.fetch::<User>(Predicate::True).await?;
 //     assert!(charlie_users.len() == 4); // Including newly created Dave
 
 //     // 5. Charlie is sneaky and tries to edit his own role, but is blocked
@@ -156,15 +156,15 @@
 //     create_test_dataset(server_context.clone()).await?;
 
 //     // Get user references from server
-//     let alice = server_context.fetch_one::<UserView>("username = 'alice'").await?.unwrap();
-//     let charlie = server_context.fetch_one::<UserView>("username = 'charlie'").await?.unwrap();
+//     let alice = server_context.fetch_one::<User>("username = 'alice'").await?.unwrap();
+//     let charlie = server_context.fetch_one::<User>("username = 'charlie'").await?.unwrap();
 
 //     // Create contexts for both honest and dishonest operations
 //     let c_alice = dishonest_client.context(alice.try_into()?);
 //     let c_charlie = dishonest_client.context(charlie.try_into()?);
 
 //     // 1. Alice is allowed to fetch all users (this will just work because we're not actually checking anything yet)
-//     let all_users = c_alice.fetch::<UserView>(Predicate::True).await?;
+//     let all_users = c_alice.fetch::<User>(Predicate::True).await?;
 //     assert!(all_users.len() == 3);
 
 //     // 2. Alice is allowed to create a new user
@@ -173,12 +173,12 @@
 //     trx.commit().await?;
 
 //     // 3. Charlie does a wildcard fetch for docs, but only Press Release and HR Policies are returned
-//     let charlie_docs = c_charlie.fetch::<DocView>(Predicate::True).await?;
+//     let charlie_docs = c_charlie.fetch::<Doc>(Predicate::True).await?;
 //     let mut titles: Vec<_> = charlie_docs.iter().map(|d| d.title().unwrap()).collect();
 //     titles.sort();
 //     assert_eq!(titles, vec!["HR Policies", "Press Release"]);
 //     // 4. Charlie is allowed to fetch all users
-//     let charlie_users = c_charlie.fetch::<UserView>(Predicate::True).await?;
+//     let charlie_users = c_charlie.fetch::<User>(Predicate::True).await?;
 //     assert!(charlie_users.len() == 4); // Including newly created Dave
 
 //     // 5. Charlie is sneaky and tries to edit his own role, but is blocked

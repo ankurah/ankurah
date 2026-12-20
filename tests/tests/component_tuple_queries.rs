@@ -1,4 +1,4 @@
-//! A typed query over a tuple of views, `ctx.fetch::<(TaskView, AssignmentView)>(..)`: its matches belong to
+//! A typed query over a tuple of views, `ctx.fetch::<(Task, Assignment)>(..)`: its matches belong to
 //! every component in the tuple, it filters and sorts by their properties, and a live query follows both.
 
 mod component_fixture;
@@ -11,7 +11,7 @@ use ankurah::View;
 #[tokio::test]
 async fn bare_names_filter_across_the_components_of_a_tuple() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
-    let pairs: Vec<(TaskView, AssignmentView)> = f.ctx.fetch::<(TaskView, AssignmentView)>("status = 'open' AND assignee = 'ada'").await?;
+    let pairs: Vec<(TaskView, AssignmentView)> = f.ctx.fetch::<(Task, Assignment)>("status = 'open' AND assignee = 'ada'").await?;
     assert_eq!(f.names(pairs.iter().map(|(task, _)| task.id())), ["ada"]);
     let (task, assignment) = &pairs[0];
     assert_eq!((task.title()?, assignment.assignee()?), ("ship".to_owned(), "ada".to_owned()));
@@ -19,12 +19,12 @@ async fn bare_names_filter_across_the_components_of_a_tuple() -> anyhow::Result<
 
     // Every component is required: the stray Assignment is no Task, and the unassigned Task has no Assignment.
     assert_eq!(f.fetch_pairs("assignee = 'ada'").await?, ["ada", "done"]);
-    assert_eq!(f.names(f.ctx.fetch::<AssignmentView>("assignee = 'ada'").await?.iter().map(View::id)), ["ada", "done", "stray"]);
+    assert_eq!(f.names(f.ctx.fetch::<Assignment>("assignee = 'ada'").await?.iter().map(View::id)), ["ada", "done", "stray"]);
     assert_eq!(f.fetch_pairs("status = 'open'").await?, ["ada", "bob"]);
 
-    let all_three = f.ctx.fetch::<(TaskView, AssignmentView, ClosureView)>("closed_at = 5 AND assignee = 'ada'").await?;
+    let all_three = f.ctx.fetch::<(Task, Assignment, Closure)>("closed_at = 5 AND assignee = 'ada'").await?;
     assert_eq!(f.names(all_three.iter().map(|(task, _, _)| task.id())), ["done"]);
-    let nested = f.ctx.fetch::<((TaskView, AssignmentView), ClosureView)>("closed_at = 5 AND assignee = 'ada'").await?;
+    let nested = f.ctx.fetch::<((Task, Assignment), Closure)>("closed_at = 5 AND assignee = 'ada'").await?;
     assert_eq!(f.names(nested.iter().map(|((task, _), _)| task.id())), ["done"]);
     Ok(())
 }
@@ -37,7 +37,7 @@ async fn order_by_a_property_of_the_second_component() -> anyhow::Result<()> {
     assert_eq!(f.fetch_pairs_in_order("status = 'open' ORDER BY assignee").await?, ["ada", "bob"]);
     assert_eq!(f.fetch_pairs_in_order("status = 'open' ORDER BY assignee DESC").await?, ["bob", "ada"]);
 
-    let live = f.ctx.query_wait::<(TaskView, AssignmentView)>("status = 'open' ORDER BY assignee").await?;
+    let live = f.ctx.query_wait::<(Task, Assignment)>("status = 'open' ORDER BY assignee").await?;
     assert_eq!(f.ordered(live.peek().iter().map(|(task, _)| task.id())), ["ada", "bob"]);
     f.add("unassigned", &assignment("abe")).await?;
     assert_eq!(f.ordered(live.peek().iter().map(|(task, _)| task.id())), ["unassigned", "ada", "bob"]);
@@ -49,8 +49,8 @@ async fn order_by_a_property_of_the_second_component() -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_live_tuple_query_follows_both_components() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
-    let open = f.ctx.query_wait::<(TaskView, AssignmentView)>("status = 'open'").await?;
-    let open_to_ada = f.ctx.query_wait::<(TaskView, AssignmentView)>("status = 'open' AND assignee = 'ada'").await?;
+    let open = f.ctx.query_wait::<(Task, Assignment)>("status = 'open'").await?;
+    let open_to_ada = f.ctx.query_wait::<(Task, Assignment)>("status = 'open' AND assignee = 'ada'").await?;
     assert_eq!((f.names(open.ids()), f.names(open_to_ada.ids())), (vec!["ada", "bob"], vec!["ada"]));
 
     f.add("unassigned", &assignment("ada")).await?;

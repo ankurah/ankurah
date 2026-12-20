@@ -3,7 +3,7 @@
 use super::{SysModelRow, SysPropertyRow};
 use crate::{
     context::Context,
-    entity::{EntityProperty, EntityView},
+    entity::{Entity, EntityProperty},
     error::{MutationError, RetrievalError},
     node::Node,
     policy::{PermissiveAgent, DEFAULT_CONTEXT},
@@ -49,7 +49,7 @@ async fn definitions_and_queries_resolve_by_id_before_the_catalog_loads() -> any
         assert!(node.catalog.model_by_id(&ledger)?.is_none() && node.catalog.property_by_id(&title)?.is_none());
 
         let context = Context::new(node.clone(), DEFAULT_CONTEXT);
-        let entity = context.get::<EntityView>(accounts).await?;
+        let entity = context.get::<Entity>(accounts).await?;
         // The membership row alone identifies the component's property.
         while node.catalog.membership(&ledger, &title)?.is_none() {
             tokio::task::yield_now().await;
@@ -70,8 +70,8 @@ async fn definitions_and_queries_resolve_by_id_before_the_catalog_loads() -> any
 
         // A query can resolve the property by ID while the catalog queries are still blocked.
         let by_title = || selection!("{} = 'accounts'", PropertyId::EntityId(title)).and_member_of(group.id.into());
-        assert_eq!(context.fetch::<EntityView>(by_title()).await?, [entity.clone()]);
-        let query = context.query::<EntityView>(by_title())?;
+        assert_eq!(context.fetch::<Entity>(by_title()).await?, [entity.clone()]);
+        let query = context.query::<Entity>(by_title())?;
         query.wait_initialized().await?;
         assert_eq!(query.ids(), [accounts]);
         assert!(node.catalog.property_by_id(&title)?.is_none());
@@ -96,7 +96,7 @@ async fn names_follow_catalog_edits_while_values_keep_their_snapshot() -> anyhow
     let id = trx.create(&Ledger { title: "accounts".into() }).await?.id();
     trx.commit().await?;
 
-    let entity = context.get::<EntityView>(id).await?;
+    let entity = context.get::<Entity>(id).await?;
     let [group] = entity.properties_by_component()?.try_into().unwrap();
     let [field] = entity.properties()?.try_into().unwrap();
     let component = group.definition.as_ref().unwrap().id();
@@ -130,8 +130,8 @@ async fn lookup_by_id_preserves_retrieval_errors() -> anyhow::Result<()> {
     // A query needs no definition. Explicit loads still distinguish missing rows from non-property rows.
     for property in [nowhere, ledger] {
         let by_property = selection!("{} = 'accounts'", PropertyId::EntityId(property));
-        assert!(context.fetch::<EntityView>(by_property.clone()).await?.is_empty());
-        assert!(context.query_wait::<EntityView>(by_property).await?.ids().is_empty());
+        assert!(context.fetch::<Entity>(by_property.clone()).await?.is_empty());
+        assert!(context.query_wait::<Entity>(by_property).await?.ids().is_empty());
     }
 
     let mut field = EntityProperty { id: PropertyId::EntityId(nowhere), definition: None, value: Some(Value::I64(42)) };

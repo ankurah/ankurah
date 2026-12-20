@@ -24,32 +24,38 @@ pub async fn test_comprehensive_set_inclusion_and_ordering() -> Result<(), anyho
     .await?;
 
     // DESC ordering (reverse scan direction)
-    assert_eq!(years(&ctx.fetch("year >= '1965' ORDER BY year DESC").await?), vec!["1970", "1969", "1969", "1968", "1967", "1966", "1965"]);
+    assert_eq!(
+        years(&ctx.fetch::<Album>("year >= '1965' ORDER BY year DESC").await?),
+        vec!["1970", "1969", "1969", "1968", "1967", "1966", "1965"]
+    );
 
     // single operators
-    assert_eq!(sort_names(&ctx.fetch("year = '1969'").await?), vec!["Abbey Road", "Abbey Road Deluxe"]);
-    assert_eq!(years(&ctx.fetch("year < '1968'").await?), vec!["1965", "1966", "1967"]);
-    assert_eq!(years(&ctx.fetch("year <= '1968'").await?), vec!["1965", "1966", "1967", "1968"]);
-    assert_eq!(names(&ctx.fetch("year = '1999'").await?), Vec::<String>::new());
-    assert_eq!(names(&ctx.fetch("name = 'Help!'").await?), vec!["Help!"]);
+    assert_eq!(sort_names(&ctx.fetch::<Album>("year = '1969'").await?), vec!["Abbey Road", "Abbey Road Deluxe"]);
+    assert_eq!(years(&ctx.fetch::<Album>("year < '1968'").await?), vec!["1965", "1966", "1967"]);
+    assert_eq!(years(&ctx.fetch::<Album>("year <= '1968'").await?), vec!["1965", "1966", "1967", "1968"]);
+    assert_eq!(names(&ctx.fetch::<Album>("year = '1999'").await?), Vec::<String>::new());
+    assert_eq!(names(&ctx.fetch::<Album>("name = 'Help!'").await?), vec!["Help!"]);
 
     // Complex range with ordering
     assert_eq!(
-        names(&ctx.fetch("year >= '1967' AND year <= '1969' ORDER BY name").await?),
+        names(&ctx.fetch::<Album>("year >= '1967' AND year <= '1969' ORDER BY name").await?),
         vec!["Abbey Road", "Abbey Road Deluxe", "Sgt. Pepper", "The White Album"]
     );
 
     // DESC ordering by name
     assert_eq!(
-        names(&ctx.fetch("year >= '1965' ORDER BY name DESC").await?),
+        names(&ctx.fetch::<Album>("year >= '1965' ORDER BY name DESC").await?),
         vec!["The White Album", "Sgt. Pepper", "Revolver", "Let It Be", "Help!", "Abbey Road Deluxe", "Abbey Road"]
     );
 
     // LIMIT with DESC ordering
-    assert_eq!(years(&ctx.fetch("year >= '1965' ORDER BY year DESC LIMIT 3").await?), vec!["1970", "1969", "1969"]);
+    assert_eq!(years(&ctx.fetch::<Album>("year >= '1965' ORDER BY year DESC LIMIT 3").await?), vec!["1970", "1969", "1969"]);
 
     // Set exclusion validation. Should NOT contain Help! (1965), Revolver (1966), Sgt. Pepper (1967)
-    assert_eq!(sort_names(&ctx.fetch("year >= '1968'").await?), vec!["Abbey Road", "Abbey Road Deluxe", "Let It Be", "The White Album"]);
+    assert_eq!(
+        sort_names(&ctx.fetch::<Album>("year >= '1968'").await?),
+        vec!["Abbey Road", "Abbey Road Deluxe", "Let It Be", "The White Album"]
+    );
 
     // Cleanup
     IndexedDBStorageEngine::cleanup(&db_name).await?;
@@ -81,13 +87,13 @@ pub async fn test_room_filter_desc_limit() -> Result<(), anyhow::Error> {
     create_events(&ctx, events).await?;
 
     // Test ASC ordering first
-    let results_asc = ctx.fetch::<EventView>("name = 'chat-main' AND active = true ORDER BY timestamp ASC LIMIT 20").await?;
+    let results_asc = ctx.fetch::<Event>("name = 'chat-main' AND active = true ORDER BY timestamp ASC LIMIT 20").await?;
     assert_eq!(results_asc.len(), 20, "Expected 20 events for chat-main (ASC)");
     let ts_asc = event_timestamps(&results_asc);
     assert!(ts_asc.windows(2).all(|pair| pair[0] < pair[1]), "Timestamps should be strictly increasing: {:?}", ts_asc);
 
     // Test DESC ordering
-    let results_desc = ctx.fetch::<EventView>("name = 'chat-main' AND active = true ORDER BY timestamp DESC LIMIT 20").await?;
+    let results_desc = ctx.fetch::<Event>("name = 'chat-main' AND active = true ORDER BY timestamp DESC LIMIT 20").await?;
     assert_eq!(results_desc.len(), 20, "Expected 20 events for chat-main (DESC)");
     let ts_desc = event_timestamps(&results_desc);
     assert!(ts_desc.windows(2).all(|pair| pair[0] > pair[1]), "Timestamps should be strictly decreasing: {:?}", ts_desc);
@@ -118,22 +124,22 @@ pub async fn test_i64_bool_indexing() -> Result<(), anyhow::Error> {
     .await?;
 
     // Test 1: Range query on i64 timestamp
-    let results = ctx.fetch::<EventView>("timestamp > 350").await?;
+    let results = ctx.fetch::<Event>("timestamp > 350").await?;
     assert_eq!(results.len(), 3, "Should find 3 events with timestamp > 350");
 
     // Test 2: Query by bool field (equality)
-    let active_results = ctx.fetch::<EventView>("active = true").await?;
+    let active_results = ctx.fetch::<Event>("active = true").await?;
     assert_eq!(active_results.len(), 3, "Should find 3 active events");
 
-    let inactive_results = ctx.fetch::<EventView>("active = false").await?;
+    let inactive_results = ctx.fetch::<Event>("active = false").await?;
     assert_eq!(inactive_results.len(), 3, "Should find 3 inactive events");
 
     // Test 3: Compound query (bool AND i64 range)
-    let results = ctx.fetch::<EventView>("active = true AND timestamp >= 200").await?;
+    let results = ctx.fetch::<Event>("active = true AND timestamp >= 200").await?;
     assert_eq!(results.len(), 2, "Should find 2 active events with timestamp >= 200");
 
     // Test 4: ORDER BY timestamp DESC
-    let results = ctx.fetch::<EventView>("timestamp > 0 ORDER BY timestamp DESC LIMIT 3").await?;
+    let results = ctx.fetch::<Event>("timestamp > 0 ORDER BY timestamp DESC LIMIT 3").await?;
     assert_eq!(results.len(), 3, "Should return 3 most recent events");
     assert!(results[0].timestamp()? > results[1].timestamp()?, "Timestamps should be in descending order");
     assert!(results[1].timestamp()? > results[2].timestamp()?, "Timestamps should be in descending order");
@@ -142,7 +148,7 @@ pub async fn test_i64_bool_indexing() -> Result<(), anyhow::Error> {
     // Query: timestamp > 200 AND (active = true OR name = 'Event0')
     // - timestamp > 200 uses index (returns Event2, Event3, Event4, Event5)
     // - (active = true OR name = 'Event0') is residual predicate that filters to Event2, Event4
-    let results = ctx.fetch::<EventView>("timestamp > 200 AND (active = true OR name = 'Event0')").await?;
+    let results = ctx.fetch::<Event>("timestamp > 200 AND (active = true OR name = 'Event0')").await?;
     assert_eq!(results.len(), 2, "Should find 2 active events with timestamp > 200: Event2, Event4");
 
     // Cleanup
@@ -169,11 +175,11 @@ pub async fn test_large_i64_timestamp() -> Result<(), anyhow::Error> {
     .await?;
 
     // Range query spanning the number/string threshold
-    let results = ctx.fetch::<EventView>("timestamp > 9007199254740990").await?;
+    let results = ctx.fetch::<Event>("timestamp > 9007199254740990").await?;
     assert_eq!(results.len(), 3, "Should find 3 events after threshold");
 
     // Verify ordering is maintained across threshold
-    let all_results = ctx.fetch::<EventView>("timestamp > 0 ORDER BY timestamp ASC").await?;
+    let all_results = ctx.fetch::<Event>("timestamp > 0 ORDER BY timestamp ASC").await?;
     assert_eq!(all_results.len(), 4);
     for i in 0..3 {
         assert!(all_results[i].timestamp()? < all_results[i + 1].timestamp()?, "Timestamps should be in ascending order");
@@ -191,7 +197,7 @@ pub async fn test_equality_prefix_edge_cases() -> Result<(), anyhow::Error> {
     // This should create an open-ended range, not a closed one
     create_events(&ctx, vec![("alpha", 100, true), ("alpha", 200, true), ("alpha", 300, true), ("bravo", 100, true)]).await?;
 
-    let results = ctx.fetch::<EventView>("name = 'alpha' ORDER BY timestamp DESC LIMIT 2").await?;
+    let results = ctx.fetch::<Event>("name = 'alpha' ORDER BY timestamp DESC LIMIT 2").await?;
     assert_eq!(results.len(), 2, "Single equality prefix should work with DESC");
     assert_eq!(event_timestamps(&results), vec![300, 200]);
 
@@ -199,11 +205,11 @@ pub async fn test_equality_prefix_edge_cases() -> Result<(), anyhow::Error> {
     // Create events where active=true is followed by other data
     create_events(&ctx, vec![("charlie", 1000, false), ("charlie", 2000, true), ("charlie", 3000, true)]).await?;
 
-    let true_results = ctx.fetch::<EventView>("name = 'charlie' AND active = true ORDER BY timestamp DESC").await?;
+    let true_results = ctx.fetch::<Event>("name = 'charlie' AND active = true ORDER BY timestamp DESC").await?;
     assert_eq!(true_results.len(), 2, "Should find exactly 2 true records");
     assert_eq!(event_timestamps(&true_results), vec![3000, 2000]);
 
-    let false_results = ctx.fetch::<EventView>("name = 'charlie' AND active = false ORDER BY timestamp DESC").await?;
+    let false_results = ctx.fetch::<Event>("name = 'charlie' AND active = false ORDER BY timestamp DESC").await?;
     assert_eq!(false_results.len(), 1, "Should find exactly 1 false record");
     assert_eq!(event_timestamps(&false_results), vec![1000]);
 
@@ -214,24 +220,24 @@ pub async fn test_equality_prefix_edge_cases() -> Result<(), anyhow::Error> {
     )
     .await?;
 
-    let neg_results = ctx.fetch::<EventView>("name = 'delta' AND active = true ORDER BY timestamp DESC LIMIT 3").await?;
+    let neg_results = ctx.fetch::<Event>("name = 'delta' AND active = true ORDER BY timestamp DESC LIMIT 3").await?;
     assert_eq!(neg_results.len(), 3, "Should handle negative timestamps");
     assert_eq!(event_timestamps(&neg_results), vec![100, 0, -100]);
 
-    let neg_asc = ctx.fetch::<EventView>("name = 'delta' AND active = true ORDER BY timestamp ASC LIMIT 3").await?;
+    let neg_asc = ctx.fetch::<Event>("name = 'delta' AND active = true ORDER BY timestamp ASC LIMIT 3").await?;
     assert_eq!(event_timestamps(&neg_asc), vec![-300, -200, -100]);
 
     // Test 4: Zero values
     create_events(&ctx, vec![("echo", 0, false), ("echo", 0, true), ("echo", 1, false), ("echo", 1, true)]).await?;
 
-    let zero_false = ctx.fetch::<EventView>("name = 'echo' AND timestamp = 0 AND active = false").await?;
+    let zero_false = ctx.fetch::<Event>("name = 'echo' AND timestamp = 0 AND active = false").await?;
     assert_eq!(zero_false.len(), 1, "Should find zero timestamp with false");
 
-    let zero_true = ctx.fetch::<EventView>("name = 'echo' AND timestamp = 0 AND active = true").await?;
+    let zero_true = ctx.fetch::<Event>("name = 'echo' AND timestamp = 0 AND active = true").await?;
     assert_eq!(zero_true.len(), 1, "Should find zero timestamp with true");
 
     // Test 5: Empty result set with bounded range
-    let empty = ctx.fetch::<EventView>("name = 'foxtrot' AND active = true ORDER BY timestamp DESC LIMIT 10").await?;
+    let empty = ctx.fetch::<Event>("name = 'foxtrot' AND active = true ORDER BY timestamp DESC LIMIT 10").await?;
     assert_eq!(empty.len(), 0, "Empty result set should work with bounded range");
 
     IndexedDBStorageEngine::cleanup(&db_name).await?;
@@ -257,7 +263,7 @@ pub async fn repeated_integer_constraints_filter_before_limit() -> Result<(), an
 
     assert_eq!(
         event_timestamps(
-            &ctx.fetch::<EventView>(
+            &ctx.fetch::<Event>(
                 "timestamp >= 9007199254740990 AND (timestamp = 9007199254740992 OR timestamp = 9007199254741000) ORDER BY timestamp"
             )
             .await?
@@ -266,10 +272,8 @@ pub async fn repeated_integer_constraints_filter_before_limit() -> Result<(), an
     );
     assert_eq!(
         event_timestamps(
-            &ctx.fetch::<EventView>(
-                "timestamp >= 9007199254740990 AND timestamp IN (9007199254740991, 9007199254740992) ORDER BY timestamp"
-            )
-            .await?
+            &ctx.fetch::<Event>("timestamp >= 9007199254740990 AND timestamp IN (9007199254740991, 9007199254740992) ORDER BY timestamp")
+                .await?
         ),
         vec![9_007_199_254_740_991, 9_007_199_254_740_992]
     );
@@ -278,19 +282,18 @@ pub async fn repeated_integer_constraints_filter_before_limit() -> Result<(), an
     // did not enforce. The conflicting equality and != exclusions must remain as residuals,
     // filtering out those rows before LIMIT is applied.
     assert_eq!(
-        event_timestamps(&ctx.fetch::<EventView>("timestamp = 9007199254740992 AND timestamp = 9007199254741000").await?),
+        event_timestamps(&ctx.fetch::<Event>("timestamp = 9007199254740992 AND timestamp = 9007199254741000").await?),
         Vec::<i64>::new()
     );
     assert_eq!(
         event_timestamps(
-            &ctx.fetch::<EventView>("timestamp >= 9007199254740990 AND timestamp != 9007199254740990 ORDER BY timestamp ASC LIMIT 2")
-                .await?
+            &ctx.fetch::<Event>("timestamp >= 9007199254740990 AND timestamp != 9007199254740990 ORDER BY timestamp ASC LIMIT 2").await?
         ),
         vec![9_007_199_254_740_991, 9_007_199_254_740_992]
     );
     assert_eq!(
         event_timestamps(
-            &ctx.fetch::<EventView>("timestamp >= 9007199254740990 AND timestamp != 9007199254741000 ORDER BY name DESC LIMIT 2").await?
+            &ctx.fetch::<Event>("timestamp >= 9007199254740990 AND timestamp != 9007199254741000 ORDER BY name DESC LIMIT 2").await?
         ),
         vec![9_007_199_254_740_992, 9_007_199_254_740_991]
     );
@@ -304,12 +307,12 @@ pub async fn repeated_string_constraints_preserve_leading_zeroes() -> Result<(),
     let (ctx, db_name) = setup_context().await?;
     create_events(&ctx, vec![("00009007199254740992", 1, true), ("9007199254740992", 2, true)]).await?;
 
-    assert_eq!(event_timestamps(&ctx.fetch::<EventView>("name = '00009007199254740992'").await?), vec![1]);
+    assert_eq!(event_timestamps(&ctx.fetch::<Event>("name = '00009007199254740992'").await?), vec![1]);
     assert_eq!(
-        event_timestamps(&ctx.fetch::<EventView>("name = '00009007199254740992' AND name = '9007199254740992'").await?),
+        event_timestamps(&ctx.fetch::<Event>("name = '00009007199254740992' AND name = '9007199254740992'").await?),
         Vec::<i64>::new()
     );
-    assert_eq!(event_timestamps(&ctx.fetch::<EventView>("name >= '00009007199254740992' AND name < '9007199254740992'").await?), vec![1]);
+    assert_eq!(event_timestamps(&ctx.fetch::<Event>("name >= '00009007199254740992' AND name < '9007199254740992'").await?), vec![1]);
 
     IndexedDBStorageEngine::cleanup(&db_name).await?;
     Ok(())
@@ -332,7 +335,7 @@ pub async fn residual_filter_precedes_mixed_direction_spill_sort() -> Result<(),
     // IndexedDB can supply the ASC prefix; the DESC suffix must be sorted in memory.
     assert_eq!(
         event_timestamps(
-            &ctx.fetch::<EventView>(
+            &ctx.fetch::<Event>(
                 "name = 'group' AND timestamp >= 9007199254740990 AND timestamp != 9007199254741000 \
                  ORDER BY active ASC, timestamp DESC LIMIT 2"
             )

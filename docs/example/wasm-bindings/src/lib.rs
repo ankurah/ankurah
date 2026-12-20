@@ -20,7 +20,7 @@ async fn initialize_client_impl(server_url: &str) -> Result<()> {
     node.wait_ready().await?;
 
     let context = node.context(DEFAULT_CONTEXT)?;
-    let _albums = context.query::<ankurah_doc_example_model::AlbumView>("year > 1985")?;
+    let _albums = context.query::<ankurah_doc_example_model::Album>("year > 1985")?;
     // liaison end
 
     *CONTEXT.lock().unwrap() = Some(context);

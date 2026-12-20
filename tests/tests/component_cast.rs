@@ -11,7 +11,7 @@ use ankurah::{Component, View};
 #[tokio::test]
 async fn cast_sees_the_entity_through_another_component_it_has() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
-    let task = f.ctx.get::<TaskView>(f.id("ada")).await?;
+    let task = f.ctx.get::<Task>(f.id("ada")).await?;
     let assignment: AssignmentView = task.cast()?;
     assert_eq!(assignment.assignee()?, "ada");
     assert_eq!(task.entity(), assignment.entity(), "the cast view holds the same entity");

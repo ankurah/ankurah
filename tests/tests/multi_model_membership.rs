@@ -17,8 +17,8 @@ async fn local_and_remote_commits_preserve_plural_membership() -> anyhow::Result
     let album_model = ctx.resolve_model_id::<Album>().await?;
     let pet_model = ctx.resolve_model_id::<Pet>().await?;
     assert_eq!(Pet::descriptor().bind_local(&node.catalog, epoch)?, pet_model);
-    let albums = ctx.query_wait::<AlbumView>("name = 'Shared entity'").await?;
-    let pets = ctx.query_wait::<PetView>("true").await?;
+    let albums = ctx.query_wait::<Album>("name = 'Shared entity'").await?;
+    let pets = ctx.query_wait::<Pet>("true").await?;
 
     let trx = ctx.begin();
     let entity_id = trx.create(&Album { name: "Shared entity".into(), year: "2026".into() }).await?.id();
@@ -26,11 +26,11 @@ async fn local_and_remote_commits_preserve_plural_membership() -> anyhow::Result
     assert_eq!(albums.peek().iter().map(View::id).collect::<Vec<_>>(), vec![entity_id]);
     assert!(pets.peek().is_empty());
 
-    let readonly = ctx.get::<AlbumView>(entity_id).await?;
+    let readonly = ctx.get::<Album>(entity_id).await?;
     let trx = ctx.begin();
     for result in [
-        ctx.get::<PetView>(entity_id).await.map(|_| ()),
-        ctx.get_cached::<PetView>(entity_id).await.map(|_| ()),
+        ctx.get::<Pet>(entity_id).await.map(|_| ()),
+        ctx.get_cached::<Pet>(entity_id).await.map(|_| ()),
         trx.get::<Pet>(&entity_id).await.map(|_| ()),
         trx.edit::<Pet>(readonly.entity()).map(|_| ()),
     ] {
@@ -89,8 +89,8 @@ async fn local_and_remote_commits_preserve_plural_membership() -> anyhow::Result
     let client = ephemeral_sled_setup().await?;
     let _connection = LocalProcessConnection::new(&node, &client).await?;
     let client_ctx = client.context_async(DEFAULT_CONTEXT).await?;
-    let client_albums = client_ctx.query_wait::<AlbumView>(nocache("name = 'Shared entity'")?).await?;
-    let client_pets = client_ctx.query_wait::<PetView>(nocache("name = 'Nori' AND age = '3'")?).await?;
+    let client_albums = client_ctx.query_wait::<Album>(nocache("name = 'Shared entity'")?).await?;
+    let client_pets = client_ctx.query_wait::<Pet>(nocache("name = 'Nori' AND age = '3'")?).await?;
     assert_eq!(client_albums.peek().iter().map(View::id).collect::<Vec<_>>(), vec![entity_id]);
     assert_eq!(client_pets.peek().iter().map(View::id).collect::<Vec<_>>(), vec![entity_id]);
 

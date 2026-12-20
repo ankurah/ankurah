@@ -68,7 +68,7 @@ async fn artist_with_label() -> anyhow::Result<ArtistView> {
     artist.add_components(Label { text: "Indie".into() }).await?;
     let id = artist.id();
     trx.commit().await?;
-    Ok(ctx.get::<ArtistView>(id).await?)
+    Ok(ctx.get::<Artist>(id).await?)
 }
 
 #[tokio::test]
@@ -112,8 +112,8 @@ async fn album_and_artist() -> anyhow::Result<(ankurah::Context, AlbumView, Arti
     let artist_id = trx.create(&Artist { name: "Muse".into() }).await?.id();
     let album_id = trx.create(&Album { name: "Absolution".into(), artist: artist_id.into() }).await?.id();
     trx.commit().await?;
-    let album = ctx.get::<AlbumView>(album_id).await?;
-    let artist = ctx.get::<ArtistView>(artist_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
+    let artist = ctx.get::<Artist>(artist_id).await?;
     Ok((ctx, album, artist))
 }
 
@@ -161,8 +161,8 @@ async fn a_view_tuple_must_share_one_entity_and_transaction_before_writing() -> 
     setup.commit().await?;
 
     let writer = writer();
-    let artist = ctx.get::<ArtistView>(id).await?;
-    let mixed = (artist.clone(), ctx.get::<LabelView>(other).await?);
+    let artist = ctx.get::<Artist>(id).await?;
+    let mixed = (artist.clone(), ctx.get::<Label>(other).await?);
     assert!(matches!(writer.insert_entry_point(&mixed).await, Err(ConversionError::MixedEntities)));
 
     let trx = ctx.begin();
@@ -198,10 +198,10 @@ async fn saving_an_anonymous_entity_creates_one_entity_with_every_selected_compo
     assert_eq!((artist.name()?, label.text()?), ("Muse".into(), "Indie".into()));
     let id = artist.id();
     assert_eq!(label.id(), id);
-    assert!(matches!(ctx.get::<ArtistView>(id).await, Err(RetrievalError::EntityNotFound(_))), "save does not commit");
+    assert!(matches!(ctx.get::<Artist>(id).await, Err(RetrievalError::EntityNotFound(_))), "save does not commit");
     trx.commit().await?;
-    assert_eq!(ctx.get::<ArtistView>(id).await?.name()?, "Muse");
-    assert_eq!(ctx.get::<LabelView>(id).await?.text()?, "Indie");
+    assert_eq!(ctx.get::<Artist>(id).await?.name()?, "Muse");
+    assert_eq!(ctx.get::<Label>(id).await?.text()?, "Indie");
     Ok(())
 }
 
@@ -223,7 +223,7 @@ async fn saving_a_live_view_uses_its_latest_verified_values() -> anyhow::Result<
     let saved = incoming.save(&trx).await?;
     let id = saved.id();
     trx.commit().await?;
-    assert_eq!(ctx.get::<ArtistView>(id).await?.name()?, "Muse");
+    assert_eq!(ctx.get::<Artist>(id).await?.name()?, "Muse");
     Ok(())
 }
 
@@ -249,9 +249,9 @@ async fn saving_an_existing_entity_leaves_incoming_values_to_the_callback() -> a
     let trx = full.begin();
     let name = incoming.cast::<Artist>()?.name()?;
     incoming.save_with::<Artist>(&trx, |artist| Ok(artist.edit(&trx)?.name()?.replace(&name)?)).await?;
-    assert_eq!(full.get::<ArtistView>(id).await?.name()?, "Muse", "save does not commit");
+    assert_eq!(full.get::<Artist>(id).await?.name()?, "Muse", "save does not commit");
     trx.commit().await?;
-    assert_eq!(full.get::<ArtistView>(id).await?.name()?, "Incoming");
+    assert_eq!(full.get::<Artist>(id).await?.name()?, "Incoming");
     Ok(())
 }
 
@@ -284,9 +284,9 @@ async fn save_refuses_missing_entities_and_components_and_denied_creation() -> a
     let denied = artist.save(&restricted).await;
     assert!(matches!(denied, Err(ConversionError::Mutation(MutationError::AccessDenied(_)))));
 
-    assert!(full.fetch::<AlbumView>("true").await?.is_empty(), "a refused creation stages nothing");
-    assert_eq!(full.fetch::<ArtistView>("true").await?.len(), 1, "no identity was manufactured");
-    assert!(full.get::<LabelView>(existing).await.is_err(), "no membership was added");
+    assert!(full.fetch::<Album>("true").await?.is_empty(), "a refused creation stages nothing");
+    assert_eq!(full.fetch::<Artist>("true").await?.len(), 1, "no identity was manufactured");
+    assert!(full.get::<Label>(existing).await.is_err(), "no membership was added");
     Ok(())
 }
 
@@ -305,11 +305,11 @@ async fn save_keeps_the_slot_without_importing_its_target() -> anyhow::Result<()
     let id = saved.id();
     trx.commit().await?;
 
-    let stored = ctx.get::<AlbumView>(id).await?;
+    let stored = ctx.get::<Album>(id).await?;
     assert_eq!(stored.artist()?.target(), target);
     assert!(matches!(stored.artist()?.await, Err(RetrievalError::UnresolvedReference(t)) if t == target));
     assert_eq!(album.artist()?.await?.name()?, "Muse");
-    assert!(ctx.fetch::<ArtistView>("true").await?.is_empty());
+    assert!(ctx.fetch::<Artist>("true").await?.is_empty());
     Ok(())
 }
 
@@ -346,7 +346,7 @@ async fn save_callbacks_edit_the_callers_pending_state_and_return_updated_views(
         assert_eq!(second.name()?, "Second edit");
         assert_eq!(first.name()?, "Second edit", "both returned Views follow the transaction");
         trx.commit().await?;
-        assert_eq!(ctx.get::<ArtistView>(id).await?.name()?, "Second edit");
+        assert_eq!(ctx.get::<Artist>(id).await?.name()?, "Second edit");
     }
     Ok(())
 }
@@ -390,7 +390,7 @@ async fn existing_save_checks_required_memberships_before_invoking_the_callback(
         Err(ConversionError::Stream(StreamError::NotUnderstood(_)))
     ));
     trx.commit().await?;
-    assert_eq!(ctx.get::<ArtistView>(id).await?.name()?, "Original");
+    assert_eq!(ctx.get::<Artist>(id).await?.name()?, "Original");
     Ok(())
 }
 
@@ -408,8 +408,8 @@ async fn duplicate_component_selection_does_not_initialize_text_twice_or_stage_a
         Err(ConversionError::Mutation(MutationError::DuplicateComponent(_)))
     ));
     trx.commit().await?;
-    assert_eq!(ctx.get::<LabelView>(unrelated).await?.text()?, "Keep this");
-    assert!(ctx.fetch::<ArtistView>("true").await?.is_empty());
+    assert_eq!(ctx.get::<Label>(unrelated).await?.text()?, "Keep this");
+    assert!(ctx.fetch::<Artist>("true").await?.is_empty());
     Ok(())
 }
 
@@ -422,7 +422,7 @@ async fn inserting_a_view_uses_the_source_nodes_ids_even_after_registration_else
     let trx = ctx.begin();
     let id = trx.create(&LocalArtist { name: "Muse".into() }).await?.id();
     trx.commit().await?;
-    let artist = ctx.get::<LocalArtistView>(id).await?;
+    let artist = ctx.get::<LocalArtist>(id).await?;
     let epoch = artist.node_epoch();
     let descriptor = LocalArtist::descriptor();
     let model = descriptor.component_id(epoch)?;
@@ -468,7 +468,7 @@ async fn a_view_tuple_carries_the_bindings_of_every_component() -> anyhow::Resul
     let id = artist.id();
     trx.commit().await?;
 
-    let artist = ctx.get::<LocalArtistView>(id).await?;
+    let artist = ctx.get::<LocalArtist>(id).await?;
     let views = artist.cast::<(LocalArtistView, LocalLabelView)>()?;
     let writer = writer();
     writer.insert_entry_point(&views).await?;
@@ -505,7 +505,7 @@ async fn registered_components_support_live_traversal_and_save() -> anyhow::Resu
     let trx = ctx.begin();
     let saved = artist.save_with::<LocalArtist>(&trx, never).await?;
     trx.commit().await?;
-    assert_eq!(ctx.get::<LocalArtistView>(saved.id()).await?.name()?, "Radiohead");
+    assert_eq!(ctx.get::<LocalArtist>(saved.id()).await?.name()?, "Radiohead");
     Ok(())
 }
 
@@ -517,8 +517,8 @@ async fn inserting_core_and_reader_views_preserves_ids_and_registered_references
     let artist_id = trx.create(&LocalArtist { name: "Muse".into() }).await?.id();
     let album_id = trx.create(&LocalAlbum { artist: artist_id.into() }).await?.id();
     trx.commit().await?;
-    let artist = ctx.get::<LocalArtistView>(artist_id).await?;
-    let album = ctx.get::<LocalAlbumView>(album_id).await?;
+    let artist = ctx.get::<LocalArtist>(artist_id).await?;
+    let album = ctx.get::<LocalAlbum>(album_id).await?;
     let source = writer();
     source.insert(&artist).await?;
     source.insert_entry_point(&album).await?;

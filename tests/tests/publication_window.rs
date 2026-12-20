@@ -88,7 +88,7 @@ async fn heard(writer: Writer, concurrent_query: bool) -> Result<Heard> {
         Writer::Local => ctx_d.clone(),
     };
 
-    let watching = ctx_d.query_wait::<AlbumView>("year = '2020'").await?;
+    let watching = ctx_d.query_wait::<Album>("year = '2020'").await?;
     let (changes, _guard) = record(&watching);
 
     let create = tokio::spawn(async move {
@@ -100,7 +100,7 @@ async fn heard(writer: Writer, concurrent_query: bool) -> Result<Heard> {
     // Held until the publication, so that the entity it loaded stays resident.
     let _loaded = if concurrent_query {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let loaded = ctx_d.query_wait::<AlbumView>("name = 'the question'").await?;
+        let loaded = ctx_d.query_wait::<Album>("name = 'the question'").await?;
         assert_eq!(names(&loaded)?, ["the question"], "the second query ran before the storage commit, missing the window");
         assert_eq!(*changes.lock().unwrap(), Vec::<Change>::new(), "the publication came before the second query, which missed the window");
         Some(loaded)
@@ -136,18 +136,18 @@ async fn heard_edit(writer: Writer, concurrent_query: bool) -> Result<Heard> {
         id
     };
 
-    let watching = ctx_d.query_wait::<AlbumView>("year = '2020'").await?;
+    let watching = ctx_d.query_wait::<Album>("year = '2020'").await?;
     let (changes, _guard) = record(&watching);
 
     let edit = tokio::spawn(async move {
-        let album = ctx_w.get::<AlbumView>(id).await?;
+        let album = ctx_w.get::<Album>(id).await?;
         let trx = ctx_w.begin();
         album.edit(&trx)?.name()?.replace("the answer")?;
         Ok::<_, anyhow::Error>(trx.commit_and_return_events().await?)
     });
     let _loaded = if concurrent_query {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let loaded = ctx_d.query_wait::<AlbumView>("name = 'the answer'").await?;
+        let loaded = ctx_d.query_wait::<Album>("name = 'the answer'").await?;
         assert_eq!(names(&loaded)?, ["the answer"], "the second query ran before the storage commit, missing the window");
         assert_eq!(*changes.lock().unwrap(), Vec::<Change>::new(), "the publication came before the second query, which missed the window");
         Some(loaded)

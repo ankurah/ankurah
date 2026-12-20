@@ -11,7 +11,7 @@ use anyhow::Result;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use common::{Record, RecordView};
+use common::Record;
 
 /// Forge a Record LWW event setting `title`, parented on the given clock.
 fn forge_title_event(title_prop: proto::PropertyId, entity_id: proto::EntityId, parent: proto::Clock, title: &str) -> proto::Event {
@@ -51,7 +51,7 @@ async fn test_event_only_multi_event_wire_order_is_untrusted() -> Result<()> {
     let ctx_s = server.context_async(c).await?;
     let ctx_c = client.context_async(c).await?;
 
-    let _relay_context = ctx_c.query_wait::<RecordView>("true").await?;
+    let _relay_context = ctx_c.query_wait::<Record>("true").await?;
 
     let rec_id = {
         let trx = ctx_s.begin();
@@ -60,7 +60,7 @@ async fn test_event_only_multi_event_wire_order_is_untrusted() -> Result<()> {
         trx.commit().await?;
         id
     };
-    let view = ctx_c.get::<RecordView>(rec_id).await?;
+    let view = ctx_c.get::<Record>(rec_id).await?;
     assert_eq!(view.title().unwrap(), "t0");
 
     let title_prop = common::resolved_prop(&server, Record::descriptor(), "title");
@@ -128,7 +128,7 @@ async fn test_event_only_unknown_entity_does_not_poison_batch() -> Result<()> {
 
     // A live subscription (to anything) establishes the relay context that
     // apply_updates requires for this peer. Held for the test's duration.
-    let _relay_context = ctx_c.query_wait::<RecordView>("true").await?;
+    let _relay_context = ctx_c.query_wait::<Record>("true").await?;
 
     // Two records created on the server; the client materializes them at
     // their creation heads and holds them resident.
@@ -140,8 +140,8 @@ async fn test_event_only_unknown_entity_does_not_poison_batch() -> Result<()> {
         trx.commit().await?;
         ids
     };
-    let view_a = ctx_c.get::<RecordView>(a_id).await?;
-    let view_b = ctx_c.get::<RecordView>(b_id).await?;
+    let view_a = ctx_c.get::<Record>(a_id).await?;
+    let view_b = ctx_c.get::<Record>(b_id).await?;
     assert_eq!(view_a.title().unwrap(), "a0");
     assert_eq!(view_b.title().unwrap(), "b0");
 
@@ -187,7 +187,7 @@ async fn test_event_only_unknown_entity_does_not_poison_batch() -> Result<()> {
     // The speculative empty-head resident for the unknown entity was evicted:
     // a phantom resident would satisfy get() with an empty-state view, while
     // eviction forces a retrieval attempt that fails (server never had it).
-    let phantom = ctx_c.get::<RecordView>(unknown_id).await;
+    let phantom = ctx_c.get::<Record>(unknown_id).await;
     assert!(phantom.is_err(), "phantom empty-head resident must be evicted, got {phantom:?}");
 
     Ok(())

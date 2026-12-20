@@ -5,8 +5,7 @@ mod common;
 use ankurah::{policy::DEFAULT_CONTEXT as c, proto, View};
 use anyhow::Result;
 use common::{
-    durable_sled_setup, ephemeral_sled_setup, GatedConnection, MessageGate, Node, PermissiveAgent, Record, RecordView, SledStorageEngine,
-    StorageEngine,
+    durable_sled_setup, ephemeral_sled_setup, GatedConnection, MessageGate, Node, PermissiveAgent, Record, SledStorageEngine, StorageEngine,
 };
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -47,7 +46,7 @@ async fn commits_stamp_from_the_head_including_after_multitip_rehydration() -> R
     let trx = ctx.begin();
     let id = trx.create(&Record { title: "t0".to_owned(), artist: "a0".to_owned() }).await?.id();
     let mut chain = trx.commit_and_return_events().await?;
-    let record = ctx.get::<RecordView>(id).await?;
+    let record = ctx.get::<Record>(id).await?;
     let stale = ctx.begin();
     record.edit(&stale)?.artist()?.set(&"stale".to_owned())?;
     for title in ["t1", "t2"] {
@@ -65,7 +64,7 @@ async fn commits_stamp_from_the_head_including_after_multitip_rehydration() -> R
     drop(record);
     assert!(node.get_resident_entity(id).is_none(), "the entity must actually be evicted");
     let reads_before = storage.reads.load(Ordering::SeqCst);
-    let record = ctx.get::<RecordView>(id).await?;
+    let record = ctx.get::<Record>(id).await?;
     assert_eq!(record.entity().head(), stored.head, "reload retains each tip's generation");
     assert_eq!(storage.reads.load(Ordering::SeqCst), reads_before, "rehydration needs no event reads");
 
@@ -112,7 +111,7 @@ async fn an_ephemeral_node_stamps_an_edit_of_a_snapshot_without_fetching_its_hea
     let id = trx.create(&Record { title: "t0".to_owned(), artist: "a0".to_owned() }).await?.id();
     trx.commit().await?;
     let genesis = proto::EventId::from(id.to_bytes());
-    let record = client_ctx.get::<RecordView>(id).await?;
+    let record = client_ctx.get::<Record>(id).await?;
     assert!(client.storage.get_events(vec![genesis.clone()]).await?.is_empty(), "a snapshot brings no events");
     let snapshot = client.storage.get_state(id).await?.payload.state;
     assert_eq!(snapshot.head, proto::Clock::genesis(genesis.clone()));
@@ -136,15 +135,15 @@ async fn an_ephemeral_node_admits_an_honest_update_over_parents_it_does_not_hold
     let server_ctx = server.context_async(c).await?;
     let client_ctx = client.context_async(c).await?;
     // A standing query with the server lets the client accept pushed updates from it.
-    let _relay = client_ctx.query_wait::<RecordView>("title = 'no-such-title'").await?;
+    let _relay = client_ctx.query_wait::<Record>("title = 'no-such-title'").await?;
 
     let trx = server_ctx.begin();
     let id = trx.create(&Record { title: "t0".to_owned(), artist: "a0".to_owned() }).await?.id();
     trx.commit().await?;
     let genesis = proto::EventId::from(id.to_bytes());
-    let record = client_ctx.get::<RecordView>(id).await?;
+    let record = client_ctx.get::<Record>(id).await?;
     let trx = server_ctx.begin();
-    server_ctx.get::<RecordView>(id).await?.edit(&trx)?.title()?.set(&"t1".to_owned())?;
+    server_ctx.get::<Record>(id).await?.edit(&trx)?.title()?.set(&"t1".to_owned())?;
     let update = trx.commit_and_return_events().await?.remove(0);
     assert_eq!(update.parent, proto::Clock::genesis(genesis.clone()));
 

@@ -43,7 +43,7 @@ async fn create_products(ctx: &ankurah::Context, products: Vec<(&str, &str, i64,
 }
 
 async fn fetch_products(ctx: &ankurah::Context, query: &str) -> Result<Vec<ProductView>, anyhow::Error> {
-    ctx.fetch::<ProductView>(query).await.map_err(Into::into)
+    ctx.fetch::<Product>(query).await.map_err(Into::into)
 }
 
 // ============================================================================

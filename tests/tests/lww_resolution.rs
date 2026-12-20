@@ -27,7 +27,7 @@ async fn test_deeper_branch_wins() -> Result<()> {
         id
     };
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
 
     // Create two concurrent transactions from A
     let trx_shallow = ctx.begin();
@@ -45,7 +45,7 @@ async fn test_deeper_branch_wins() -> Result<()> {
 
     // Now extend the deep branch: D sets title at depth 2
     // We need to get a fresh view that sees C
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     let trx_deep2 = ctx.begin();
     record.edit(&trx_deep2)?.title()?.set(&"Deep-2".to_owned())?;
     dag.enumerate(trx_deep2.commit_and_return_events().await?); // D
@@ -68,7 +68,7 @@ async fn test_deeper_branch_wins() -> Result<()> {
 
     // D is at depth 2 (via C), B is at depth 1
     // D's value should win because it's deeper
-    let final_record = ctx.get::<RecordView>(record_id).await?;
+    let final_record = ctx.get::<Record>(record_id).await?;
     assert_eq!(final_record.title().unwrap(), "Deep-2", "Deeper event (D at depth 2) should win over shallower (B at depth 1)");
 
     Ok(())
@@ -92,21 +92,21 @@ async fn test_sequential_writes_last_wins() -> Result<()> {
     };
 
     // Build chain: A -> B -> C -> D with multiple title writes
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     {
         let trx = ctx.begin();
         record.edit(&trx)?.title()?.set(&"Title-B".to_owned())?; // B
         dag.enumerate(trx.commit_and_return_events().await?);
     }
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     {
         let trx = ctx.begin();
         record.edit(&trx)?.artist()?.set(&"Artist-C".to_owned())?; // C (different property)
         dag.enumerate(trx.commit_and_return_events().await?);
     }
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     {
         let trx = ctx.begin();
         record.edit(&trx)?.title()?.set(&"Title-D".to_owned())?; // D
@@ -123,7 +123,7 @@ async fn test_sequential_writes_last_wins() -> Result<()> {
     });
 
     // D is the latest, so its title value wins
-    let final_record = ctx.get::<RecordView>(record_id).await?;
+    let final_record = ctx.get::<Record>(record_id).await?;
     assert_eq!(final_record.title().unwrap(), "Title-D", "Latest write should win");
 
     Ok(())
@@ -146,7 +146,7 @@ async fn test_lexicographic_tiebreak() -> Result<()> {
         id
     };
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
 
     // Two concurrent transactions, both modifying title (same depth from A)
     let trx1 = ctx.begin();
@@ -171,7 +171,7 @@ async fn test_lexicographic_tiebreak() -> Result<()> {
     let b_id = dag.id('B').unwrap();
     let c_id = dag.id('C').unwrap();
 
-    let final_title = ctx.get::<RecordView>(record_id).await?.title().unwrap();
+    let final_title = ctx.get::<Record>(record_id).await?.title().unwrap();
 
     if b_id > c_id {
         assert_eq!(final_title, "Title-B", "B has higher EventId, should win");
@@ -199,7 +199,7 @@ async fn test_per_property_concurrent_writes() -> Result<()> {
         id
     };
 
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
 
     // Create two concurrent transactions BEFORE committing either
     // Both fork from A
@@ -230,12 +230,12 @@ async fn test_per_property_concurrent_writes() -> Result<()> {
 
     // Both properties should have their respective values
     // (no conflict since different properties)
-    let final_record = ctx.get::<RecordView>(record_id).await?;
+    let final_record = ctx.get::<Record>(record_id).await?;
     assert_eq!(final_record.title().unwrap(), "Branch1-Title");
     assert_eq!(final_record.artist().unwrap(), "Branch2-Artist");
 
     // Now create a merge event D
-    let record = ctx.get::<RecordView>(record_id).await?;
+    let record = ctx.get::<Record>(record_id).await?;
     let trx = ctx.begin();
     record.edit(&trx)?.title()?.set(&"Merged-Title".to_owned())?;
     dag.enumerate(trx.commit_and_return_events().await?); // D
@@ -255,7 +255,7 @@ async fn test_per_property_concurrent_writes() -> Result<()> {
         D => [B, C],
     });
 
-    let final_record = ctx.get::<RecordView>(record_id).await?;
+    let final_record = ctx.get::<Record>(record_id).await?;
     assert_eq!(final_record.title().unwrap(), "Merged-Title");
     assert_eq!(final_record.artist().unwrap(), "Branch2-Artist");
 
@@ -280,7 +280,7 @@ async fn test_lww_order_independence() -> Result<()> {
             id
         };
 
-        let record = ctx.get::<RecordView>(record_id).await?;
+        let record = ctx.get::<Record>(record_id).await?;
 
         // Create concurrent updates
         let trx1 = ctx.begin();
@@ -293,7 +293,7 @@ async fn test_lww_order_independence() -> Result<()> {
         dag.enumerate(trx2.commit_and_return_events().await?);
 
         // The winner should be consistent based on EventId comparison
-        let final_title = ctx.get::<RecordView>(record_id).await?.title().unwrap();
+        let final_title = ctx.get::<Record>(record_id).await?.title().unwrap();
         assert!(final_title == "Value1" || final_title == "Value2", "Title should be one of the set values, got: {}", final_title);
     }
 

@@ -46,7 +46,7 @@ async fn test_jwt_agent_single_durable_node() -> anyhow::Result<()> {
     let _post = trx.create(&Post { title: "Hello World".into(), body: "First post!".into() }).await?;
     trx.commit().await?;
 
-    let results = context.fetch::<PostView>("title = 'Hello World'").await?;
+    let results = context.fetch::<Post>("title = 'Hello World'").await?;
     assert_eq!(results.len(), 1);
 
     Ok(())
@@ -172,10 +172,10 @@ async fn test_read_scope_denies_direct_get_for_out_of_scope_resident_entity() ->
     let token = keys.sign(&claims, Duration::from_hours(1))?;
     let context = node.context_async(JwtContext::from_claims(claims, token)).await?;
 
-    let allowed = context.get::<ScopedRecordView>(allowed_record_id).await?;
+    let allowed = context.get::<ScopedRecord>(allowed_record_id).await?;
     assert_eq!(allowed.label().unwrap(), "allowed");
 
-    let denied = context.get::<ScopedRecordView>(denied_record_id).await;
+    let denied = context.get::<ScopedRecord>(denied_record_id).await;
     assert!(denied.is_err(), "direct get must deny resident rows outside the JWT account claim");
 
     Ok(())
@@ -269,7 +269,7 @@ async fn test_jwt_agent_durable_ephemeral_pair() -> anyhow::Result<()> {
     let editor_ctx2 = JwtContext::from_claims(editor_claims2, editor_token2);
     let ctx2 = node2.context_async(editor_ctx2).await?;
 
-    let results = ctx2.fetch::<PostView>("title = 'Cross-Node Post'").await.map_err(|error| anyhow::anyhow!("first fetch: {error:?}"))?;
+    let results = ctx2.fetch::<Post>("title = 'Cross-Node Post'").await.map_err(|error| anyhow::anyhow!("first fetch: {error:?}"))?;
     assert_eq!(results.len(), 1);
 
     let fetched = &results[0];
@@ -311,7 +311,7 @@ async fn test_jwt_check_request_roundtrip() -> anyhow::Result<()> {
     let ctx_n1 = JwtContext::from_claims(editor_claims_n1, token_n1);
     let ctx1 = node1.context_async(ctx_n1).await?;
 
-    let results = ctx1.fetch::<PostView>("title = 'From Ephemeral'").await?;
+    let results = ctx1.fetch::<Post>("title = 'From Ephemeral'").await?;
     assert_eq!(results.len(), 1);
 
     Ok(())
@@ -371,7 +371,7 @@ async fn test_root_context_bypasses_all_policy_checks() -> anyhow::Result<()> {
     let _post = trx.create(&Post { title: "Root Post".into(), body: "Created by root".into() }).await?;
     trx.commit().await?;
 
-    let results = context.fetch::<PostView>("title = 'Root Post'").await?;
+    let results = context.fetch::<Post>("title = 'Root Post'").await?;
     assert_eq!(results.len(), 1);
 
     Ok(())

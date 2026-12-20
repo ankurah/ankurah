@@ -89,7 +89,7 @@ async fn test_json_property_storage_and_simple_query() -> Result<()> {
     }
 
     // Simple query - should work
-    let tracks: Vec<TrackView> = ctx.fetch("name = 'Test Track'").await?;
+    let tracks = ctx.fetch::<Track>("name = 'Test Track'").await?;
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].name().unwrap(), "Test Track");
 
@@ -137,7 +137,7 @@ async fn test_json_path_query_string_equality() -> Result<()> {
     }
 
     // First verify the data was stored correctly with a simple query
-    let all_tracks: Vec<TrackView> = ctx.fetch("name = 'US Track' OR name = 'UK Track'").await?;
+    let all_tracks = ctx.fetch::<Track>("name = 'US Track' OR name = 'UK Track'").await?;
     assert_eq!(all_tracks.len(), 2, "Should have stored both tracks");
 
     // Verify the JSON data is accessible
@@ -149,7 +149,7 @@ async fn test_json_path_query_string_equality() -> Result<()> {
     // Query by JSON path
     // The licensing column should have been created during materialization
     // This query uses json_extract() which should work with BLOB JSONB columns
-    let us_tracks: Vec<TrackView> = ctx.fetch("licensing.territory = 'US'").await?;
+    let us_tracks = ctx.fetch::<Track>("licensing.territory = 'US'").await?;
 
     assert_eq!(us_tracks.len(), 1, "Should find one track with territory = 'US'");
     assert_eq!(us_tracks[0].name().unwrap(), "US Track");
@@ -180,7 +180,7 @@ async fn test_json_path_query_numeric_comparison() -> Result<()> {
     }
 
     // Query with numeric comparison
-    let long_tracks: Vec<TrackView> = ctx.fetch("licensing.duration > 200").await?;
+    let long_tracks = ctx.fetch::<Track>("licensing.duration > 200").await?;
 
     assert_eq!(long_tracks.len(), 1);
     assert_eq!(long_tracks[0].name().unwrap(), "Long Track");
@@ -221,7 +221,7 @@ async fn test_json_path_nested_query() -> Result<()> {
     }
 
     // Query nested JSON path
-    let label_a_tracks: Vec<TrackView> = ctx.fetch("licensing.rights.holder = 'Label A'").await?;
+    let label_a_tracks = ctx.fetch::<Track>("licensing.rights.holder = 'Label A'").await?;
 
     assert_eq!(label_a_tracks.len(), 1);
     assert_eq!(label_a_tracks[0].name().unwrap(), "Label A Track");
@@ -245,7 +245,7 @@ async fn test_json_path_combined_with_regular_field() -> Result<()> {
     }
 
     // Combined query: regular field AND JSON path
-    let tracks: Vec<TrackView> = ctx.fetch("name = 'Track A' AND licensing.territory = 'US'").await?;
+    let tracks = ctx.fetch::<Track>("name = 'Track A' AND licensing.territory = 'US'").await?;
 
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].name().unwrap(), "Track A");
@@ -269,7 +269,7 @@ async fn test_json_path_query_with_or() -> Result<()> {
     }
 
     // Query with OR condition on JSON path
-    let tracks: Vec<TrackView> = ctx.fetch("licensing.territory = 'US' OR licensing.territory = 'UK'").await?;
+    let tracks = ctx.fetch::<Track>("licensing.territory = 'US' OR licensing.territory = 'UK'").await?;
 
     assert_eq!(tracks.len(), 2);
     let territories: Vec<String> =
@@ -299,7 +299,7 @@ async fn test_json_path_query_numeric_ordering() -> Result<()> {
     }
 
     // Query with numeric comparison - should use numeric comparison, not lexicographic
-    let high_priority_tracks: Vec<TrackView> = ctx.fetch("licensing.priority > 1").await?;
+    let high_priority_tracks = ctx.fetch::<Track>("licensing.priority > 1").await?;
 
     assert_eq!(high_priority_tracks.len(), 2);
     // Verify numeric comparison worked (not lexicographic - "3" > "10" would be true lexicographically)

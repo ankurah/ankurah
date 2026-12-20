@@ -99,7 +99,7 @@ pub async fn test_desc_inequality_no_equality_prefix() -> Result<(), anyhow::Err
 
     // Test <=
     let q = format!("timestamp <= {} ORDER BY timestamp DESC", ts_mid);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     let timestamps = log_timestamps(&results);
 
     assert_eq!(results.len(), 6, "timestamp <= mid should return 6 events (0-5)");
@@ -108,7 +108,7 @@ pub async fn test_desc_inequality_no_equality_prefix() -> Result<(), anyhow::Err
 
     // Test >=
     let q = format!("timestamp >= {} ORDER BY timestamp DESC", ts_mid);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     let timestamps = log_timestamps(&results);
 
     assert_eq!(results.len(), 5, "timestamp >= mid should return 5 events (5-9)");
@@ -117,12 +117,12 @@ pub async fn test_desc_inequality_no_equality_prefix() -> Result<(), anyhow::Err
 
     // Test <
     let q = format!("timestamp < {} ORDER BY timestamp DESC", ts_mid);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     assert_eq!(results.len(), 5, "timestamp < mid should return 5 events (0-4)");
 
     // Test >
     let q = format!("timestamp > {} ORDER BY timestamp DESC", ts_mid);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     assert_eq!(results.len(), 4, "timestamp > mid should return 4 events (6-9)");
 
     IndexedDBStorageEngine::cleanup(&db_name).await?;
@@ -151,7 +151,7 @@ pub async fn test_desc_inequality_single_equality_prefix() -> Result<(), anyhow:
 
     // Test: category = 'cat_a' AND timestamp <= mid ORDER BY timestamp DESC
     let q = format!("category = 'cat_a' AND timestamp <= {} ORDER BY timestamp DESC", ts_mid);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     let timestamps = log_timestamps(&results);
 
     assert_eq!(results.len(), 6, "Should get 6 events from cat_a with timestamp <= mid");
@@ -165,7 +165,7 @@ pub async fn test_desc_inequality_single_equality_prefix() -> Result<(), anyhow:
 
     // Test: category = 'cat_b' AND timestamp >= mid ORDER BY timestamp DESC
     let q = format!("category = 'cat_b' AND timestamp >= {} ORDER BY timestamp DESC", ts_mid);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     let timestamps = log_timestamps(&results);
 
     assert_eq!(results.len(), 5, "Should get 5 events from cat_b with timestamp >= mid");
@@ -200,7 +200,7 @@ pub async fn test_desc_inequality_two_equality_prefix_lte() -> Result<(), anyhow
 
     // Test <=
     let q = format!("room = 'room_1' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC", ts_mid);
-    let results = ctx.fetch::<MessageView>(q.as_str()).await?;
+    let results = ctx.fetch::<Message>(q.as_str()).await?;
     let timestamps = msg_timestamps(&results);
 
     assert_eq!(results.len(), 6, "Should get 6 non-deleted messages with timestamp <= mid");
@@ -243,7 +243,7 @@ pub async fn test_desc_inequality_two_equality_prefix_gte() -> Result<(), anyhow
 
     // Test >=
     let q = format!("room = 'room_1' AND deleted = false AND timestamp >= {} ORDER BY timestamp DESC", ts_mid);
-    let results = ctx.fetch::<MessageView>(q.as_str()).await?;
+    let results = ctx.fetch::<Message>(q.as_str()).await?;
     let timestamps = msg_timestamps(&results);
 
     assert_eq!(results.len(), 5, "Should get 5 messages with timestamp >= mid");
@@ -270,7 +270,7 @@ pub async fn test_range_inclusive_inclusive_desc() -> Result<(), anyhow::Error> 
     let ts_7 = TIMESTAMP_BASE + 7 * TIMESTAMP_STEP;
 
     let q = format!("timestamp >= {} AND timestamp <= {} ORDER BY timestamp DESC", ts_3, ts_7);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     let timestamps = log_timestamps(&results);
 
     assert_eq!(results.len(), 5, "Should get events 3,4,5,6,7");
@@ -295,7 +295,7 @@ pub async fn test_range_exclusive_exclusive_desc() -> Result<(), anyhow::Error> 
     let ts_7 = TIMESTAMP_BASE + 7 * TIMESTAMP_STEP;
 
     let q = format!("timestamp > {} AND timestamp < {} ORDER BY timestamp DESC", ts_3, ts_7);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     let timestamps = log_timestamps(&results);
 
     assert_eq!(results.len(), 3, "Should get events 4,5,6 only");
@@ -322,7 +322,7 @@ pub async fn test_limit_with_desc_inequality() -> Result<(), anyhow::Error> {
 
     // Get 5 most recent events with timestamp <= mid
     let q = format!("timestamp <= {} ORDER BY timestamp DESC LIMIT 5", ts_mid);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     let timestamps = log_timestamps(&results);
 
     assert_eq!(results.len(), 5, "Should get exactly 5 events");
@@ -348,7 +348,7 @@ pub async fn test_limit_with_equality_prefix_desc() -> Result<(), anyhow::Error>
 
     // Typical chat pagination: get 20 most recent messages before boundary
     let q = format!("room = 'room_1' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC LIMIT 20", ts_boundary);
-    let results = ctx.fetch::<MessageView>(q.as_str()).await?;
+    let results = ctx.fetch::<Message>(q.as_str()).await?;
     let timestamps = msg_timestamps(&results);
 
     assert_eq!(results.len(), 20, "Should get exactly 20 messages");
@@ -373,7 +373,7 @@ pub async fn test_empty_result_set_desc() -> Result<(), anyhow::Error> {
 
     // Query for timestamps before all data
     let q = format!("timestamp < {} ORDER BY timestamp DESC", TIMESTAMP_BASE - 1000);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     assert!(results.is_empty(), "Should return empty result set");
 
     IndexedDBStorageEngine::cleanup(&db_name).await?;
@@ -392,7 +392,7 @@ pub async fn test_single_result_desc() -> Result<(), anyhow::Error> {
 
     // Query for exact match
     let q = format!("timestamp >= {} AND timestamp <= {} ORDER BY timestamp DESC", ts_5, ts_5);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
 
     assert_eq!(results.len(), 1, "Should return exactly one result");
     assert_eq!(results[0].timestamp().unwrap(), ts_5);
@@ -412,12 +412,12 @@ pub async fn test_duplicate_timestamps_desc() -> Result<(), anyhow::Error> {
 
     // Query <= same_ts should get all 5
     let q = format!("timestamp <= {} ORDER BY timestamp DESC", same_ts);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     assert_eq!(results.len(), 5, "Should return all 5 duplicates");
 
     // Query < same_ts should get none
     let q = format!("timestamp < {} ORDER BY timestamp DESC", same_ts);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     assert_eq!(results.len(), 0, "Should exclude all duplicates");
 
     IndexedDBStorageEngine::cleanup(&db_name).await?;
@@ -440,7 +440,7 @@ pub async fn test_asc_ordering_with_inequality() -> Result<(), anyhow::Error> {
 
     // ASC with <=
     let q = format!("timestamp <= {} ORDER BY timestamp ASC", ts_mid);
-    let results = ctx.fetch::<LogEventView>(q.as_str()).await?;
+    let results = ctx.fetch::<LogEvent>(q.as_str()).await?;
     let timestamps = log_timestamps(&results);
 
     assert_eq!(results.len(), 6);
@@ -469,7 +469,7 @@ pub async fn test_pagination_pattern_desc() -> Result<(), anyhow::Error> {
     create_messages(&ctx, messages).await?;
 
     // Initial load: get 33 newest messages
-    let initial = ctx.fetch::<MessageView>("room = 'room_1' AND deleted = false ORDER BY timestamp DESC LIMIT 33").await?;
+    let initial = ctx.fetch::<Message>("room = 'room_1' AND deleted = false ORDER BY timestamp DESC LIMIT 33").await?;
     assert_eq!(initial.len(), 33);
     let initial_ts = msg_timestamps(&initial);
     assert_desc_order(&initial_ts, "Initial load");
@@ -482,7 +482,7 @@ pub async fn test_pagination_pattern_desc() -> Result<(), anyhow::Error> {
 
     // Pagination: expand window to get 54 total messages <= newest
     let q = format!("room = 'room_1' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC LIMIT 54", newest_ts);
-    let expanded = ctx.fetch::<MessageView>(q.as_str()).await?;
+    let expanded = ctx.fetch::<Message>(q.as_str()).await?;
 
     assert_eq!(expanded.len(), 54, "Expanded query should return 54 messages");
     let expanded_ts = msg_timestamps(&expanded);

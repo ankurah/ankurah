@@ -115,7 +115,7 @@ async fn fixture() -> Result<Fixture> {
     let ctx_c = client.context_async(c).await?;
     // A live subscription establishes the relay context apply_updates requires
     // for this peer; held for the test's duration.
-    let _relay = ctx_c.query_wait::<RecordView>("title = 'no-such-title'").await?;
+    let _relay = ctx_c.query_wait::<Record>("title = 'no-such-title'").await?;
     let model = ctx_c.resolve_model_id::<Record>().await?;
     Ok(Fixture { server, client, ctx_s, ctx_c, model, _conn, _relay })
 }
@@ -130,7 +130,7 @@ async fn seed_record(f: &Fixture, title: &str, artist: &str) -> Result<(proto::E
         trx.commit().await?;
         id
     };
-    let view = f.ctx_c.get::<RecordView>(id).await?;
+    let view = f.ctx_c.get::<Record>(id).await?;
     assert_eq!(view.title().unwrap(), title);
     Ok((id, view))
 }
@@ -413,7 +413,7 @@ async fn replay_flood_is_idempotent() -> Result<()> {
 
     // Observe reactor notifications for this entity.
     let watcher = TestWatcher::changeset();
-    let query = f.ctx_c.query_wait::<RecordView>(nocache(format!("id = '{}'", rec_id).as_str())?).await?;
+    let query = f.ctx_c.query_wait::<Record>(nocache(format!("id = '{}'", rec_id).as_str())?).await?;
     let _guard = query.subscribe(&watcher);
 
     let ev = forge_title_event(&f, rec_id, view.entity().head().clone(), "t1");
@@ -467,7 +467,7 @@ async fn forged_second_genesis_rejected_on_durable_node() -> Result<()> {
     let after = committed_event_ids(&f.server, rec_id).await?;
     assert_eq!(after.len(), before.len(), "durable node must not commit a second genesis");
     assert!(!after.contains(&alt_id), "the forged genesis must not be committed on the durable node");
-    let server_view = f.ctx_s.get::<RecordView>(rec_id).await?;
+    let server_view = f.ctx_s.get::<Record>(rec_id).await?;
     assert_eq!(server_view.title().unwrap(), "t0", "the durable entity keeps its real state");
     Ok(())
 }
@@ -517,7 +517,7 @@ async fn phantom_entity_is_evicted_on_failed_apply() -> Result<()> {
     // The phantom empty-head resident was evicted: get() forces a retrieval
     // that fails (the server never had the entity) instead of returning an
     // empty-state view.
-    let phantom = f.ctx_c.get::<RecordView>(unknown_id).await;
+    let phantom = f.ctx_c.get::<Record>(unknown_id).await;
     assert!(phantom.is_err(), "phantom empty-head resident must be evicted, got {phantom:?}");
     assert!(committed_event_ids(&f.client, unknown_id).await?.is_empty(), "nothing durable for the unknown entity");
     Ok(())

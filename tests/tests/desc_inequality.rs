@@ -146,7 +146,7 @@ async fn test_desc_inequality_no_equality_prefix() -> Result<()> {
 
     // Test <=
     let q = format!("timestamp <= {} ORDER BY timestamp DESC", ts_mid);
-    let results: Vec<SimpleEventView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<SimpleEvent>(q.as_str()).await?;
     let timestamps: Vec<i64> = results.iter().map(|e| e.timestamp().unwrap()).collect();
 
     assert_eq!(results.len(), 6, "timestamp <= mid should return 6 events (0-5)");
@@ -155,7 +155,7 @@ async fn test_desc_inequality_no_equality_prefix() -> Result<()> {
 
     // Test >=
     let q = format!("timestamp >= {} ORDER BY timestamp DESC", ts_mid);
-    let results: Vec<SimpleEventView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<SimpleEvent>(q.as_str()).await?;
     let timestamps: Vec<i64> = results.iter().map(|e| e.timestamp().unwrap()).collect();
 
     assert_eq!(results.len(), 5, "timestamp >= mid should return 5 events (5-9)");
@@ -164,12 +164,12 @@ async fn test_desc_inequality_no_equality_prefix() -> Result<()> {
 
     // Test <
     let q = format!("timestamp < {} ORDER BY timestamp DESC", ts_mid);
-    let results: Vec<SimpleEventView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<SimpleEvent>(q.as_str()).await?;
     assert_eq!(results.len(), 5, "timestamp < mid should return 5 events (0-4)");
 
     // Test >
     let q = format!("timestamp > {} ORDER BY timestamp DESC", ts_mid);
-    let results: Vec<SimpleEventView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<SimpleEvent>(q.as_str()).await?;
     assert_eq!(results.len(), 4, "timestamp > mid should return 4 events (6-9)");
 
     Ok(())
@@ -194,7 +194,7 @@ async fn test_desc_inequality_single_equality_prefix() -> Result<()> {
 
     // Test: category = 'A' AND score <= 50 ORDER BY score DESC
     let q = format!("category = 'A' AND score <= {} ORDER BY score DESC", score_mid);
-    let results: Vec<ScoredItemView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<ScoredItem>(q.as_str()).await?;
     let scores: Vec<i64> = results.iter().map(|s| s.score().unwrap()).collect();
 
     assert_eq!(results.len(), 6, "Should get 6 items with score <= 50");
@@ -206,7 +206,7 @@ async fn test_desc_inequality_single_equality_prefix() -> Result<()> {
 
     // Test: category = 'B' AND score >= 50 ORDER BY score DESC
     let q = format!("category = 'B' AND score >= {} ORDER BY score DESC", score_mid);
-    let results: Vec<ScoredItemView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<ScoredItem>(q.as_str()).await?;
     let scores: Vec<i64> = results.iter().map(|s| s.score().unwrap()).collect();
 
     assert_eq!(results.len(), 5, "Should get 5 items with score >= 50");
@@ -231,7 +231,7 @@ async fn test_desc_inequality_two_equality_prefix() -> Result<()> {
 
     // Test <=  (upper bound only in handle_desc_inequality)
     let q = format!("room = '{}' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC", room_id.to_base64(), ts_mid);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 6, "Should get 6 messages (0-5)");
@@ -241,7 +241,7 @@ async fn test_desc_inequality_two_equality_prefix() -> Result<()> {
 
     // Test >= (lower bound only in handle_desc_inequality)
     let q = format!("room = '{}' AND deleted = false AND timestamp >= {} ORDER BY timestamp DESC", room_id.to_base64(), ts_mid);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 5, "Should get 5 messages (5-9)");
@@ -276,7 +276,7 @@ async fn test_desc_inequality_three_equality_prefix() -> Result<()> {
 
     let q =
         format!("org = 'Acme' AND team = 'Engineering' AND project = 'Backend' AND priority <= {} ORDER BY priority DESC", priority_mid);
-    let results: Vec<TaskView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<Task>(q.as_str()).await?;
     let priorities: Vec<i64> = results.iter().map(|t| t.priority().unwrap()).collect();
 
     assert_eq!(results.len(), 6, "Should get 6 tasks with priority <= 50");
@@ -301,7 +301,7 @@ async fn test_operator_less_than_desc() -> Result<()> {
     let ts_5 = timestamps[5];
 
     let q = format!("room = '{}' AND deleted = false AND timestamp < {} ORDER BY timestamp DESC", room_id.to_base64(), ts_5);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 5, "< should exclude boundary (messages 0-4)");
@@ -322,7 +322,7 @@ async fn test_operator_greater_than_desc() -> Result<()> {
     let ts_5 = timestamps[5];
 
     let q = format!("room = '{}' AND deleted = false AND timestamp > {} ORDER BY timestamp DESC", room_id.to_base64(), ts_5);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 4, "> should exclude boundary (messages 6-9)");
@@ -353,7 +353,7 @@ async fn test_range_inclusive_inclusive() -> Result<()> {
         ts_3,
         ts_7
     );
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 5, "Should get messages 3,4,5,6,7");
@@ -380,7 +380,7 @@ async fn test_range_exclusive_exclusive() -> Result<()> {
         ts_3,
         ts_7
     );
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 3, "Should get messages 4,5,6 only");
@@ -407,7 +407,7 @@ async fn test_range_inclusive_exclusive() -> Result<()> {
         ts_3,
         ts_7
     );
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 4, "Should get messages 3,4,5,6");
@@ -433,7 +433,7 @@ async fn test_range_exclusive_inclusive() -> Result<()> {
         ts_3,
         ts_7
     );
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 4, "Should get messages 4,5,6,7");
@@ -456,7 +456,7 @@ async fn test_empty_result_set() -> Result<()> {
 
     let q =
         format!("room = '{}' AND deleted = false AND timestamp < {} ORDER BY timestamp DESC", room_id.to_base64(), TIMESTAMP_BASE - 1000);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
 
     assert_eq!(results.len(), 0, "Should return empty result set");
 
@@ -477,7 +477,7 @@ async fn test_single_result() -> Result<()> {
         ts_5,
         ts_5
     );
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
 
     assert_eq!(results.len(), 1, "Should return exactly one result");
     assert_eq!(results[0].timestamp().unwrap(), ts_5);
@@ -502,7 +502,7 @@ async fn test_duplicate_timestamps() -> Result<()> {
 
     // Query <= same_ts should get all 5
     let q = format!("room = '{}' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC", room_id.to_base64(), same_ts);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
 
     assert_eq!(results.len(), 5, "Should return all 5 duplicates");
     for r in &results {
@@ -511,7 +511,7 @@ async fn test_duplicate_timestamps() -> Result<()> {
 
     // Query < same_ts should get none
     let q = format!("room = '{}' AND deleted = false AND timestamp < {} ORDER BY timestamp DESC", room_id.to_base64(), same_ts);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     assert_eq!(results.len(), 0, "Should exclude all duplicates with <");
 
     Ok(())
@@ -529,18 +529,18 @@ async fn test_boundary_at_minimum() -> Result<()> {
 
     // <= min should get only the first message
     let q = format!("room = '{}' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC", room_id.to_base64(), ts_min);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].timestamp().unwrap(), ts_min);
 
     // < min should get nothing
     let q = format!("room = '{}' AND deleted = false AND timestamp < {} ORDER BY timestamp DESC", room_id.to_base64(), ts_min);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     assert_eq!(results.len(), 0);
 
     // >= min should get all
     let q = format!("room = '{}' AND deleted = false AND timestamp >= {} ORDER BY timestamp DESC", room_id.to_base64(), ts_min);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     assert_eq!(results.len(), 10);
 
     Ok(())
@@ -558,18 +558,18 @@ async fn test_boundary_at_maximum() -> Result<()> {
 
     // >= max should get only the last message
     let q = format!("room = '{}' AND deleted = false AND timestamp >= {} ORDER BY timestamp DESC", room_id.to_base64(), ts_max);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].timestamp().unwrap(), ts_max);
 
     // > max should get nothing
     let q = format!("room = '{}' AND deleted = false AND timestamp > {} ORDER BY timestamp DESC", room_id.to_base64(), ts_max);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     assert_eq!(results.len(), 0);
 
     // <= max should get all
     let q = format!("room = '{}' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC", room_id.to_base64(), ts_max);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     assert_eq!(results.len(), 10);
 
     Ok(())
@@ -590,7 +590,7 @@ async fn test_asc_ordering_not_broken() -> Result<()> {
 
     // ASC with <=
     let q = format!("room = '{}' AND deleted = false AND timestamp <= {} ORDER BY timestamp ASC", room_id.to_base64(), ts_mid);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 6);
@@ -600,7 +600,7 @@ async fn test_asc_ordering_not_broken() -> Result<()> {
 
     // ASC with >=
     let q = format!("room = '{}' AND deleted = false AND timestamp >= {} ORDER BY timestamp ASC", room_id.to_base64(), ts_mid);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 5);
@@ -622,7 +622,7 @@ async fn test_multi_column_order_by() -> Result<()> {
 
     // Mixed directions: timestamp DESC, text ASC
     let q = format!("room = '{}' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC, text ASC", room_id.to_base64(), ts_mid);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 6);
@@ -630,7 +630,7 @@ async fn test_multi_column_order_by() -> Result<()> {
 
     // Both DESC: timestamp DESC, text DESC
     let q = format!("room = '{}' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC, text DESC", room_id.to_base64(), ts_mid);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 6);
@@ -647,7 +647,7 @@ async fn test_no_inequality_just_order_by() -> Result<()> {
     let timestamps = create_messages(&ctx, room_id, 10).await?;
 
     let q = format!("room = '{}' AND deleted = false ORDER BY timestamp DESC", room_id.to_base64());
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
     let result_ts = get_timestamps(&results);
 
     assert_eq!(results.len(), 10);
@@ -678,7 +678,7 @@ async fn test_regression_pr212_desc_inequality_with_asc_prefix() -> Result<()> {
     // THE BUG: This query returned only 1 record instead of all 50 because the planner
     // checked if `room` (first column, ASC) was DESC instead of `timestamp` (inequality column, DESC)
     let q = format!("room = '{}' AND deleted = false AND timestamp <= {} ORDER BY timestamp DESC", room_id.to_base64(), newest_ts);
-    let results: Vec<TestMessageView> = ctx.fetch(q.as_str()).await?;
+    let results = ctx.fetch::<TestMessage>(q.as_str()).await?;
 
     assert_eq!(results.len(), 50, "PR #212 regression: timestamp <= newest should return ALL messages, not 1");
 

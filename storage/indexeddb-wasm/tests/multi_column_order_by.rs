@@ -73,7 +73,7 @@ pub async fn test_secondary_sort_asc_asc() -> Result<(), anyhow::Error> {
     .await?;
 
     // ORDER BY category ASC, name ASC
-    let results = ctx.fetch::<ProductView>("price > 0 ORDER BY category ASC, name ASC").await?;
+    let results = ctx.fetch::<Product>("price > 0 ORDER BY category ASC, name ASC").await?;
 
     // Books first (ASC), then Electronics
     // Within each category, names should be ASC
@@ -106,7 +106,7 @@ pub async fn test_secondary_sort_desc_desc() -> Result<(), anyhow::Error> {
     .await?;
 
     // ORDER BY category DESC, name DESC
-    let results = ctx.fetch::<ProductView>("price > 0 ORDER BY category DESC, name DESC").await?;
+    let results = ctx.fetch::<Product>("price > 0 ORDER BY category DESC, name DESC").await?;
 
     // Electronics first (DESC), then Books
     // Within each category, names should be DESC
@@ -141,7 +141,7 @@ pub async fn test_secondary_sort_asc_desc() -> Result<(), anyhow::Error> {
 
     // ORDER BY category ASC, name DESC
     // This requires order_by_spill since IndexedDB can't mix directions
-    let results = ctx.fetch::<ProductView>("price > 0 ORDER BY category ASC, name DESC").await?;
+    let results = ctx.fetch::<Product>("price > 0 ORDER BY category ASC, name DESC").await?;
 
     // Books first (ASC), then Electronics
     // Within each category, names should be DESC
@@ -176,7 +176,7 @@ pub async fn test_secondary_sort_desc_asc() -> Result<(), anyhow::Error> {
 
     // ORDER BY category DESC, name ASC
     // This requires order_by_spill since IndexedDB scans in Reverse for DESC
-    let results = ctx.fetch::<ProductView>("price > 0 ORDER BY category DESC, name ASC").await?;
+    let results = ctx.fetch::<Product>("price > 0 ORDER BY category DESC, name ASC").await?;
 
     // Electronics first (DESC), then Books
     // Within each category, names should be ASC
@@ -212,7 +212,7 @@ pub async fn test_three_column_order_by() -> Result<(), anyhow::Error> {
     .await?;
 
     // ORDER BY category ASC, name ASC, price DESC
-    let results = ctx.fetch::<ProductView>("stock > 0 ORDER BY category ASC, name ASC, price DESC").await?;
+    let results = ctx.fetch::<Product>("stock > 0 ORDER BY category ASC, name ASC, price DESC").await?;
 
     // A-X first (sorted by price DESC: 200, 100, 50)
     // Then A-Y (sorted by price DESC: 200, 100)
@@ -263,7 +263,7 @@ pub async fn test_three_column_desc_desc_asc() -> Result<(), anyhow::Error> {
     // Category DESC: B first, then A
     // Name DESC within category: Y before X (for B), Z (for A)
     // Price ASC within (category, name): smallest price first
-    let results = ctx.fetch::<ProductView>("stock > 0 ORDER BY category DESC, name DESC, price ASC").await?;
+    let results = ctx.fetch::<Product>("stock > 0 ORDER BY category DESC, name DESC, price ASC").await?;
 
     // B-Y (prices ASC: 50, 100, 200), B-X (150), A-Z (prices ASC: 250, 300)
     assert_eq!(prices(&results), vec![50, 100, 200, 150, 250, 300]);
@@ -298,7 +298,7 @@ pub async fn test_topk_desc_asc_limit() -> Result<(), anyhow::Error> {
     // ORDER BY category DESC, name ASC LIMIT 4
     // Category DESC: C, B, A
     // Name ASC within category
-    let results = ctx.fetch::<ProductView>("price > 0 ORDER BY category DESC, name ASC LIMIT 4").await?;
+    let results = ctx.fetch::<Product>("price > 0 ORDER BY category DESC, name ASC LIMIT 4").await?;
 
     // C (Apple, Banana, Cherry), B (Date) - stops at 4
     assert_eq!(names(&results), vec!["Apple", "Banana", "Cherry", "Date"]);
@@ -318,7 +318,7 @@ pub async fn test_topk_three_column_asc_asc_desc_limit() -> Result<(), anyhow::E
 
     // ORDER BY category ASC, name ASC, price DESC LIMIT 3
     // A-X group (prices DESC: 300, 200, 100), then A-Y, then B-X
-    let results = ctx.fetch::<ProductView>("stock > 0 ORDER BY category ASC, name ASC, price DESC LIMIT 3").await?;
+    let results = ctx.fetch::<Product>("stock > 0 ORDER BY category ASC, name ASC, price DESC LIMIT 3").await?;
 
     // First 3: A-X with prices 300, 200, 100
     assert_eq!(prices(&results), vec![300, 200, 100]);
@@ -338,7 +338,7 @@ pub async fn test_topk_three_column_desc_desc_asc_limit() -> Result<(), anyhow::
 
     // ORDER BY category DESC, name DESC, price ASC LIMIT 3
     // B first (DESC), Y before X (DESC), prices ASC within B-Y
-    let results = ctx.fetch::<ProductView>("stock > 0 ORDER BY category DESC, name DESC, price ASC LIMIT 3").await?;
+    let results = ctx.fetch::<Product>("stock > 0 ORDER BY category DESC, name DESC, price ASC LIMIT 3").await?;
 
     // First 3: B-Y with prices ASC: 50, 100, 200
     assert_eq!(prices(&results), vec![50, 100, 200]);
@@ -360,7 +360,7 @@ pub async fn test_limit_respects_secondary_order_asc() -> Result<(), anyhow::Err
 
     // ORDER BY category ASC, name ASC LIMIT 3
     // Should get: A-Apple, A-Mango, A-Zebra (not just any 3 from category A)
-    let results = ctx.fetch::<ProductView>("price > 0 ORDER BY category ASC, name ASC LIMIT 3").await?;
+    let results = ctx.fetch::<Product>("price > 0 ORDER BY category ASC, name ASC LIMIT 3").await?;
 
     assert_eq!(names(&results), vec!["Apple", "Mango", "Zebra"], "LIMIT should respect secondary column ASC ordering");
 
@@ -382,7 +382,7 @@ pub async fn test_limit_respects_secondary_order_desc() -> Result<(), anyhow::Er
 
     // ORDER BY category ASC, name DESC LIMIT 3
     // Should get: A-Zebra, A-Mango, A-Apple
-    let results = ctx.fetch::<ProductView>("price > 0 ORDER BY category ASC, name DESC LIMIT 3").await?;
+    let results = ctx.fetch::<Product>("price > 0 ORDER BY category ASC, name DESC LIMIT 3").await?;
 
     assert_eq!(names(&results), vec!["Zebra", "Mango", "Apple"], "LIMIT should respect secondary column DESC ordering");
 
@@ -402,7 +402,7 @@ pub async fn test_limit_at_category_boundary() -> Result<(), anyhow::Error> {
     .await?;
 
     // LIMIT 3 should get both A items and first B item (by name ASC)
-    let results = ctx.fetch::<ProductView>("price > 0 ORDER BY category ASC, name ASC LIMIT 3").await?;
+    let results = ctx.fetch::<Product>("price > 0 ORDER BY category ASC, name ASC LIMIT 3").await?;
 
     assert_eq!(
         product_tuples(&results),
@@ -435,7 +435,7 @@ pub async fn test_inequality_with_secondary_sort() -> Result<(), anyhow::Error> 
     .await?;
 
     // price >= 50 ORDER BY category ASC, name ASC
-    let results = ctx.fetch::<ProductView>("price >= 50 ORDER BY category ASC, name ASC").await?;
+    let results = ctx.fetch::<Product>("price >= 50 ORDER BY category ASC, name ASC").await?;
 
     // Books: Textbook (50) only - Novel (20) excluded
     // Electronics: all three
@@ -458,7 +458,7 @@ pub async fn test_range_with_secondary_sort() -> Result<(), anyhow::Error> {
     .await?;
 
     // price >= 150 AND price <= 300 ORDER BY category ASC, name DESC
-    let results = ctx.fetch::<ProductView>("price >= 150 AND price <= 300 ORDER BY category ASC, name DESC").await?;
+    let results = ctx.fetch::<Product>("price >= 150 AND price <= 300 ORDER BY category ASC, name DESC").await?;
 
     // A: P3 (300), P2 (200) - P1 excluded
     // B: P5 (250), P4 (150) - P6 excluded
@@ -489,7 +489,7 @@ pub async fn test_equality_prefix_with_secondary_sort_asc() -> Result<(), anyhow
     .await?;
 
     // category = 'Electronics' ORDER BY name ASC
-    let results = ctx.fetch::<ProductView>("category = 'Electronics' ORDER BY name ASC").await?;
+    let results = ctx.fetch::<Product>("category = 'Electronics' ORDER BY name ASC").await?;
 
     // Within Electronics, sorted by name ASC
     assert_eq!(names(&results), vec!["Laptop", "Phone", "Tablet"]);
@@ -516,7 +516,7 @@ pub async fn test_equality_prefix_with_secondary_sort_mixed() -> Result<(), anyh
     .await?;
 
     // category = 'Electronics' ORDER BY name ASC, price DESC
-    let results = ctx.fetch::<ProductView>("category = 'Electronics' ORDER BY name ASC, price DESC").await?;
+    let results = ctx.fetch::<Product>("category = 'Electronics' ORDER BY name ASC, price DESC").await?;
 
     // Within Electronics, sorted by name ASC
     assert_eq!(names(&results), vec!["Laptop", "Phone", "Tablet"]);
@@ -543,7 +543,7 @@ pub async fn test_equality_prefix_with_duplicate_secondary() -> Result<(), anyho
     .await?;
 
     // category = 'Electronics' ORDER BY name ASC, price DESC
-    let results = ctx.fetch::<ProductView>("category = 'Electronics' ORDER BY name ASC, price DESC").await?;
+    let results = ctx.fetch::<Product>("category = 'Electronics' ORDER BY name ASC, price DESC").await?;
 
     // Gadget first, then Widget sorted by price DESC
     assert_eq!(
@@ -571,7 +571,7 @@ pub async fn test_empty_result_multi_column_order() -> Result<(), anyhow::Error>
 
     create_products(&ctx, vec![("A", "P1", 100, 1)]).await?;
 
-    let results = ctx.fetch::<ProductView>("category = 'NonExistent' ORDER BY name ASC").await?;
+    let results = ctx.fetch::<Product>("category = 'NonExistent' ORDER BY name ASC").await?;
 
     assert!(results.is_empty());
 
@@ -586,7 +586,7 @@ pub async fn test_single_result_multi_column_order() -> Result<(), anyhow::Error
 
     create_products(&ctx, vec![("A", "P1", 100, 1)]).await?;
 
-    let results = ctx.fetch::<ProductView>("category = 'A' ORDER BY name ASC").await?;
+    let results = ctx.fetch::<Product>("category = 'A' ORDER BY name ASC").await?;
 
     assert_eq!(results.len(), 1);
     assert_eq!(names(&results), vec!["P1"]);
@@ -604,7 +604,7 @@ pub async fn test_all_duplicates_primary_same_direction() -> Result<(), anyhow::
     create_products(&ctx, vec![("Same", "C", 300, 1), ("Same", "A", 100, 2), ("Same", "B", 200, 3), ("Same", "D", 50, 4)]).await?;
 
     // ORDER BY category ASC, name ASC
-    let results = ctx.fetch::<ProductView>("stock > 0 ORDER BY category ASC, name ASC").await?;
+    let results = ctx.fetch::<Product>("stock > 0 ORDER BY category ASC, name ASC").await?;
 
     // All Same category, sorted by name ASC: A, B, C, D
     assert_eq!(names(&results), vec!["A", "B", "C", "D"]);
@@ -632,7 +632,7 @@ pub async fn test_all_duplicates_primary_mixed_direction() -> Result<(), anyhow:
     .await?;
 
     // ORDER BY category ASC, name ASC, price DESC
-    let results = ctx.fetch::<ProductView>("stock > 0 ORDER BY category ASC, name ASC, price DESC").await?;
+    let results = ctx.fetch::<Product>("stock > 0 ORDER BY category ASC, name ASC, price DESC").await?;
 
     assert_eq!(
         product_tuples(&results),

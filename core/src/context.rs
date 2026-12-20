@@ -1,4 +1,4 @@
-use crate::component::{Component, Views};
+use crate::component::{Component, Projection, Views};
 use crate::entity::{EntityAndContext, EntityView};
 use crate::internal::prelude::*;
 use ankql::ast::Parsed;
@@ -79,20 +79,28 @@ impl Context {
 
     pub fn node_id(&self) -> proto::EntityId { self.0.node_id() }
 
-    pub async fn get<R: Views>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
-        self.0.schema_resolver().ensure_components_registered(&R::components()).await?;
-        R::views_of(EntityAndContext::new(self.0.get_entity(id, false).await?, self.clone()))
-    }
+    /// Request a component, the whole `Entity`, or a tuple and receive the corresponding views.
+    pub async fn get<P: Projection>(&self, id: proto::EntityId) -> Result<P::Views, RetrievalError> { self.get_views(id, false).await }
 
     /// Get an entity, allowing a local result when no durable peer is connected.
-    pub async fn get_cached<R: Views>(&self, id: proto::EntityId) -> Result<R, RetrievalError> {
+    pub async fn get_cached<P: Projection>(&self, id: proto::EntityId) -> Result<P::Views, RetrievalError> { self.get_views(id, true).await }
+
+    async fn get_views<R: Views>(&self, id: proto::EntityId, cached: bool) -> Result<R, RetrievalError> {
         self.0.schema_resolver().ensure_components_registered(&R::components()).await?;
-        R::views_of(EntityAndContext::new(self.0.get_entity(id, true).await?, self.clone()))
+        R::views_of(EntityAndContext::new(self.0.get_entity(id, cached).await?, self.clone()))
     }
 
-    /// Fetch matching entities as a component view, an entity view, or a tuple of views.
-    /// Each result must belong to every component requested by `R`.
-    pub async fn fetch<R: Views>(
+    /// Fetch a view or tuple of views for each entity with the requested components.
+    pub async fn fetch<P: Projection>(
+        &self,
+        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+    ) -> Result<Vec<P::Views>, RetrievalError> {
+        self.fetch_views(args).await
+    }
+
+    // fetch! infers the views from its result type. Rust cannot infer a projection from its associated views.
+    #[doc(hidden)]
+    pub async fn fetch_views<R: Views>(
         &self,
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Vec<R>, RetrievalError> {
@@ -107,13 +115,14 @@ impl Context {
         entities.into_iter().map(|entity| R::views_of(EntityAndContext::new(entity, self.clone()))).collect()
     }
 
-    pub async fn fetch_one<R: Views + Clone + 'static>(
+    pub async fn fetch_one<P: Projection>(
         &self,
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
-    ) -> Result<Option<R>, RetrievalError> {
-        let views = self.fetch::<R>(args).await?;
+    ) -> Result<Option<P::Views>, RetrievalError> {
+        let views = self.fetch::<P>(args).await?;
         Ok(views.into_iter().next())
     }
+
     /// Subscribe to a typed selection. A name its components do not declare, or an ORDER BY qualifier that names
     /// no component of the query, is refused at once, unless the selection requires a component given by id or one
     /// the query does not return. Names that need the components' bound identities or the catalog (a bare name two
@@ -122,26 +131,20 @@ impl Context {
     /// binds nothing, so its names are checked as it resolves. Property IDs need no catalog entry.
     /// When registration is needed, initialization failures appear in the query's
     /// error signal and are returned by `wait_initialized`.
-    pub fn query<R>(
+    pub fn query<P: Projection>(
         &self,
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
-    ) -> Result<LiveQuery<R>, RetrievalError>
-    where
-        R: Views,
-    {
+    ) -> Result<LiveQuery<P::Views>, RetrievalError> {
         let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
-        Ok(self.0.clone().query(R::components(), args)?.map::<R>())
+        Ok(self.0.clone().query(P::Views::components(), args)?.map())
     }
 
     /// Subscribe to changes in entities matching a selection and wait for initialization
-    pub async fn query_wait<R>(
+    pub async fn query_wait<P: Projection>(
         &self,
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
-    ) -> Result<LiveQuery<R>, RetrievalError>
-    where
-        R: Views,
-    {
-        let livequery = self.query::<R>(args)?;
+    ) -> Result<LiveQuery<P::Views>, RetrievalError> {
+        let livequery = self.query::<P>(args)?;
         livequery.wait_initialized().await?;
         Ok(livequery)
     }
@@ -166,7 +169,7 @@ impl Context {
         let context = self.clone();
         Box::pin(async move {
             let id = target.id().map_err(|_| RetrievalError::UnresolvedReference(target))?;
-            context.get::<V>(id).await
+            context.get_views(id, false).await
         })
     }
 }

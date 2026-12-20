@@ -12,7 +12,7 @@ use ankurah::core::storage::StorageEngine;
 use ankurah::{policy::DEFAULT_CONTEXT as c, proto, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
-use common::{Album, AlbumView, GatedConnection, Record};
+use common::{Album, GatedConnection, Record};
 use std::sync::{Arc, Mutex};
 
 type TestNode = Node<SledStorageEngine, PermissiveAgent>;
@@ -50,7 +50,7 @@ async fn created_id_is_the_committed_genesis_id() -> Result<()> {
 
     // The view resolves under that id, so the resident entity and the stored
     // genesis agree.
-    let view = ctx.get::<AlbumView>(id).await?;
+    let view = ctx.get::<Album>(id).await?;
     assert_eq!(view.name().unwrap(), "Kind of Blue");
     Ok(())
 }
@@ -112,7 +112,7 @@ async fn an_edit_after_create_becomes_an_update_on_the_frozen_genesis() -> Resul
     assert_eq!(update.parent, proto::Clock::singleton(&genesis), "the update is parented on the genesis");
     update.validate_structure().expect("the update is structurally well formed");
 
-    let view = ctx.get::<AlbumView>(id).await?;
+    let view = ctx.get::<Album>(id).await?;
     assert_eq!(view.year().unwrap(), "1960", "the post-create edit survives");
     Ok(())
 }

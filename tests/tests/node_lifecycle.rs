@@ -41,7 +41,7 @@ async fn independent_durable_nodes_connect_without_replacing_each_others_data() 
         assert!(first.check_ready().is_ok());
         assert!(second.check_ready().is_ok());
         assert_eq!(first.epoch(), epoch);
-        assert_eq!(context.get::<PetView>(id).await?.name()?, "retained");
+        assert_eq!(context.get::<Pet>(id).await?.name()?, "retained");
         assert!(second.storage.get_state(id).await.is_err(), "a connection alone does not request replication");
         Ok(())
     })
@@ -63,7 +63,7 @@ async fn reset_wipes_storage_and_requires_a_new_node() -> anyhow::Result<()> {
         assert_eq!(node.check_ready(), Err(NodeReadinessError::Halted(NodeHaltReason::Reset)));
         assert!(matches!(storage.get_state(id).await, Err(RetrievalError::EntityNotFound(missing)) if missing == id));
         assert!(storage.dump_entity_events(id).await?.is_empty());
-        assert!(context.fetch::<PetView>("true").await.is_err());
+        assert!(context.fetch::<Pet>("true").await.is_err());
         let fresh = Node::new_durable(storage, PermissiveAgent::new());
         let fresh_context = fresh.context_async(DEFAULT_CONTEXT).await?;
         assert_ne!(fresh.id, old_id);

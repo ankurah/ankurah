@@ -11,8 +11,8 @@
 //! }
 //!
 //! // Query nested fields
-//! ctx.fetch::<TrackView>("licensing.territory = ?", "US")
-//! ctx.fetch::<TrackView>("licensing.rights.holder = ?", "Label")
+//! ctx.fetch::<Track>("licensing.territory = ?", "US")
+//! ctx.fetch::<Track>("licensing.rights.holder = ?", "Label")
 //! ```
 
 use serde::{Deserialize, Serialize};

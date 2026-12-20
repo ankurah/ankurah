@@ -3,7 +3,7 @@ use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
 mod common;
-use common::{Album, AlbumView, Pet, PetView};
+use common::{Album, Pet};
 
 use crate::common::TestWatcher;
 
@@ -30,7 +30,7 @@ async fn basic_local_subscription() -> Result<(), Box<dyn std::error::Error + Se
 
     let predicate = ankql::parser::parse_selection("year > '2015'").unwrap();
     use ankurah::signals::Subscribe;
-    let query = ctx.query_wait::<AlbumView>(predicate).await?;
+    let query = ctx.query_wait::<Album>(predicate).await?;
     let _handle = query.subscribe(&watcher);
 
     // Initial state should have Two Vines and Ask That God
@@ -46,7 +46,7 @@ async fn basic_local_subscription() -> Result<(), Box<dyn std::error::Error + Se
     // Update an entity
     {
         let trx = ctx.begin();
-        let albums: Vec<AlbumView> = ctx.fetch("name = 'Ice on the Dune'").await?;
+        let albums = ctx.fetch::<Album>("name = 'Ice on the Dune'").await?;
         let album = albums[0].edit(&trx)?;
         album.year()?.overwrite(0, 4, "2020")?;
         trx.commit().await?;
@@ -77,7 +77,7 @@ async fn complex_local_subscription() -> Result<(), Box<dyn std::error::Error + 
 
     // Subscribe to changes
     use ankurah::signals::Subscribe;
-    let query = ctx.query_wait::<PetView>("name = 'Rex' OR (age > 2 and age < 5)").await?;
+    let query = ctx.query_wait::<Pet>("name = 'Rex' OR (age > 2 and age < 5)").await?;
     let _handle = query.subscribe(&watcher);
 
     let (rex, snuffy, jasper);
@@ -169,7 +169,7 @@ async fn resultset_vs_livequery_signal_semantics() -> Result<(), Box<dyn std::er
 
     // Set up query for albums where year >= 2020
     let predicate = ankql::parser::parse_selection("year >= '2020'").unwrap();
-    let query = ctx.query_wait::<AlbumView>(predicate).await?;
+    let query = ctx.query_wait::<Album>(predicate).await?;
 
     // Set up watchers for ResultSet Signal vs LiveQuery Signal
     let resultset_watcher = TestWatcher::new();

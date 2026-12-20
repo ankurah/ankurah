@@ -1,4 +1,4 @@
-use super::{Component, MutableBorrow, Views};
+use super::{Component, MutableBorrow, Projection};
 use crate::{
     context::Context,
     entity::{Entity, LocalTrxEntity},
@@ -10,9 +10,7 @@ use crate::{
 };
 
 /// One component or a tuple of up to twelve components on a single entity.
-pub trait Components: sealed::Sealed + Sized {
-    /// The corresponding view or tuple of views.
-    type Views: Views;
+pub trait Components: sealed::Sealed + Projection + Sized {
     /// The corresponding mutable borrow or tuple of mutable borrows.
     type Mutables<'trx>;
 
@@ -48,7 +46,6 @@ impl<C: Component> sealed::Sealed for C {
 }
 
 impl<C: Component> Components for C {
-    type Views = C::View;
     type Mutables<'trx> = MutableBorrow<'trx, C::Mutable>;
 
     fn mutables<'trx>(transaction: &'trx Transaction, entity: &LocalTrxEntity) -> Result<Self::Mutables<'trx>, RetrievalError> {
@@ -71,7 +68,6 @@ macro_rules! components {
         }
 
         impl<$($name: Component),+> Components for ($($name,)+) {
-            type Views = ($($name::View,)+);
             type Mutables<'trx> = ($(MutableBorrow<'trx, $name::Mutable>,)+);
 
             fn mutables<'trx>(transaction: &'trx Transaction, entity: &LocalTrxEntity) -> Result<Self::Mutables<'trx>, RetrievalError> {

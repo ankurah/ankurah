@@ -137,18 +137,18 @@ impl Fixture {
     }
 
     pub async fn fetch_pairs(&self, selection: &str) -> anyhow::Result<Vec<&'static str>> {
-        let pairs = self.ctx.fetch::<(TaskView, AssignmentView)>(selection).await?;
+        let pairs = self.ctx.fetch::<(Task, Assignment)>(selection).await?;
         Ok(self.names(pairs.iter().map(|(task, _)| task.id())))
     }
 
     pub async fn fetch_pairs_in_order(&self, selection: &str) -> anyhow::Result<Vec<&'static str>> {
-        let pairs = self.ctx.fetch::<(TaskView, AssignmentView)>(selection).await?;
+        let pairs = self.ctx.fetch::<(Task, Assignment)>(selection).await?;
         Ok(self.ordered(pairs.iter().map(|(task, _)| task.id())))
     }
 
     /// The component-scope error a pair fetch refuses `selection` with.
     pub async fn refusal(&self, selection: &str) -> ComponentScopeError {
-        match self.ctx.fetch::<(TaskView, AssignmentView)>(selection).await {
+        match self.ctx.fetch::<(Task, Assignment)>(selection).await {
             Err(RetrievalError::ComponentScope(error)) => error,
             Err(other) => panic!("`{selection}` failed with {other:?}"),
             Ok(pairs) => panic!("`{selection}` returned {} pairs", pairs.len()),

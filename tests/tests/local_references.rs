@@ -31,7 +31,7 @@ async fn saved_references_preserve_the_target_and_only_fail_on_traversal() -> an
     let id = trx.create(&Annotation { subject: Ref::from_target(local) }).await?.id();
     trx.commit().await?;
 
-    let view = ctx.get::<AnnotationView>(id).await?;
+    let view = ctx.get::<Annotation>(id).await?;
     assert_eq!(view.subject()?.target(), local);
     assert!(matches!(view.subject()?.await, Err(RetrievalError::UnresolvedReference(t)) if t == local));
 
@@ -39,7 +39,7 @@ async fn saved_references_preserve_the_target_and_only_fail_on_traversal() -> an
     trx.get::<Annotation>(&id).await?.subject()?.set(&Ref::from_target(stream))?;
     trx.commit().await?;
 
-    let updated = ctx.get::<AnnotationView>(id).await?;
+    let updated = ctx.get::<Annotation>(id).await?;
     assert_eq!(updated.subject()?.target(), stream);
     assert!(matches!(updated.subject()?.await, Err(RetrievalError::UnresolvedReference(t)) if t == stream));
 
@@ -48,7 +48,7 @@ async fn saved_references_preserve_the_target_and_only_fail_on_traversal() -> an
     let subject = trx.create(&Subject { name: "restored".into() }).await?.id();
     trx.get::<Annotation>(&id).await?.subject()?.set(&Ref::new(subject))?;
     trx.commit().await?;
-    assert_eq!(ctx.get::<AnnotationView>(id).await?.subject()?.await?.name()?, "restored");
+    assert_eq!(ctx.get::<Annotation>(id).await?.subject()?.await?.name()?, "restored");
     Ok(())
 }
 
@@ -72,7 +72,7 @@ async fn queries_match_scope_and_slot_without_following_the_reference() -> anyho
     for target in targets {
         let mut selection: ankurah::ankql::ast::Selection<ankurah::ankql::ast::Parsed> = "subject = ?".try_into()?;
         selection.predicate = selection.predicate.populate([Ref::<Subject>::from_target(target)])?;
-        let matches = ctx.fetch::<AnnotationView>(selection).await?;
+        let matches = ctx.fetch::<Annotation>(selection).await?;
         assert_eq!(matches.len(), 1);
         assert_eq!(matches.iter().next().unwrap().subject()?.target(), target);
     }

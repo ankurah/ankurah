@@ -39,33 +39,33 @@ pub async fn test_edge_cases() -> Result<(), anyhow::Error> {
     .await?;
 
     // Test empty string handling
-    assert_eq!(names(&ctx.fetch("name = ''").await?), vec![""]);
+    assert_eq!(names(&ctx.fetch::<Album>("name = ''").await?), vec![""]);
 
     // Test special characters in queries (need to escape quotes)
-    assert_eq!(names(&ctx.fetch("name = 'Special!@#$%'").await?), vec!["Special!@#$%"]);
+    assert_eq!(names(&ctx.fetch::<Album>("name = 'Special!@#$%'").await?), vec!["Special!@#$%"]);
 
     // Test Unicode support
-    assert_eq!(names(&ctx.fetch("name = 'Unicode: 你好'").await?), vec!["Unicode: 你好"]);
+    assert_eq!(names(&ctx.fetch::<Album>("name = 'Unicode: 你好'").await?), vec!["Unicode: 你好"]);
 
     // Test case sensitivity
-    assert_eq!(names(&ctx.fetch("name = 'UPPERCASE'").await?), vec!["UPPERCASE"]);
-    assert_eq!(names(&ctx.fetch("name = 'lowercase'").await?), vec!["lowercase"]);
+    assert_eq!(names(&ctx.fetch::<Album>("name = 'UPPERCASE'").await?), vec!["UPPERCASE"]);
+    assert_eq!(names(&ctx.fetch::<Album>("name = 'lowercase'").await?), vec!["lowercase"]);
 
     // Test complex AND/OR combinations
     assert_eq!(
-        sort_names(&ctx.fetch("(name = 'UPPERCASE' OR name = 'lowercase') AND year >= '2004'").await?),
+        sort_names(&ctx.fetch::<Album>("(name = 'UPPERCASE' OR name = 'lowercase') AND year >= '2004'").await?),
         vec!["UPPERCASE", "lowercase"]
     );
 
     // Test range queries with string comparison edge cases
-    assert_eq!(years(&ctx.fetch("year > '2005' AND year < '2008'").await?), vec!["2006", "2007"]);
+    assert_eq!(years(&ctx.fetch::<Album>("year > '2005' AND year < '2008'").await?), vec!["2006", "2007"]);
 
     // Test impossible range (conflicting inequalities) - should return empty results, not crash
-    assert_eq!(names(&ctx.fetch("year > '2010' AND year < '2005'").await?), vec![] as Vec<&str>);
+    assert_eq!(names(&ctx.fetch::<Album>("year > '2010' AND year < '2005'").await?), vec![] as Vec<&str>);
 
     // Test ordering with special characters and case
     assert_eq!(
-        names(&ctx.fetch("year >= '2001' ORDER BY name LIMIT 5").await?),
+        names(&ctx.fetch::<Album>("year >= '2001' ORDER BY name LIMIT 5").await?),
         vec!["Album with spaces", "Album-with-dashes", "Album_with_underscores", "MixedCase", "Special!@#$%"]
     );
 
@@ -102,11 +102,14 @@ pub async fn test_prefix_guard_collection_boundary() -> Result<(), anyhow::Error
     // ORDER-FIRST plan over (__materialization, name), now with a bounded
     // __materialization range
     // LIMIT 5 should only include album records, never book
-    assert_eq!(names(&ctx.fetch("year >= '1900' ORDER BY name LIMIT 5").await?), vec!["Album1", "Album2", "Album3", "Album4", "Album5"]);
+    assert_eq!(
+        names(&ctx.fetch::<Album>("year >= '1900' ORDER BY name LIMIT 5").await?),
+        vec!["Album1", "Album2", "Album3", "Album4", "Album5"]
+    );
 
     // Larger limit should still exclude books due to bounded range
     assert_eq!(
-        names(&ctx.fetch("year >= '1900' ORDER BY name LIMIT 100").await?),
+        names(&ctx.fetch::<Album>("year >= '1900' ORDER BY name LIMIT 100").await?),
         vec!["Album1", "Album2", "Album3", "Album4", "Album5", "Album6"]
     );
 
@@ -114,7 +117,7 @@ pub async fn test_prefix_guard_collection_boundary() -> Result<(), anyhow::Error
     storage_engine.set_prefix_guard_disabled(true);
 
     assert_eq!(
-        names(&ctx.fetch("year >= '1900' ORDER BY name LIMIT 100").await?),
+        names(&ctx.fetch::<Album>("year >= '1900' ORDER BY name LIMIT 100").await?),
         vec!["Album1", "Album2", "Album3", "Album4", "Album5", "Album6"]
     );
 
@@ -160,19 +163,19 @@ pub async fn test_compound_indexes_and_pagination() -> Result<(), anyhow::Error>
 
     // Test pagination with LIMIT and different starting points
     assert_eq!(
-        names(&ctx.fetch("year >= '2000' ORDER BY year LIMIT 5").await?),
+        names(&ctx.fetch::<Album>("year >= '2000' ORDER BY year LIMIT 5").await?),
         vec!["Album 00", "Album 01", "Album 02", "Album 03", "Album 04"]
     );
 
     // Test larger LIMIT
-    assert_eq!(names(&ctx.fetch("year >= '2010' ORDER BY year LIMIT 10").await?).len(), 10);
+    assert_eq!(names(&ctx.fetch::<Album>("year >= '2010' ORDER BY year LIMIT 10").await?).len(), 10);
 
     // Test DESC ordering with LIMIT on larger dataset
-    assert_eq!(names(&ctx.fetch("year >= '2000' ORDER BY year DESC LIMIT 3").await?), vec!["Album 19", "Album 18", "Album 17"]);
+    assert_eq!(names(&ctx.fetch::<Album>("year >= '2000' ORDER BY year DESC LIMIT 3").await?), vec!["Album 19", "Album 18", "Album 17"]);
 
     // Test complex range with ordering on larger dataset
     assert_eq!(
-        names(&ctx.fetch("year >= '2005' AND year <= '2010' ORDER BY name").await?),
+        names(&ctx.fetch::<Album>("year >= '2005' AND year <= '2010' ORDER BY name").await?),
         vec!["Album 05", "Album 06", "Album 07", "Album 08", "Album 09", "Album 10"]
     );
 

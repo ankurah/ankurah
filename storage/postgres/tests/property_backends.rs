@@ -54,7 +54,7 @@ async fn pg_property_backends() -> Result<()> {
     cat_video.title()?.insert(15, " (Very cute)")?;
     trx.commit().await?;
 
-    let video = ctx.get::<VideoView>(id).await?;
+    let video = ctx.get::<Video>(id).await?;
     assert_eq!(video.visibility().unwrap(), Visibility::Unlisted);
     assert_eq!(video.title().unwrap(), "Cat video #2918 (Very cute)");
 

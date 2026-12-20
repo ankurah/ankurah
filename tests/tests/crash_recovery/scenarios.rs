@@ -24,7 +24,7 @@ use crate::harness::{
     assert_state_heads_resolvable, child_crash_point, child_sled_dir, event_present, fresh_sled_dir, handoff_write, handoff_write_event,
     has_persisted_state, persisted_head, reopen_sled, spawn_crash_child, CrashPoint, CrashStorageEngine,
 };
-use crate::models::{Album, AlbumView};
+use crate::models::Album;
 
 /// Type alias for the crash-wrapped durable node used across scenarios.
 type CrashNode = Node<CrashStorageEngine<SledStorageEngine>, PermissiveAgent>;
@@ -295,13 +295,13 @@ async fn child_mid_merge() -> Result<()> {
     handoff_write("entity", &album.to_base64())?;
 
     // B: first edit (parent A). Head becomes {B}.
-    let a_view = ctx.get::<AlbumView>(album).await?;
+    let a_view = ctx.get::<Album>(album).await?;
     let t1 = ctx.begin();
     a_view.edit(&t1)?.name()?.overwrite(0, 5, "Merge-B")?;
     t1.commit().await?;
 
     // Record the pre-merge head (should be {B}) so the parent can compare.
-    let pre_head = ctx.get::<AlbumView>(album).await?.entity().head().ids().cloned().collect::<Vec<_>>();
+    let pre_head = ctx.get::<Album>(album).await?.entity().head().ids().cloned().collect::<Vec<_>>();
     for id in &pre_head {
         handoff_write("pre_head", &id.to_base64())?;
     }
@@ -416,7 +416,7 @@ async fn scenario_4_entity_creation() -> Result<()> {
     seed_album_catalog(&peer)?;
     let peer_ctx = peer.context_async(c).await?;
     let query = format!("id = '{}'", entity_id.to_base64());
-    let fetched = peer_ctx.fetch::<AlbumView>(query.as_str()).await?;
+    let fetched = peer_ctx.fetch::<Album>(query.as_str()).await?;
     assert_eq!(fetched.len(), 1, "fresh peer must fetch the recovered entity from the reopened node");
 
     cleanup(&dir);

@@ -52,7 +52,7 @@ async fn test_ref_basic_creation() -> Result<()> {
     };
 
     // Fetch the album and verify the ref is stored correctly
-    let album: RefTestAlbumView = ctx.get(album_id).await?;
+    let album = ctx.get::<RefTestAlbum>(album_id).await?;
     assert_eq!(album.name().unwrap(), "OK Computer");
     assert_eq!(album.artist().unwrap().id()?, artist_id);
 
@@ -82,7 +82,7 @@ async fn test_ref_get_traversal() -> Result<()> {
     };
 
     // Fetch the album, then traverse the ref to get the artist
-    let album: RefTestAlbumView = ctx.get(album_id).await?;
+    let album = ctx.get::<RefTestAlbum>(album_id).await?;
     let artist_ref = album.artist().unwrap();
 
     // This is the key test - awaiting the reference fetches the referenced entity through the album's context
