@@ -87118,6 +87118,11 @@
       "id": "50681901736-1",
       "reason": "Concurrent identical source/configuration",
       "reuses": "50681914063-1"
+    },
+    {
+      "id": "50681930505-1",
+      "reason": "Concurrent identical source/configuration",
+      "reuses": "50681921154-1"
     }
   ],
   "runs": [
@@ -296297,6 +296302,11 @@
           "kind": "release",
           "label": "ankurah-evpack-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-evpack-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-proto-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
         }
       ],
       "measurements": [
@@ -297352,6 +297362,11 @@
           "kind": "release",
           "label": "ankurah-evpack-v0.10.0",
           "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-evpack-v0.10.0"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-proto-v0.10.0",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.0"
         }
       ],
       "measurements": [
