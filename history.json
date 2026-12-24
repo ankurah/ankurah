@@ -60977,8 +60977,7 @@
     {
       "id": "ankurah-core/event_dag",
       "package": "ankurah-core",
-      "reason": "Cannot compile event_dag with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "registered",
       "target": "event_dag",
       "workloads": [
         {
@@ -61116,8 +61115,7 @@
     {
       "id": "ankurah-tests/lane_perf",
       "package": "ankurah-tests",
-      "reason": "Cannot compile lane_perf with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "registered",
       "target": "lane_perf",
       "workloads": [
         {
@@ -61180,8 +61178,7 @@
     {
       "id": "ankurah-digest-tree/digest",
       "package": "ankurah-digest-tree",
-      "reason": "Cannot compile digest with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "registered",
       "target": "digest",
       "workloads": [
         {
@@ -61239,8 +61236,7 @@
     {
       "id": "ankurah-digest-tree/tree",
       "package": "ankurah-digest-tree",
-      "reason": "Cannot compile tree with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "registered",
       "target": "tree",
       "workloads": [
         {
@@ -95649,9 +95645,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "51228518445-1",
+        "id": "51459734866-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-23T02:30:19.335740+00:00"
+        "recorded_at": "2026-12-23T23:05:55.297013+00:00"
       },
       "markers": [
         {
@@ -95660,7 +95656,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/531"
         }
       ],
-      "retry_after": "2026-12-23T18:30:19.335740+00:00",
+      "retry_after": "2026-12-24T23:05:55.297013+00:00",
       "source": {
         "committed_at": "2026-10-29T13:25:26-07:00",
         "label": "PR #531",
@@ -95799,9 +95795,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "51228533554-1",
+        "id": "51459738879-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-23T02:30:22.913094+00:00"
+        "recorded_at": "2026-12-23T23:06:07.497937+00:00"
       },
       "markers": [
         {
@@ -95810,7 +95806,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/537"
         }
       ],
-      "retry_after": "2026-12-23T18:30:22.913094+00:00",
+      "retry_after": "2026-12-24T23:06:07.497937+00:00",
       "source": {
         "committed_at": "2026-11-12T21:28:47-08:00",
         "label": "PR #537",
@@ -95824,9 +95820,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "51228535975-1",
+        "id": "51459743584-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-23T02:30:26.067849+00:00"
+        "recorded_at": "2026-12-23T23:05:56.593013+00:00"
       },
       "markers": [
         {
@@ -95835,7 +95831,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/538"
         }
       ],
-      "retry_after": "2026-12-23T18:30:26.067849+00:00",
+      "retry_after": "2026-12-24T23:05:56.593013+00:00",
       "source": {
         "committed_at": "2026-11-13T01:20:45-08:00",
         "label": "PR #538",
@@ -96074,9 +96070,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "51394172723-1",
-        "reason": "Some benchmark targets remain incomplete",
-        "recorded_at": "2026-12-23T17:27:16.115699+00:00"
+        "id": "51459747979-1",
+        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
+        "recorded_at": "2026-12-23T23:05:58.213556+00:00"
       },
       "markers": [
         {
@@ -96367,7 +96363,7 @@
           "published_at": "2026-12-20T21:26:19.052597Z"
         }
       ],
-      "retry_after": "2026-12-23T19:27:16.115699+00:00",
+      "retry_after": "2026-12-24T03:05:58.213556+00:00",
       "source": {
         "committed_at": "2026-12-20T11:20:09-08:00",
         "label": "ankql-v0.10.0",
@@ -96403,9 +96399,9 @@
       "harness_sha256": "ea13615938aa150bb936d5a30c06bcf114c9e5a8ba453a37cbae744379c319e7",
       "kind": "hosted",
       "last_failure": {
-        "id": "51394177577-1",
+        "id": "51459751768-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-23T17:27:13.300529+00:00"
+        "recorded_at": "2026-12-23T23:06:05.263610+00:00"
       },
       "markers": [
         {
@@ -96706,7 +96702,7 @@
         }
       ],
       "requested_kind": "hosted",
-      "retry_after": "2026-12-23T19:27:13.300529+00:00",
+      "retry_after": "2026-12-24T03:06:05.263610+00:00",
       "source": {
         "committed_at": "2026-12-20T15:55:01-08:00",
         "label": "ankql-v0.10.1",
@@ -96747,9 +96743,9 @@
       "harness_sha256": "ea13615938aa150bb936d5a30c06bcf114c9e5a8ba453a37cbae744379c319e7",
       "kind": "hosted",
       "last_failure": {
-        "id": "51394181688-1",
+        "id": "51459754880-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-23T17:27:17.585413+00:00"
+        "recorded_at": "2026-12-23T23:05:59.888854+00:00"
       },
       "markers": [
         {
@@ -97050,7 +97046,7 @@
         }
       ],
       "requested_kind": "hosted",
-      "retry_after": "2026-12-23T19:27:17.585413+00:00",
+      "retry_after": "2026-12-24T03:05:59.888854+00:00",
       "source": {
         "committed_at": "2026-12-20T16:23:56-08:00",
         "label": "ankql-v0.10.2",
