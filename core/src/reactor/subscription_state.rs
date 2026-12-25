@@ -1,10 +1,10 @@
 use crate::internal::prelude::*;
 use crate::reactor::{
     AbstractEntity, CandidateChanges, ChangeNotification, LocalEntitySource, MembershipChange, ReactorSubscriptionId, ReactorUpdate,
-    ReactorUpdateItem, WatcherChange,
+    ReactorUpdateItem,
 };
 use crate::selection::filter::{evaluate_predicate, Filterable};
-use ankql::ast::Resolved;
+use ankql::ast::{Predicate, Resolved};
 use futures::future;
 use indexmap::IndexMap;
 use std::{
@@ -40,14 +40,14 @@ impl<E> UpdateItemAccumulator<E> for () {
     fn push_remove(&mut self, _entity: &E, _query_id: proto::QueryId) {}
 }
 
-type GapFillData<E> = (
-    proto::QueryId,
-    std::sync::Arc<dyn crate::reactor::fetch_gap::GapFetcher<E>>,
-    ankql::ast::Selection<Resolved>,
-    EntityResultSet<E>,
-    Option<E>,
-    usize,
-);
+struct GapFill<E: AbstractEntity> {
+    query_id: proto::QueryId,
+    version: u32,
+    fetcher: Arc<dyn crate::reactor::fetch_gap::GapFetcher<E>>,
+    selection: ankql::ast::Selection<Resolved>,
+    last_entity: Option<E>,
+    size: usize,
+}
 
 /// State for a single predicate within a subscription
 pub(super) struct QueryState<E: AbstractEntity + Filterable + Send + 'static> {
@@ -60,6 +60,30 @@ pub(super) struct QueryState<E: AbstractEntity + Filterable + Send + 'static> {
     pub(crate) paused: bool, // When true, skip notifications (used during initialization and updates)
     pub(crate) resultset: EntityResultSet<E>,
     pub(crate) version: u32,
+}
+
+impl<E: AbstractEntity + Filterable + Send + 'static> QueryState<E> {
+    fn gap_size(&self) -> usize { self.resultset.get_limit().map_or(0, |limit| limit.saturating_sub(self.resultset.len())) }
+
+    /// Claim the gap under the subscription lock so a concurrent update won't start a second refill.
+    fn take_gap(&self, query_id: proto::QueryId) -> Option<GapFill<E>> {
+        if !self.resultset.is_gap_dirty() {
+            return None;
+        }
+        self.resultset.clear_gap_dirty();
+        let size = self.gap_size();
+        if size == 0 {
+            return None;
+        }
+        Some(GapFill {
+            query_id,
+            version: self.version,
+            fetcher: self.gap_fetcher.clone(),
+            selection: self.selection.clone()?,
+            last_entity: self.resultset.last_entity(),
+            size,
+        })
+    }
 }
 
 // We would call this ReactorSubscription, but that name is reserved for the public API
@@ -88,11 +112,42 @@ pub(super) struct Inner<E: AbstractEntity + Filterable + Send + 'static, Ev> {
 struct State<E: AbstractEntity + Filterable + Send + 'static, Ev> {
     closed: bool,
     pub(crate) queries: HashMap<proto::QueryId, QueryState<E>>,
+    /// One inbox per in-flight fetch, keyed by a temporary query ID so a replacement
+    /// can load while the current query stays live. The latest change for each entity
+    /// supersedes its fetched row before the new results are installed.
+    inboxes: HashMap<proto::QueryId, IndexMap<proto::EntityId, E>>,
     /// Explicit entity subscriptions, independent of the matches in `queries`.
     pub(crate) entity_subscriptions: HashSet<proto::EntityId>,
     // not sure if we actually need this
     pub(crate) entities: HashMap<proto::EntityId, E>,
     pub(crate) broadcast: ankurah_signals::broadcast::Broadcast<ReactorUpdate<E, Ev>>,
+}
+
+/// Each read watches under its own ID so an existing query can keep running
+/// until its replacement is ready. Dropping a cancelled read removes its watcher.
+pub(super) struct QueryInbox<'a, E: AbstractEntity + Filterable + Send + 'static, Ev> {
+    subscription: &'a Subscription<E, Ev>,
+    id: proto::QueryId,
+    predicate: &'a Predicate<Resolved>,
+}
+
+impl<E: AbstractEntity + Filterable + Send + 'static, Ev> QueryInbox<'_, E, Ev> {
+    /// Hold the notification lock from here until the live query is installed.
+    pub(super) fn merge_into(self, entities: &mut Vec<E>) {
+        let changes = self.subscription.state.lock().unwrap().inboxes.remove(&self.id);
+        if let Some(changes) = changes.filter(|changes| !changes.is_empty()) {
+            entities.retain(|entity| !changes.contains_key(&entity.id()));
+            entities.extend(changes.into_values());
+        }
+    }
+}
+
+impl<E: AbstractEntity + Filterable + Send + 'static, Ev> Drop for QueryInbox<'_, E, Ev> {
+    fn drop(&mut self) {
+        self.subscription.state.lock().unwrap().inboxes.remove(&self.id);
+        let mut watchers = self.subscription.watcher_set.lock().unwrap();
+        watchers.watch_predicate(self.predicate, (self.subscription.id(), self.id), super::watcherset::WatcherOp::Remove);
+    }
 }
 
 impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static> Subscription<E, Ev> {
@@ -105,12 +160,20 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
             state: std::sync::Mutex::new(State {
                 closed: false,
                 queries: HashMap::new(),
+                inboxes: HashMap::new(),
                 entity_subscriptions: HashSet::new(),
                 entities: HashMap::new(),
                 broadcast,
             }),
             watcher_set,
         }))
+    }
+
+    pub(super) fn watch_during_fetch<'a>(&'a self, predicate: &'a Predicate<Resolved>) -> QueryInbox<'a, E, Ev> {
+        let id = proto::QueryId::new();
+        self.state.lock().unwrap().inboxes.insert(id, IndexMap::new());
+        self.update_predicate_watchers(id, None, predicate);
+        QueryInbox { subscription: self, id, predicate }
     }
 
     /// Add entity subscription
@@ -127,17 +190,12 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         state.entity_subscriptions.remove(&entity_id);
     }
 
-    /// Check if any queries match this entity (for determining if entity watcher should be removed)
-    pub fn any_query_matches(&self, entity_id: &proto::EntityId) -> bool {
-        let state = self.state.lock().unwrap();
-        state.queries.values().any(|q| q.resultset.contains_key(entity_id))
-    }
-
     /// Clear current results when the reactor closes.
     pub fn close(&self) {
         let (queries, entities, broadcast) = {
             let mut state = self.state.lock().unwrap();
             state.closed = true;
+            state.inboxes.clear();
             state.entity_subscriptions.clear();
             (std::mem::take(&mut state.queries), std::mem::take(&mut state.entities), state.broadcast.clone())
         };
@@ -216,16 +274,11 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         let watcher_id = (self.id, query_id);
 
         if let Some(old_pred) = old_predicate {
-            watcher_set.recurse_predicate_watchers(old_pred, watcher_id, crate::reactor::watcherset::WatcherOp::Remove);
+            watcher_set.watch_predicate(old_pred, watcher_id, crate::reactor::watcherset::WatcherOp::Remove);
         }
-        watcher_set.recurse_predicate_watchers(new_predicate, watcher_id, crate::reactor::watcherset::WatcherOp::Add);
+        watcher_set.watch_predicate(new_predicate, watcher_id, crate::reactor::watcherset::WatcherOp::Add);
     }
 
-    /// Add entity watchers for entities in a query's resultset
-    pub fn add_entity_watchers(&self, query_id: proto::QueryId, entity_ids: impl Iterator<Item = proto::EntityId>) {
-        let mut watcher_set = self.watcher_set.lock().unwrap();
-        watcher_set.add_predicate_entity_watchers(self.id, query_id, entity_ids);
-    }
     /// Update a query, returning entities newly added to its result set.
     pub fn update_query<A: UpdateItemAccumulator<E>>(
         &self,
@@ -265,14 +318,20 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
 
                 if !rw_resultset.contains(&entity_id) {
                     rw_resultset.add(entity.clone());
-                    state.entities.insert(entity_id, entity.clone());
-                    reactor_updates.push_initial(&entity, query_id);
                     newly_added.push(entity);
                 }
             }
         }
 
-        let mut removed_entities = Vec::new();
+        // A concurrent addition can displace a fetched row from a limited result.
+        if selection.limit.is_some() {
+            newly_added.retain(|entity| rw_resultset.contains(&entity.id()));
+        }
+        for entity in &newly_added {
+            state.entities.insert(entity.id(), entity.clone());
+            reactor_updates.push_initial(entity, query_id);
+        }
+
         rw_resultset.retain_dirty(|entity| {
             let can_read = query_state.source.can_read(entity);
             if can_read && evaluate_predicate(entity, &selection.predicate).unwrap_or(false) {
@@ -281,7 +340,6 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
             let entity_id = entity.id();
             tracing::debug!("Entity {:?} no longer matches predicate", entity_id);
 
-            removed_entities.push(entity_id);
             if can_read {
                 reactor_updates.push_remove(entity, query_id);
             }
@@ -300,15 +358,6 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         if should_update_watchers {
             let old_pred = old_selection.as_ref().map(|s| &s.predicate);
             self.update_predicate_watchers(query_id, old_pred, &selection.predicate);
-        }
-
-        if !newly_added.is_empty() {
-            self.add_entity_watchers(query_id, newly_added.iter().map(|e| AbstractEntity::id(e)));
-        }
-
-        if !removed_entities.is_empty() {
-            let mut watcher_set = self.watcher_set.lock().unwrap();
-            watcher_set.cleanup_removed_predicate_watchers(self.id, query_id, &removed_entities);
         }
 
         Ok(newly_added)
@@ -333,9 +382,7 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
     }
 
     /// Evaluate candidate changes for this subscription and spawn gap filling/notification task
-    /// Returns watcher changes that need to be applied to the global WatcherSet
-    pub fn evaluate_changes<C: ChangeNotification<Entity = E, Event = Ev>>(self, candidates: CandidateChanges<C>) -> Vec<WatcherChange> {
-        let mut watcher_changes = Vec::new();
+    pub fn evaluate_changes<C: ChangeNotification<Entity = E, Event = Ev>>(self, candidates: CandidateChanges<C>) {
         let mut items: IndexMap<proto::EntityId, ReactorUpdateItem<E, Ev>> = IndexMap::new();
 
         // Take the state lock once for all evaluations
@@ -345,6 +392,14 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         // Process query-specific candidates using direct lookup
         for query_candidate in candidates.query_iter() {
             let query_id = *query_candidate.query_id;
+
+            if let Some(inbox) = state.inboxes.get_mut(&query_id) {
+                for change in query_candidate.iter() {
+                    let entity = change.entity();
+                    inbox.insert(entity.id(), entity.clone());
+                }
+                continue;
+            }
 
             // Direct lookup - skip if query doesn't exist or is paused
             let query_state = match state.queries.get_mut(&query_id) {
@@ -373,24 +428,14 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
                         let entity_clone = entity.clone();
                         query_state.resultset.write().add(entity_clone.clone());
                         state.entities.insert(entity_id, entity_clone);
-                        watcher_changes.push(WatcherChange::add(entity_id, self.id, query_id));
                         Some(MembershipChange::Add)
                     }
                     (true, false) => {
                         // Entity no longer matches - remove from matching set
                         query_state.resultset.write().remove(entity_id);
-                        watcher_changes.push(WatcherChange::remove(entity_id, self.id, query_id));
                         Some(MembershipChange::Remove)
                     }
-                    _ => {
-                        // No membership change - just track watcher state
-                        watcher_changes.push(if matches {
-                            WatcherChange::add(entity_id, self.id, query_id)
-                        } else {
-                            WatcherChange::remove(entity_id, self.id, query_id)
-                        });
-                        None
-                    }
+                    _ => None,
                 };
 
                 // Emit if matches, matched before, or explicitly subscribed
@@ -425,219 +470,86 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         }
 
         // Collect gap fill data while we have the state lock
-        let gaps_to_fill = self.collect_gaps_to_fill_internal(&state);
+        let gaps_to_fill: Vec<_> = state.queries.iter().filter_map(|(&id, query)| query.take_gap(id)).collect();
         let broadcast = state.broadcast.clone();
 
         // Drop the state lock before spawning
         drop(state_guard);
 
         // Spawn background task for gap filling and notification
-        // fill_gaps_and_notify will register entity watchers for gap-filled entities
         let update_items: Vec<ReactorUpdateItem<E, Ev>> = items.into_values().collect();
         if !gaps_to_fill.is_empty() {
             crate::task::spawn(self.clone().fill_gaps_and_notify(update_items, gaps_to_fill, broadcast));
         } else if !update_items.is_empty() {
             broadcast.send(ReactorUpdate { items: update_items });
         }
-
-        watcher_changes
     }
 
-    /// Collect gaps to fill (internal version that works with locked state)
-    fn collect_gaps_to_fill_internal(&self, state: &State<E, Ev>) -> Vec<GapFillData<E>> {
-        state.queries.iter().filter_map(|(query_id, query_state)| self.extract_gap_data(*query_id, query_state)).collect()
-    }
-
-    /// Fill gaps for a specific query and append entities to the provided vector
-    /// Also registers entity watchers for gap-filled entities
-    pub async fn fill_gaps_for_query_entities(&self, query_id: proto::QueryId, entities: &mut Vec<E>) {
-        let gap_data = {
+    /// Fill any gap left by installing this query version.
+    pub(super) async fn fill_query_gap(&self, query_id: proto::QueryId, version: u32) -> Vec<E> {
+        let gap = {
             let state = self.state.lock().unwrap();
-            state.queries.get(&query_id).and_then(|query_state| self.extract_gap_data(query_id, query_state))
+            state.queries.get(&query_id).filter(|query| query.version == version).and_then(|query| query.take_gap(query_id))
         };
-
-        let Some((query_id, gap_fetcher, selection, resultset, last_entity, gap_size)) = gap_data else {
-            return;
-        };
-
-        // Clear gap_dirty flag immediately
-        resultset.clear_gap_dirty();
-
-        // Process gap fill
-        let gap_filled_entities = Self::process_gap_fill_entities(query_id, gap_fetcher, selection, resultset, last_entity, gap_size).await;
-
-        // Register entity watchers and append entities
-        if !gap_filled_entities.is_empty() {
-            self.add_entity_watchers(query_id, gap_filled_entities.iter().map(|e| AbstractEntity::id(e)));
-            entities.extend(gap_filled_entities);
+        match gap {
+            Some(gap) => self.fill_gap(gap).await,
+            None => Vec::new(),
         }
     }
 
-    /// Fill gaps for a specific query and push ReactorUpdateItems to the accumulator
-    /// Also registers entity watchers for gap-filled entities
-    pub async fn fill_gaps_for_query<A: UpdateItemAccumulator<E>>(&self, query_id: proto::QueryId, reactor_updates: &mut A) {
-        let gap_data = {
+    async fn fill_gap(&self, gap: GapFill<E>) -> Vec<E> {
+        let mut candidates = Vec::new();
+        let mut retried = false;
+        loop {
+            match gap.fetcher.fetch_gap(&gap.selection, gap.last_entity.as_ref(), gap.size).await {
+                Ok(rows) => candidates.extend(rows),
+                Err(e) => tracing::warn!("Gap filling failed for query {}: {}", gap.query_id, e),
+            }
+
+            // Serialize validation and insertion with change delivery, never the fetch itself.
             let state = self.state.lock().unwrap();
-            state.queries.get(&query_id).and_then(|query_state| self.extract_gap_data(query_id, query_state))
-        };
-
-        let Some((query_id, gap_fetcher, selection, resultset, last_entity, gap_size)) = gap_data else {
-            return;
-        };
-
-        // Clear gap_dirty flag immediately
-        resultset.clear_gap_dirty();
-
-        // Process gap fill
-        let gap_filled_entities = Self::process_gap_fill_entities(query_id, gap_fetcher, selection, resultset, last_entity, gap_size).await;
-
-        // Register entity watchers and push items for gap-filled entities
-        if !gap_filled_entities.is_empty() {
-            self.add_entity_watchers(query_id, gap_filled_entities.iter().map(|e| AbstractEntity::id(e)));
-
-            for entity in gap_filled_entities {
-                reactor_updates.push_initial(&entity, query_id);
+            let Some(query) = state.queries.get(&gap.query_id) else { return Vec::new() };
+            // A removed query ID can be reused with a fresh fetcher and the same version.
+            if query.version != gap.version || !Arc::ptr_eq(&query.gap_fetcher, &gap.fetcher) {
+                return Vec::new();
             }
+
+            let fetched = candidates.len();
+            candidates
+                .retain(|entity| query.source.can_read(entity) && evaluate_predicate(entity, &gap.selection.predicate).unwrap_or(false));
+            // Retry from the original cursor once. A source that keeps returning stale rows must not spin.
+            if !retried && candidates.len() < fetched && candidates.len() < query.gap_size() {
+                retried = true;
+                continue;
+            }
+
+            let resultset = query.resultset.clone();
+            let mut write = resultset.write();
+            candidates.retain(|entity| write.add(entity.clone()));
+            candidates.retain(|entity| write.contains(&entity.id()));
+            drop(state);
+            return candidates;
         }
     }
 
-    async fn process_gap_fill_entities(
-        query_id: proto::QueryId,
-        gap_fetcher: std::sync::Arc<dyn crate::reactor::fetch_gap::GapFetcher<E>>,
-        selection: ankql::ast::Selection<Resolved>,
-        resultset: EntityResultSet<E>,
-        last_entity: Option<E>,
-        gap_size: usize,
-    ) -> Vec<E> {
-        tracing::debug!("Gap filling for query {} - need {} entities", query_id, gap_size);
-
-        match gap_fetcher.fetch_gap(&selection, last_entity.as_ref(), gap_size).await {
-            Ok(gap_entities) => {
-                if !gap_entities.is_empty() {
-                    tracing::debug!("Gap filling fetched {} entities for query {}", gap_entities.len(), query_id);
-
-                    let mut write = resultset.write();
-                    let mut added_entities = Vec::new();
-
-                    for entity in gap_entities {
-                        if write.add(entity.clone()) {
-                            added_entities.push(entity);
-                        }
-                    }
-
-                    added_entities
-                } else {
-                    tracing::debug!("Gap filling found no entities for query {}", query_id);
-                    Vec::new()
-                }
-            }
-            Err(e) => {
-                tracing::warn!("Gap filling failed for query {}: {}", query_id, e);
-                Vec::new()
-            }
-        }
-    }
-
-    /// Fill gaps and send notification
-    /// Combined method to handle gap filling and notification in a single task
     async fn fill_gaps_and_notify(
         self,
         mut items: Vec<ReactorUpdateItem<E, Ev>>,
-        gaps_to_fill: Vec<GapFillData<E>>,
+        gaps: Vec<GapFill<E>>,
         broadcast: ankurah_signals::broadcast::Broadcast<ReactorUpdate<E, Ev>>,
     ) {
-        // Clear gap_dirty flags immediately for all queries
-        for (_, _, _, ref resultset, _, _) in &gaps_to_fill {
-            resultset.clear_gap_dirty();
-        }
-
-        // Process all gap fills concurrently
-        let gap_fill_futures = gaps_to_fill.into_iter().map(|(query_id, gap_fetcher, selection, resultset, last_entity, gap_size)| {
-            Self::process_gap_fill(query_id, gap_fetcher, selection, resultset, last_entity, gap_size)
+        let fills = gaps.into_iter().map(|gap| async {
+            let id = gap.query_id;
+            (id, self.fill_gap(gap).await)
         });
-
-        let gap_results: Vec<(ankurah_proto::QueryId, Vec<ReactorUpdateItem<E, Ev>>)> = future::join_all(gap_fill_futures).await;
-
-        // Collect all the new items from gap filling and register entity watchers
-        for (query_id, gap_items) in gap_results {
-            if !gap_items.is_empty() {
-                // Register entity watchers for gap-filled entities
-                let entity_ids: Vec<_> = gap_items.iter().map(|item| AbstractEntity::id(&item.entity)).collect();
-                self.add_entity_watchers(query_id, entity_ids.into_iter());
-
-                items.extend(gap_items);
+        for (query_id, entities) in future::join_all(fills).await {
+            for entity in entities {
+                items.push(ReactorUpdateItem { entity, events: vec![], predicate_relevance: vec![(query_id, MembershipChange::Add)] });
             }
         }
 
-        // Send the consolidated update
         if !items.is_empty() {
             broadcast.send(ReactorUpdate { items });
         }
-    }
-
-    fn extract_gap_data(&self, query_id: proto::QueryId, query_state: &QueryState<E>) -> Option<GapFillData<E>> {
-        let resultset = &query_state.resultset;
-
-        if !resultset.is_gap_dirty() {
-            return None;
-        }
-
-        let limit = resultset.get_limit()?;
-        let current_len = resultset.len();
-
-        if current_len >= limit {
-            return None;
-        }
-
-        let gap_size = limit - current_len;
-        let last_entity = resultset.last_entity();
-
-        // Selection should always be Some by the time gap filling happens
-        let selection = query_state.selection.clone().expect("extract_gap_data called before update_query");
-
-        Some((query_id, query_state.gap_fetcher.clone(), selection, resultset.clone(), last_entity, gap_size))
-    }
-
-    async fn process_gap_fill(
-        query_id: proto::QueryId,
-        gap_fetcher: std::sync::Arc<dyn crate::reactor::fetch_gap::GapFetcher<E>>,
-        selection: ankql::ast::Selection<Resolved>,
-        resultset: EntityResultSet<E>,
-        last_entity: Option<E>,
-        gap_size: usize,
-    ) -> (proto::QueryId, Vec<ReactorUpdateItem<E, Ev>>) {
-        tracing::debug!("Gap filling for query {} - need {} entities", query_id, gap_size);
-
-        let gap_items = match gap_fetcher.fetch_gap(&selection, last_entity.as_ref(), gap_size).await {
-            Ok(gap_entities) => {
-                if !gap_entities.is_empty() {
-                    tracing::debug!("Gap filling fetched {} entities for query {}", gap_entities.len(), query_id);
-
-                    let mut write = resultset.write();
-                    let mut gap_items = Vec::new();
-
-                    for entity in gap_entities {
-                        if write.add(entity.clone()) {
-                            gap_items.push(ReactorUpdateItem {
-                                entity,
-                                events: vec![],
-                                predicate_relevance: vec![(query_id, MembershipChange::Add)],
-                            });
-                        }
-                    }
-
-                    gap_items
-                } else {
-                    tracing::debug!("Gap filling found no entities for query {}", query_id);
-                    Vec::new()
-                }
-            }
-            Err(e) => {
-                tracing::warn!("Gap filling failed for query {}: {}", query_id, e);
-                Vec::new()
-            }
-        };
-
-        (query_id, gap_items)
     }
 }

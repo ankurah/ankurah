@@ -3,15 +3,20 @@ mod comparison_index;
 pub mod fetch_gap;
 mod subscription;
 mod subscription_state;
+mod transaction;
 mod update;
 mod watcherset;
 
 pub(crate) use self::{
     candidate_changes::CandidateChanges,
     subscription::{ReactorSubscription, ReactorSubscriptionId},
+    transaction::ReactorTransaction,
     update::{MembershipChange, ReactorUpdate, ReactorUpdateItem},
-    watcherset::{WatcherChange, WatcherSet},
+    watcherset::WatcherSet,
 };
+
+use subscription_state::UpdateItemAccumulator;
+use watcherset::QueryWatcher;
 
 // Re-export fetch_gap items
 pub(crate) use self::fetch_gap::GapFetcher;
@@ -29,7 +34,7 @@ use ankql::ast::Resolved;
 use ankurah_proto::{self as proto};
 use ankurah_signals::Wait;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -54,7 +59,7 @@ pub trait LocalEntitySource<E: AbstractEntity + Filterable + Send + 'static = En
     async fn fetch_entities_from_local(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<E>, RetrievalError>;
 }
 
-/// Trait for types that can be used in notify_change
+/// A committed entity and the events to deliver with it.
 pub trait ChangeNotification: std::fmt::Debug + std::fmt::Display {
     type Entity: AbstractEntity;
     type Event: Clone + std::fmt::Debug;
@@ -85,9 +90,8 @@ struct ReactorInner<E: AbstractEntity + Filterable + Send + 'static, Ev> {
     subscriptions: std::sync::Mutex<HashMap<ReactorSubscriptionId, Subscription<E, Ev>>>,
     // Shared with all subscriptions to allow them to manage their own watchers
     watcher_set: Arc<std::sync::Mutex<WatcherSet>>,
-    /// Prevent query installation or clearing from interleaving with change dispatch's
-    /// watcher lookup, result updates, and watcher maintenance. The map locks protect
-    /// individual accesses, not that sequence. Fetch and gap-fill I/O stay outside this lock.
+    /// Serialize change delivery with query installation and clearing.
+    /// Fetch and gap-fill I/O stay outside this lock.
     notify_lock: tokio::sync::Mutex<()>,
     closed: AtomicBool,
     #[cfg(test)]
@@ -176,7 +180,7 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         for (query_id, query_state) in queries {
             // Remove from index watcher (only if selection was set)
             if let Some(selection) = &query_state.selection {
-                watcher_set.recurse_predicate_watchers(&selection.predicate, (sub_id, query_id), WatcherOp::Remove);
+                watcher_set.watch_predicate(&selection.predicate, (sub_id, query_id), WatcherOp::Remove);
             }
         }
         watcher_set.remove_subscription_entity_watchers(sub_id);
@@ -203,7 +207,7 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         if let Some(selection) = &query_state.selection {
             let mut watcher_set = self.0.watcher_set.lock().unwrap();
             let watcher_id = (subscription_id, query_id);
-            watcher_set.recurse_predicate_watchers(&selection.predicate, watcher_id, WatcherOp::Remove);
+            watcher_set.watch_predicate(&selection.predicate, watcher_id, WatcherOp::Remove);
         }
         Ok(())
     }
@@ -236,14 +240,7 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         if let Some(subscription) = subscriptions.get_mut(&subscription_id) {
             for entity_id in entity_ids {
                 subscription.remove_entity_subscription(entity_id);
-
-                // TODO: Check if any predicates match this entity before removing from entity_watchers
-                // For now, only remove if no predicates match
-                let should_remove = !subscription.any_query_matches(&entity_id);
-
-                if should_remove {
-                    watcher_set.remove_entity_subscription(subscription_id, entity_id);
-                }
+                watcher_set.remove_entity_subscription(subscription_id, entity_id);
             }
         }
     }
@@ -289,26 +286,36 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         version: u32,
         pre_notify_hook: H,
     ) -> anyhow::Result<()> {
-        let included_entities = node.fetch_entities_from_local(&selection).await?;
+        if !pre_notify_hook.is_current(version) {
+            return Ok(());
+        }
+        let subscription = self.subscription(subscription_id).ok_or(SubscriptionError::SubscriptionNotFound)?;
+        let inbox = subscription.watch_during_fetch(&selection.predicate);
+        let mut included_entities = node.fetch_entities_from_local(&selection).await?;
         if !pre_notify_hook.is_current(version) {
             return Ok(());
         }
 
         let notify = self.0.notify_lock.lock().await;
         anyhow::ensure!(!self.0.closed.load(Ordering::Acquire), "reactor is closed");
-        let subscription = self.subscription(subscription_id).ok_or(SubscriptionError::SubscriptionNotFound)?;
+        if !self.0.subscriptions.lock().unwrap().contains_key(&subscription_id) {
+            return Err(SubscriptionError::SubscriptionNotFound.into());
+        }
 
         if !pre_notify_hook.is_current(version) {
             return Ok(());
         }
 
+        inbox.merge_into(&mut included_entities);
         let is_new = subscription.ensure_query_registered(query_id, || resultset.clone(), gap_fetcher, node);
 
         let mut reactor_update_items = Vec::new();
         subscription.update_query(query_id, selection.clone(), included_entities, version, &mut reactor_update_items)?;
 
         drop(notify);
-        subscription.fill_gaps_for_query(query_id, &mut reactor_update_items).await;
+        for entity in subscription.fill_query_gap(query_id, version).await {
+            reactor_update_items.push_initial(&entity, query_id);
+        }
         let _notify = self.0.notify_lock.lock().await;
         if !pre_notify_hook.is_current(version) {
             return Ok(());
@@ -325,22 +332,29 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         Ok(())
     }
 
-    /// Notify subscriptions about an entity change
-    pub async fn notify_change<C: ChangeNotification<Entity = E, Event = Ev>>(&self, changes: Vec<C>) {
+    async fn dispatch<C: ChangeNotification<Entity = E, Event = Ev>>(
+        &self,
+        changes: Vec<C>,
+        generation: u64,
+        affected: HashMap<proto::EntityId, HashSet<QueryWatcher>>,
+    ) {
         let _notify_guard = self.0.notify_lock.lock().await;
         if self.0.closed.load(Ordering::Acquire) {
             return;
         }
         let changes: Arc<Vec<C>> = Arc::from(changes);
 
-        tracing::debug!("Reactor.notify_change({} changes)", changes.len());
+        tracing::debug!("Reactor.dispatch({} changes)", changes.len());
 
         // Stable subscription order keeps seeded simulations reproducible.
         let mut candidates_by_sub: BTreeMap<ReactorSubscriptionId, CandidateChanges<C>> = BTreeMap::new();
         {
             let watcher_set = self.0.watcher_set.lock().unwrap();
+            let registered = watcher_set.registered_since(generation);
             for (offset, change) in changes.iter().enumerate() {
-                watcher_set.accumulate_interested_watchers(change.entity(), offset, &changes, &mut candidates_by_sub);
+                let id = change.entity().id();
+                let staged = affected.get(&id).into_iter().flatten().chain(&registered).copied();
+                watcher_set.accumulate_interested_watchers(id, staged, offset, &changes, &mut candidates_by_sub);
             }
         }
 
@@ -352,12 +366,8 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
                 .collect::<Vec<_>>()
         };
 
-        let all_watcher_changes: Vec<_> =
-            evaluations.into_iter().flat_map(|(subscription, candidates)| subscription.evaluate_changes(candidates)).collect();
-
-        let mut watcher_set = self.0.watcher_set.lock().unwrap();
-        for change in all_watcher_changes {
-            watcher_set.apply_watcher_change(change);
+        for (subscription, candidates) in evaluations {
+            subscription.evaluate_changes(candidates);
         }
     }
 
@@ -538,7 +548,8 @@ mod tests {
 
     struct ReentrantGapFetcher {
         reactor: Reactor<TestEntity, TestEvent>,
-        entities: Vec<TestEntity>,
+        first: Mutex<Option<TestEntity>>,
+        replacement: TestEntity,
     }
 
     #[async_trait::async_trait]
@@ -549,8 +560,16 @@ mod tests {
             _last_entity: Option<&TestEntity>,
             _gap_size: usize,
         ) -> Result<Vec<TestEntity>, crate::error::RetrievalError> {
-            self.reactor.notify_change(Vec::<TestChange>::new()).await;
-            Ok(self.entities.clone())
+            // The first row stops matching after it was selected but before the fetch returns.
+            let Some(entity) = self.first.lock().unwrap().take() else {
+                return Ok(vec![self.replacement.clone()]);
+            };
+            let mut trx = self.reactor.transaction();
+            trx.before_change(&entity);
+            entity.state.lock().unwrap().insert(prop("status"), "done".into());
+            trx.after_change(TestChange { entity: entity.clone(), events: vec![] });
+            trx.commit().await;
+            Ok(vec![entity])
         }
     }
 
@@ -597,7 +616,9 @@ mod tests {
         }
         changes();
         let event = TestEvent { id: proto::EventId::from_bytes([3; 32]), changes: HashMap::new() };
-        reactor.notify_change(vec![TestChange { entity: entity.clone(), events: vec![event.clone()] }]).await;
+        let mut trx = reactor.transaction();
+        trx.after_change(TestChange { entity: entity.clone(), events: vec![event.clone()] });
+        trx.commit().await;
         let updates = changes();
         assert_eq!(updates.len(), 1);
         assert_eq!(updates[0].items.len(), 1);
@@ -654,7 +675,14 @@ mod tests {
         let replacement = TestEntity::new("Replacement", "pending");
         let resultset = EntityResultSet::empty();
         let node = MockNode { entities: vec![selected.clone()] };
-        let gap_fetcher = Arc::new(ReentrantGapFetcher { reactor: reactor.clone(), entities: vec![replacement.clone()] });
+        let stale = TestEntity::new("Stale", "pending");
+        let gap_fetcher = Arc::new(ReentrantGapFetcher {
+            reactor: reactor.clone(),
+            first: Mutex::new(Some(stale.clone())),
+            replacement: replacement.clone(),
+        });
+        let (listener, updates) = watcher();
+        let _watch = subscription.subscribe(listener);
 
         reactor
             .upsert_query_and_notify(
@@ -670,21 +698,23 @@ mod tests {
             .await
             .unwrap();
 
+        let mut transaction = reactor.transaction();
+        transaction.before_change(&selected);
         selected.state.lock().unwrap().insert(prop("status"), "done".to_owned());
-        tokio::time::timeout(
-            std::time::Duration::from_secs(1),
-            reactor.notify_change(vec![TestChange { entity: selected, events: vec![] }]),
-        )
-        .await
-        .expect("gap fetching must not hold the reactor gate");
+        transaction.after_change(TestChange { entity: selected, events: vec![] });
+        tokio::time::timeout(std::time::Duration::from_secs(1), transaction.commit())
+            .await
+            .expect("gap fetching must not hold the reactor gate");
 
         tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            while !resultset.contains_key(&replacement.id) {
+            while resultset.len() == 0 {
                 tokio::task::yield_now().await;
             }
         })
         .await
         .expect("the reentrant gap fill should complete");
+        assert_eq!(resultset.keys().collect::<Vec<_>>(), vec![replacement.id]);
+        assert!(updates().iter().flat_map(|update| &update.items).all(|item| item.entity.id != stale.id));
     }
 
     #[test]
@@ -713,7 +743,11 @@ mod tests {
                     drop(callback_reactor.subscribe());
                     finished.send(()).unwrap();
                 });
-                reactor.notify_change(vec![TestChange { entity, events: vec![] }]).await;
+                let mut trx = reactor.transaction();
+                trx.before_change(&entity);
+                entity.state.lock().unwrap().insert(prop("name"), "Renamed".into());
+                trx.after_change(TestChange { entity, events: vec![] });
+                trx.commit().await;
             });
         });
         received.recv_timeout(std::time::Duration::from_secs(2)).expect("query callbacks must not hold the subscriptions mutex");
@@ -774,17 +808,13 @@ mod tests {
     }
 
     // TODO: Add more test cases:
-    // 2. A watched entity _shall not_ become unwatched simply because a predicate stops matching
-    //    (partially covered above, but could be more explicit)
-    // 3. When the user expressly requests (via a pub method on reactor) that an entity be unwatched,
-    //    that request should be ignored if any predicates on that subscription still match the entity
-    // 4. Test consolidation of multiple predicates from same subscription in notify_change
+    // 4. Test consolidation of multiple predicates from the same subscription during dispatch
     // 5. Test that wildcard watchers work correctly
     // 6. Test index_watchers for field-specific comparisons
     // 7. Test proper cleanup when unsubscribing (all watchers removed)
     // 8. Test multiple subscriptions watching the same entity
 
-    /// A ChangeNotification over the test entity/event types, so notify_change can be driven directly.
+    /// A ChangeNotification over the test entity/event types.
     #[derive(Debug, Clone)]
     struct TestChange {
         entity: TestEntity,
@@ -801,7 +831,7 @@ mod tests {
         fn events(&self) -> &[Self::Event] { &self.events }
     }
 
-    /// notify_change must emit across subscriptions in a stable, id-sorted order.
+    /// Dispatch must emit across subscriptions in a stable, id-sorted order.
     ///
     /// Any emission order is semantically legal, but the C1 simulation audit requires the same
     /// inputs to reproduce an identical trace. candidates_by_sub is a BTreeMap keyed on
@@ -809,7 +839,7 @@ mod tests {
     /// is identical across runs. Every subscription entity-subscribes to the same entity id, so a
     /// single change fans out to all of them and their relative emission order is observable.
     #[tokio::test]
-    async fn test_notify_change_emits_in_stable_subscription_order() {
+    async fn dispatch_emits_in_stable_subscription_order() {
         // Shared observer: every subscription pushes its id here as its update is emitted.
         // Because Broadcast::send runs listeners synchronously and evaluate_changes emits before
         // returning (no gap fill for entity subscriptions), the push order equals the
@@ -836,8 +866,9 @@ mod tests {
             }
 
             // A single change on the shared entity fans out to every subscription.
-            let change = TestChange { entity: shared_entity.clone(), events: vec![] };
-            reactor.notify_change(vec![change]).await;
+            let mut trx = reactor.transaction();
+            trx.after_change(TestChange { entity: shared_entity.clone(), events: vec![] });
+            trx.commit().await;
 
             let observed = emission_order.lock().unwrap().clone();
             drop(guards);

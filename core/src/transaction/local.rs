@@ -300,12 +300,14 @@ impl Transaction {
         retry_on!(MutationError::WriteConflict, {
             let mut storage_trx = node.storage.transaction();
             let mut attested_events = Vec::new();
+            let mut reactor_trx = node.reactor.transaction();
             let mut forks = Vec::new();
             for (entity, events) in &entity_events {
                 // TODO(#509): Finalize the existing transaction fork; rebase it only on write conflicts.
                 // A subscription echo may already have committed this creation locally.
                 let entity_after = RemoteTrxEntity::for_event(&node.entities, &state_getter, &event_getter, &events[0].payload).await?;
                 let entity_before = entity_after.snapshot();
+                reactor_trx.before_change(&entity_before);
                 let after = entity_after.read();
                 let expected_head = entity_after.head();
                 let mut events = events.clone();
@@ -334,18 +336,17 @@ impl Transaction {
             if let Some(ms) = std::env::var("ANKURAH_TEST_PUBLICATION_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
                 tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
             }
-            let mut changes = Vec::new();
             for (entity, fork) in forks {
                 // Nothing else can have published a durable node's own events: its reads publish nothing, and its
                 // storage commit excluded other writers.
                 let change = fork.commit(&node.entities, &event_getter, node.durable).await?;
                 entity.committed(change.entity())?;
                 if !change.events().is_empty() {
-                    changes.push(change);
+                    reactor_trx.after_change(change);
                 }
             }
             drop(publication);
-            node.reactor.notify_change(changes).await;
+            reactor_trx.commit().await;
             Ok(attested_events.into_iter().map(|event| event.payload).collect())
         })
     }

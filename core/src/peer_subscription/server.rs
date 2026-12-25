@@ -146,9 +146,7 @@ impl<CD: ContextData> SubscriptionHandler<CD> {
         let context = crate::context::Context::new_weak(node, sessions.clone());
         let gap_fetcher: std::sync::Arc<dyn GapFetcher<Entity>> = std::sync::Arc::new(QueryGapFetcher::new(context.clone()));
 
-        let included_entities = context.0.fetch_entities_from_local(&selection).await?;
-        let matching_entities =
-            self.subscription.upsert_query(query_id, selection.clone(), included_entities, gap_fetcher, context.0, version).await?;
+        let matching_entities = self.subscription.upsert_query(query_id, selection.clone(), gap_fetcher, context.0, version).await?;
 
         // TASK: Audit SubscriptionUpdate vs QuerySubscribed sequencing https://github.com/ankurah/ankurah/issues/147
 

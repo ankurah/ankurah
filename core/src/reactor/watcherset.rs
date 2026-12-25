@@ -7,132 +7,107 @@ use ankurah_proto as proto;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+pub(super) type QueryWatcher = (ReactorSubscriptionId, proto::QueryId);
+
 pub struct WatcherSet {
+    generation: u64,
+    registered: HashMap<QueryWatcher, u64>,
     /// Each property path has a ComparisonIndex so we can quickly find all subscriptions that care if a given value CHANGES (creation and deletion also count as change)
-    index_watchers: HashMap<PropertyPath, ComparisonIndex<(ReactorSubscriptionId, proto::QueryId)>>,
+    index_watchers: HashMap<PropertyPath, ComparisonIndex<QueryWatcher>>,
     /// Membership predicates are indexed independently of property comparisons.
-    membership_watchers: HashMap<proto::ComponentId, HashSet<(ReactorSubscriptionId, proto::QueryId)>>,
-    wildcard_watchers: HashSet<(ReactorSubscriptionId, proto::QueryId)>,
-    /// Index of subscriptions that presently match each entity, either by predicate or by entity subscription.
-    /// This is used to quickly find all subscriptions that need to be notified when an entity changes.
-    /// We have to maintain this to add and remove subscriptions when their matching state changes.
-    entity_watchers: HashMap<ankurah_proto::EntityId, HashSet<EntityWatcherId>>,
+    membership_watchers: HashMap<proto::ComponentId, HashSet<QueryWatcher>>,
+    wildcard_watchers: HashSet<QueryWatcher>,
+    /// Only explicit subscriptions by ID. Queries route through their predicates.
+    entity_watchers: HashMap<proto::EntityId, HashSet<ReactorSubscriptionId>>,
 }
 
 impl WatcherSet {
     pub fn new() -> Self {
         Self {
+            generation: 0,
+            registered: HashMap::new(),
             index_watchers: HashMap::new(),
             membership_watchers: HashMap::new(),
             wildcard_watchers: HashSet::new(),
             entity_watchers: HashMap::new(),
         }
     }
-    /// Accumulate interested watchers for an entity change into CandidateChanges
-    pub fn accumulate_interested_watchers<E: AbstractEntity, C>(
-        &self,
-        entity: &E,
-        offset: usize,
-        changes_arc: &Arc<Vec<C>>,
-        candidates_by_sub: &mut BTreeMap<ReactorSubscriptionId, CandidateChanges<C>>,
-    ) {
-        let entity_id = AbstractEntity::id(entity);
-        let memberships = AbstractEntity::memberships(entity);
 
-        // Find subscriptions interested based on index watchers
-        for (property_path, index_ref) in &self.index_watchers {
-            if let Some(value) = property_path.extract_value(entity) {
-                for (subscription_id, query_id) in index_ref.find_matching(value) {
-                    candidates_by_sub
-                        .entry(subscription_id)
-                        .or_insert_with(|| CandidateChanges::new(changes_arc.clone()))
-                        .add_query(query_id, offset);
-                }
+    pub(super) fn generation(&self) -> u64 { self.generation }
+
+    /// A query installed during a write could have read the previous state.
+    /// Offer it the committed change even if the new value no longer matches.
+    pub(super) fn registered_since(&self, generation: u64) -> Vec<QueryWatcher> {
+        if generation == self.generation {
+            return Vec::new();
+        }
+        self.registered.iter().filter_map(|(&id, &at)| (at > generation).then_some(id)).collect()
+    }
+
+    pub(super) fn visit_indexed_watchers<E: AbstractEntity>(&self, entity: &E, mut visit: impl FnMut(QueryWatcher)) {
+        for (path, index) in &self.index_watchers {
+            if let Some(value) = path.extract_value(entity) {
+                index.find_matching(value).for_each(&mut visit);
             }
         }
-
-        for (subscription_id, query_id) in &self.wildcard_watchers {
-            candidates_by_sub
-                .entry(*subscription_id)
-                .or_insert_with(|| CandidateChanges::new(changes_arc.clone()))
-                .add_query(*query_id, offset);
-        }
-
-        // One entity change can affect queries through several memberships.
-        for model in &memberships {
-            if let Some(watchers) = self.membership_watchers.get(model) {
-                for (subscription_id, query_id) in watchers.iter() {
-                    candidates_by_sub
-                        .entry(*subscription_id)
-                        .or_insert_with(|| CandidateChanges::new(changes_arc.clone()))
-                        .add_query(*query_id, offset);
-                }
-            }
-        }
-
-        // Check entity watchers
-        if let Some(subscription_ids) = self.entity_watchers.get(&entity_id) {
-            for sub_id in subscription_ids.iter() {
-                match sub_id {
-                    EntityWatcherId::Predicate(subscription_id, query_id) => {
-                        candidates_by_sub
-                            .entry(*subscription_id)
-                            .or_insert_with(|| CandidateChanges::new(changes_arc.clone()))
-                            .add_query(*query_id, offset);
-                    }
-                    EntityWatcherId::Subscription(subscription_id) => {
-                        candidates_by_sub
-                            .entry(*subscription_id)
-                            .or_insert_with(|| CandidateChanges::new(changes_arc.clone()))
-                            .add_entity(offset);
-                    }
-                }
+        for model in entity.memberships() {
+            if let Some(watchers) = self.membership_watchers.get(&model) {
+                watchers.iter().copied().for_each(&mut visit);
             }
         }
     }
 
-    /// Apply a watcher change
-    pub fn apply_watcher_change(&mut self, change: WatcherChange) {
-        match change {
-            WatcherChange::Add { entity_id, subscription_id, query_id } => {
-                self.entity_watchers.entry(entity_id).or_default().insert(EntityWatcherId::Predicate(subscription_id, query_id));
-            }
-            WatcherChange::Remove { entity_id, subscription_id, query_id } => {
-                if let Some(watchers) = self.entity_watchers.get_mut(&entity_id) {
-                    watchers.remove(&EntityWatcherId::Predicate(subscription_id, query_id));
-                    if watchers.is_empty() {
-                        self.entity_watchers.remove(&entity_id);
-                    }
-                }
+    pub(super) fn accumulate_interested_watchers<C>(
+        &self,
+        entity_id: proto::EntityId,
+        staged: impl IntoIterator<Item = QueryWatcher>,
+        offset: usize,
+        changes_arc: &Arc<Vec<C>>,
+        candidates_by_sub: &mut BTreeMap<ReactorSubscriptionId, CandidateChanges<C>>,
+    ) {
+        // CandidateChanges deduplicates offsets when both sides match the same query.
+        let mut add_query = |(subscription_id, query_id)| {
+            candidates_by_sub
+                .entry(subscription_id)
+                .or_insert_with(|| CandidateChanges::new(changes_arc.clone()))
+                .add_query(query_id, offset);
+        };
+        staged.into_iter().for_each(&mut add_query);
+        self.wildcard_watchers.iter().copied().for_each(&mut add_query);
+
+        if let Some(subscriptions) = self.entity_watchers.get(&entity_id) {
+            for &id in subscriptions {
+                candidates_by_sub.entry(id).or_insert_with(|| CandidateChanges::new(changes_arc.clone())).add_entity(offset);
             }
         }
     }
 
     /// Add entity subscription watcher for a subscription
     pub fn add_entity_subscription(&mut self, subscription_id: ReactorSubscriptionId, entity_id: proto::EntityId) {
-        self.entity_watchers.entry(entity_id).or_default().insert(EntityWatcherId::Subscription(subscription_id));
+        self.entity_watchers.entry(entity_id).or_default().insert(subscription_id);
     }
 
     /// Remove entity subscription watcher for a subscription
     pub fn remove_entity_subscription(&mut self, subscription_id: ReactorSubscriptionId, entity_id: proto::EntityId) {
         if let Some(watchers) = self.entity_watchers.get_mut(&entity_id) {
-            watchers.remove(&EntityWatcherId::Subscription(subscription_id));
+            watchers.remove(&subscription_id);
             if watchers.is_empty() {
                 self.entity_watchers.remove(&entity_id);
             }
         }
     }
 
-    /// Remove all of a dropped subscription's entity watches, including rows no longer in any result set.
+    /// Remove all of a dropped subscription's explicit entity watches.
     pub(crate) fn remove_subscription_entity_watchers(&mut self, subscription_id: ReactorSubscriptionId) {
         self.entity_watchers.retain(|_, watchers| {
-            watchers.retain(|watcher| watcher.subscription_id() != subscription_id);
+            watchers.remove(&subscription_id);
             !watchers.is_empty()
         });
     }
 
     /// Clear all query and entity watchers when the reactor closes.
     pub fn clear(&mut self) {
+        self.registered.clear();
         self.index_watchers.clear();
         self.wildcard_watchers.clear();
         self.membership_watchers.clear();
@@ -143,45 +118,27 @@ impl WatcherSet {
     pub fn debug_data(
         &self,
     ) -> (
-        &HashMap<PropertyPath, ComparisonIndex<(ReactorSubscriptionId, proto::QueryId)>>,
-        &HashSet<(ReactorSubscriptionId, proto::QueryId)>,
-        &HashMap<ankurah_proto::EntityId, HashSet<EntityWatcherId>>,
+        &HashMap<PropertyPath, ComparisonIndex<QueryWatcher>>,
+        &HashSet<QueryWatcher>,
+        &HashMap<proto::EntityId, HashSet<ReactorSubscriptionId>>,
     ) {
         (&self.index_watchers, &self.wildcard_watchers, &self.entity_watchers)
     }
 
-    /// Add predicate entity watcher for multiple entities
-    pub fn add_predicate_entity_watchers(
-        &mut self,
-        subscription_id: ReactorSubscriptionId,
-        query_id: proto::QueryId,
-        entity_ids: impl IntoIterator<Item = proto::EntityId>,
-    ) {
-        for entity_id in entity_ids {
-            self.entity_watchers.entry(entity_id).or_default().insert(EntityWatcherId::Predicate(subscription_id, query_id));
-        }
-    }
-
-    /// Remove predicate entity watchers for entities that no longer match
-    /// Returns list of entity_ids that should be removed from the entity cache
-    pub fn cleanup_removed_predicate_watchers(
-        &mut self,
-        subscription_id: ReactorSubscriptionId,
-        query_id: proto::QueryId,
-        removed_entities: &[proto::EntityId],
-    ) {
-        for entity_id in removed_entities {
-            if let Some(entity_watcher) = self.entity_watchers.get_mut(entity_id) {
-                entity_watcher.remove(&EntityWatcherId::Predicate(subscription_id, query_id));
+    pub(super) fn watch_predicate(&mut self, predicate: &ankql::ast::Predicate<Resolved>, watcher_id: QueryWatcher, op: WatcherOp) {
+        match op {
+            WatcherOp::Add => {
+                self.generation += 1;
+                self.registered.insert(watcher_id, self.generation);
+            }
+            WatcherOp::Remove => {
+                self.registered.remove(&watcher_id);
             }
         }
+        self.recurse_predicate_watchers(predicate, watcher_id, op);
     }
-    pub fn recurse_predicate_watchers(
-        &mut self,
-        predicate: &ankql::ast::Predicate<Resolved>,
-        watcher_id: (ReactorSubscriptionId, proto::QueryId), // Should this be a tuple of (subscription_id, query_id) or just subscription_id?
-        op: WatcherOp,
-    ) {
+
+    fn recurse_predicate_watchers(&mut self, predicate: &ankql::ast::Predicate<Resolved>, watcher_id: QueryWatcher, op: WatcherOp) {
         use ankql::ast::{Comparison, Predicate};
         match predicate {
             Predicate::Comparison { left, operator, right } => {
@@ -198,7 +155,8 @@ impl WatcherSet {
                         }
                     }
                 } else {
-                    // warn!("Unsupported predicate: {:?}", predicate);
+                    // Even an unindexed comparison needs to see departures.
+                    self.recurse_predicate_watchers(&Predicate::True, watcher_id, op);
                 }
             }
             Predicate::And(left, right) => match required_membership(predicate) {
@@ -270,46 +228,10 @@ fn required_membership(predicate: &ankql::ast::Predicate<Resolved>) -> Option<pr
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum EntityWatcherId {
-    Predicate(ReactorSubscriptionId, proto::QueryId),
-    Subscription(ReactorSubscriptionId),
-}
-
-impl EntityWatcherId {
-    pub fn subscription_id(&self) -> ReactorSubscriptionId {
-        match self {
-            EntityWatcherId::Predicate(sub_id, _) => *sub_id,
-            EntityWatcherId::Subscription(sub_id) => *sub_id,
-        }
-    }
-}
-
 #[derive(Debug, Copy, Clone)]
 pub enum WatcherOp {
     Add,
     Remove,
-}
-
-/// Represents a change to entity watchers that needs to be applied to the WatcherSet
-#[derive(Debug, Clone)]
-pub enum WatcherChange {
-    /// Add an entity watcher (notify_change decides EntityWatcherId variant)
-    Add { entity_id: proto::EntityId, subscription_id: ReactorSubscriptionId, query_id: proto::QueryId },
-    /// Remove an entity watcher
-    Remove { entity_id: proto::EntityId, subscription_id: ReactorSubscriptionId, query_id: proto::QueryId },
-}
-
-impl WatcherChange {
-    /// Create a watcher change for adding an entity watcher
-    pub fn add(entity_id: proto::EntityId, subscription_id: ReactorSubscriptionId, query_id: proto::QueryId) -> Self {
-        Self::Add { entity_id, subscription_id, query_id }
-    }
-
-    /// Create a watcher change for removing an entity watcher
-    pub fn remove(entity_id: proto::EntityId, subscription_id: ReactorSubscriptionId, query_id: proto::QueryId) -> Self {
-        Self::Remove { entity_id, subscription_id, query_id }
-    }
 }
 
 #[cfg(test)]
@@ -362,7 +284,9 @@ mod tests {
                 backend.set(proto::PropertyId::EntityId(property), Some(value));
                 assert!(evaluate_predicate(&entity, &predicate)?);
                 let mut candidates = BTreeMap::new();
-                watchers.accumulate_interested_watchers(&entity, 0, &changes, &mut candidates);
+                let mut matched = Vec::new();
+                watchers.visit_indexed_watchers(&entity, |query| matched.push(query));
+                watchers.accumulate_interested_watchers(entity.id(), matched, 0, &changes, &mut candidates);
                 assert_eq!(candidates[&subscription].query_iter().map(|candidate| *candidate.query_id).collect::<Vec<_>>(), vec![query]);
             }
         }
@@ -395,7 +319,9 @@ mod tests {
             for (status, woken) in wakes {
                 backend.set(proto::PropertyId::EntityId(property), Some(Value::String(status.into())));
                 let mut candidates = BTreeMap::new();
-                watchers.accumulate_interested_watchers(&entity, 0, &changes, &mut candidates);
+                let mut matched = Vec::new();
+                watchers.visit_indexed_watchers(&entity, |query| matched.push(query));
+                watchers.accumulate_interested_watchers(entity.id(), matched, 0, &changes, &mut candidates);
                 assert_eq!(candidates.contains_key(&subscription), woken, "{predicate:?} at status {status}");
             }
         }
