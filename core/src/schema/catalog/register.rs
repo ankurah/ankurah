@@ -10,8 +10,8 @@ use crate::error::RetrievalError;
 use crate::node::Node;
 use crate::policy::{AccessDenied, PolicyAgent};
 use crate::retrieval::{LocalEventGetter, LocalStateGetter};
-use crate::schema::ComponentStructDescriptor;
 use crate::schema::registration::{PlannedModelPropertyMembership, PlannedUpdate, RegistrationError, RegistrationPlan};
+use crate::schema::ComponentStructDescriptor;
 use crate::storage::StorageEngine;
 use crate::transaction::Transaction;
 
@@ -516,8 +516,8 @@ pub(crate) async fn check_imported_properties<SE: StorageEngine + 'static, PA: P
             collection: schema.label.into(),
             reason: format!("missing property ID for {}", field.name),
         })?;
-        let property = node.entities.get_or_retrieve(&states, &events, &id).await?
-            .ok_or(RegistrationError::ExplicitIdNotFound { property: id })?;
+        let property =
+            node.entities.get_or_retrieve(&states, &events, &id).await?.ok_or(RegistrationError::ExplicitIdNotFound { property: id })?;
         check_property_compat(&SysPropertyRow::from_entity(&property)?, schema.label, field)?;
     }
     Ok(())

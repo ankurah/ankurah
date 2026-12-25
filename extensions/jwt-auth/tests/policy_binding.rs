@@ -46,11 +46,18 @@ pub struct MintedDocument {
     pub embargo: bool,
 }
 
-/// A node installs a minted component's definitions by its own authority, and tells the policy
-/// agent of them in the same transaction, so that a rule set before the component's first use
-/// binds to it then.
+/// The same model and owner IDs, with no definition events on this descriptor.
+#[derive(Component, Debug)]
+#[component(id = "PwPAsb-LeJ0vspQcYmIIp3jqKyGCzeDYomAUEG2IlzQ")]
+struct ExplicitDocument {
+    #[active_type(LWW)]
+    #[property(id = "BQTOhpxXlWvv8DQ4ABWbknOG7-KnJgV7mPq1kcksPAo")]
+    owner: String,
+}
+
+/// First use binds the pending rule against definitions already imported into the catalog.
 #[tokio::test]
-async fn installing_a_minted_component_fills_the_pending_bindings_of_its_rules() -> anyhow::Result<()> {
+async fn imported_definitions_fill_pending_bindings() -> anyhow::Result<()> {
     let agent = JwtAgent::new_ephemeral();
     agent.set_keys(JwtKeys::Signing(common::test_keys()));
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
@@ -72,10 +79,66 @@ async fn installing_a_minted_component_fills_the_pending_bindings_of_its_rules()
     Ok(())
 }
 
-/// A scope that cannot bind aborts both the minted definitions and the policy edits the
-/// registration hook prepared before discovering the bad comparison.
+/// A privileged import skips policy preflight. The catalog subscription alone must suffice.
 #[tokio::test]
-async fn an_invalid_scope_rolls_back_the_mint_and_its_policy_bindings() -> anyhow::Result<()> {
+async fn the_catalog_listener_binds_an_import_without_a_user_read() -> anyhow::Result<()> {
+    let agent = JwtAgent::new_ephemeral();
+    agent.set_keys(JwtKeys::Signing(common::test_keys()));
+    let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
+    let config = serde_json::from_value(serde_json::json!({
+        "roles": {"reader": ["read"]},
+        "collections": {"minted.document": {"read": "read", "scope": [{"filter": "embargo = false"}]}}
+    }))?;
+    agent.set_policy(&node, &config).await?;
+    let root = node.context_async(JwtContext::Root).await?;
+    let scope = root.fetch::<PolicyScope>("true").await?.remove(0);
+    assert!(scope.resolved()?.is_none());
+    // A durable peer must not turn a local policy repair into a forwarded root write.
+    let peer = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), ankurah::PermissiveAgent::new());
+    let _connection = LocalProcessConnection::new(&node, &peer).await?;
+    let model = node.privileged_context().resolve_model_id::<MintedDocument>().await?;
+    tokio::time::timeout(Duration::from_secs(5), agent.state_handle().wait_for(move |_| scope.resolved().ok().flatten())).await?;
+    assert_eq!(root.fetch::<ModelPolicy>("true").await?[0].model()?, Binding::AtRegistration(model));
+    assert_eq!(root.fetch::<ResolvedPolicyScope>("true").await?.len(), 1);
+    Ok(())
+}
+
+/// Simulate a stopped node with definitions on disk and its policy still pending.
+#[tokio::test]
+async fn restart_repairs_pending_imports_before_the_node_is_ready() -> anyhow::Result<()> {
+    let storage = Arc::new(SledStorageEngine::new_test()?);
+    {
+        let agent = JwtAgent::new_ephemeral();
+        agent.set_keys(JwtKeys::Signing(common::test_keys()));
+        let node = Node::new_durable(storage.clone(), agent.clone());
+        let config = serde_json::from_value(serde_json::json!({
+            "roles": {"reader": ["read"]},
+            "collections": {"minted.document": {"read": "read", "scope": [{"filter": "embargo = false"}]}}
+        }))?;
+        agent.set_policy(&node, &config).await?;
+        node.wait_ready().await?;
+    }
+    // Import while no JWT listener is running.
+    let importer = Node::new_durable(storage.clone(), ankurah::PermissiveAgent::new());
+    let context = importer.privileged_context();
+    let model = context.resolve_model_id::<MintedDocument>().await?;
+    assert_eq!(context.fetch::<ModelPolicy>("true").await?[0].model()?, Binding::Pending);
+    drop(context);
+    drop(importer);
+
+    let agent = JwtAgent::new_ephemeral();
+    let node = Node::new_durable(storage, agent.clone());
+    tokio::time::timeout(Duration::from_secs(5), node.wait_ready()).await??;
+    assert!(!ankurah::policy::PolicyAgent::needs_preflight(&agent, model));
+    let root = node.privileged_context();
+    assert_eq!(root.fetch::<ModelPolicy>("true").await?[0].model()?, Binding::AtRegistration(model));
+    assert!(root.fetch::<PolicyScope>("true").await?[0].resolved()?.is_some());
+    Ok(())
+}
+
+/// Policy authoring is atomic, but cannot undo the catalog events it reacts to.
+#[tokio::test]
+async fn an_invalid_scope_rolls_back_only_the_policy_bindings() -> anyhow::Result<()> {
     let agent = JwtAgent::new_ephemeral();
     agent.set_keys(JwtKeys::Signing(common::test_keys()));
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
@@ -86,20 +149,22 @@ async fn an_invalid_scope_rolls_back_the_mint_and_its_policy_bindings() -> anyho
     agent.set_policy(&node, &config).await?;
     let root = node.context_async(JwtContext::Root).await?;
     let policy = root.fetch::<ModelPolicy>("true").await?[0].id();
-    let counts = node.catalog.counts();
+    let (models, properties, memberships) = node.catalog.counts();
 
-    assert!(root.resolve_model_id::<MintedDocument>().await.is_err(), "the invalid scope must abort installation");
-    assert_eq!(node.catalog.counts(), counts);
-    assert!(node.catalog.model_by_label("minted.document")?.is_none());
-    let descriptor = MintedDocument::descriptor();
-    let epoch = node.epoch();
-    // The mint fixes the IDs even when this node cannot install its definitions.
-    assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
+    assert!(root.resolve_model_id::<MintedDocument>().await.is_err(), "the invalid scope must fail preflight");
+    assert_eq!(node.catalog.counts(), (models + 1, properties + 2, memberships + 2));
+    let model = MintedDocument::descriptor().bind_local(&node.catalog, node.epoch())?;
+    assert_eq!(node.catalog.model_id_for("minted.document")?, Some(model));
+    assert_eq!(ExplicitDocument::descriptor().component_id(node.epoch())?, model);
+    assert!(root.query_wait::<ExplicitDocument>("true").await.is_err(), "an alias cannot bypass preflight");
     for header in include_str!("minted_document.evpack").lines().filter_map(|line| line.strip_prefix('[')?.strip_suffix(']')) {
         let id = EntityId::from_base64(header)?;
-        assert!(matches!(node.storage.get_state(id).await, Err(RetrievalError::EntityNotFound(_))));
-        assert!(node.storage.dump_entity_events(id).await?.is_empty());
+        node.storage.get_state(id).await?;
+        assert_eq!(node.storage.dump_entity_events(id).await?.len(), 1);
     }
+    let claims = common::make_claims("alice", &["reader"], "alice@example.com");
+    let reader = JwtContext::from_claims(claims.clone(), common::sign_token(&common::test_keys(), &claims));
+    assert!(agent.can_access_model(&vec![reader], &model).is_err());
     assert_eq!(root.get::<ModelPolicy>(policy).await?.model()?, Binding::Pending);
     let properties = root.fetch::<PolicyProperty>("true").await?;
     assert_eq!(properties.len(), 2);
@@ -108,6 +173,30 @@ async fn an_invalid_scope_rolls_back_the_mint_and_its_policy_bindings() -> anyho
     assert!(root.fetch::<PolicyScope>("true").await?[0].resolved()?.is_none());
     assert!(root.fetch::<ResolvedPolicyScope>("true").await?.is_empty());
     assert!(root.fetch::<ClaimParameter>("true").await?.is_empty());
+    Ok(())
+}
+
+/// A model can arrive ahead of its properties. An invalid scope discovered later
+/// must not block registration of a different model.
+#[tokio::test]
+async fn an_invalid_imported_scope_does_not_veto_unrelated_registration() -> anyhow::Result<()> {
+    let source = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), ankurah::PermissiveAgent::new());
+    let model = source.privileged_context().resolve_model_id::<MintedDocument>().await?;
+    let model_events = source.storage.dump_entity_events(MintedDocument::descriptor().explicit_id.unwrap()).await?;
+    let agent = JwtAgent::new_ephemeral();
+    agent.set_keys(JwtKeys::Signing(common::test_keys()));
+    let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
+    node.import_events(&model_events).await?;
+    let config = serde_json::from_value(serde_json::json!({
+        "roles": {"reader": ["read"]},
+        "collections": {"minted.document": {"read": "read", "scope": [{"filter": "embargo = 'not-a-bool'"}]}}
+    }))?;
+    agent.set_policy(&node, &config).await?;
+    let root = node.context_async(JwtContext::Root).await?;
+    assert_eq!(root.fetch::<ModelPolicy>("true").await?[0].model()?, Binding::AtPolicySet(model));
+    assert!(root.resolve_model_id::<MintedDocument>().await.is_err());
+    root.resolve_model_id::<Document>().await?;
+    assert!(root.fetch::<PolicyScope>("true").await?[0].resolved()?.is_none());
     Ok(())
 }
 

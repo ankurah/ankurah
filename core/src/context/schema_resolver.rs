@@ -73,8 +73,8 @@ where
         return Ok((proto::ComponentId::System(system), epoch));
     }
     if let Some(minted) = schema.pending_import(epoch) {
-        let events: Vec<proto::Event> = bincode::deserialize(minted)
-            .map_err(|source| RegistrationError::Mint { collection: schema.label.into(), source })?;
+        let events: Vec<proto::Event> =
+            bincode::deserialize(minted).map_err(|source| RegistrationError::Mint { collection: schema.label.into(), source })?;
         let events: Vec<_> = events.into_iter().map(proto::Attested::from).collect();
         node.import_events(&events).await?;
         check_imported_properties(node, schema).await?;
@@ -205,11 +205,15 @@ where
         let needs_import = components.iter().any(|schema| schema.pending_import(epoch).is_some());
         if catalog_wait.is_none() && !needs_import {
             match self.resolve_selection_with_descriptors(&components, &selection) {
-                Ok(resolved) if components_to_preflight(epoch, &self.auth, &components, &resolved)?.is_empty() => {
-                    return Ok(QueryResolution::Resolved(filter_by_read_policy(self, resolved)?));
+                Ok(resolved) => {
+                    // An import can resolve a descriptor before its policy bindings are ready.
+                    let models = resolved.predicate.referenced_models();
+                    if !models.iter().any(|model| node.policy_agent.needs_preflight(*model))
+                        && components_to_preflight(epoch, &self.auth, &components, &resolved)?.is_empty()
+                    {
+                        return Ok(QueryResolution::Resolved(filter_by_read_policy(self, resolved)?));
+                    }
                 }
-                // Preflighting policy for a component only the selection names is asynchronous.
-                Ok(_) => {}
                 Err(RetrievalError::UnboundDeclaration { .. }) => {}
                 Err(error) => return Err(error),
             }

@@ -337,9 +337,8 @@ impl Transaction {
                 tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
             }
             for (entity, fork) in forks {
-                // Nothing else can have published a durable node's own events: its reads publish nothing, and its
-                // storage commit excluded other writers.
-                let change = fork.commit(&node.entities, &event_getter, node.durable).await?;
+                // Privileged writes stay local, so no peer can have published them for us.
+                let change = fork.commit(&node.entities, &event_getter, node.durable || policy.is_privileged()).await?;
                 entity.committed(change.entity())?;
                 if !change.events().is_empty() {
                     reactor_trx.after_change(change);

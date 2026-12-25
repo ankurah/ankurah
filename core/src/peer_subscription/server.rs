@@ -95,6 +95,13 @@ impl<CD: ContextData> SubscriptionHandler<CD> {
             return Err(anyhow::anyhow!("Invalid version 0 for subscription"));
         }
         let credentials: Vec<CD> = cdata.cloned().into_iter().collect();
+        if node.durable {
+            for model in selection.predicate.referenced_models() {
+                if node.policy_agent.needs_preflight(model) {
+                    node.policy_agent.preflight(node, model).await?;
+                }
+            }
+        }
         let policy = ContextPolicy::from_credentials(&node.policy_agent, &credentials);
         // Re-subscribes revalidate; #426 owns denied-update claw-back.
         selection.predicate = policy.filter_predicate(selection.predicate)?;

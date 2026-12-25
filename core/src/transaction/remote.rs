@@ -104,9 +104,10 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
             tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
         }
         for (_, entity) in self.entities.entries.drain(..) {
-            // Nothing else can have published a durable node's own events: its reads publish nothing, and its
-            // storage commit excluded other writers.
-            let change = entity.fork.commit(&self.node.entities, &self.event_getter, self.node.durable).await?;
+            // Imports are never relayed. A local read can see the write before publication
+            // but does not notify live queries, even on an ephemeral node.
+            let publish_all = self.node.durable || self.policy.is_privileged();
+            let change = entity.fork.commit(&self.node.entities, &self.event_getter, publish_all).await?;
             if !change.events().is_empty() {
                 self.reactor_trx.after_change(change);
             }

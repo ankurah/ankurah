@@ -445,6 +445,58 @@ mod tests {
     #[component(core_path = "crate", no_stream, no_ffi, mint = "catalog/tests/album.evpack")]
     struct Album {}
 
+    #[derive(ankurah_derive::Component, Debug)]
+    #[component(core_path = "crate", no_stream, no_ffi, label = "example.album")]
+    struct LocalAlbum {}
+
+    #[tokio::test]
+    async fn registration_reuses_the_id_of_an_import_in_progress() -> anyhow::Result<()> {
+        let storage = Arc::new(TestStorage::default());
+        let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
+        node.wait_ready().await?;
+        let context = node.privileged_context();
+        let (entered, committing) = tokio::sync::oneshot::channel();
+        let (release, resume) = tokio::sync::oneshot::channel();
+        *storage.hold_commit.lock().unwrap() = Some((entered, resume));
+        let mut import = std::pin::pin!(context.resolve_model_id::<Album>());
+        tokio::select! {
+            result = &mut import => panic!("import finished before reaching the commit barrier: {result:?}"),
+            entered = committing => entered?,
+        }
+        let mut register = std::pin::pin!(context.resolve_model_id::<LocalAlbum>());
+        assert!(futures::poll!(&mut register).is_pending());
+        release.send(()).unwrap();
+        let (imported, registered) = tokio::try_join!(import, register)?;
+        assert_eq!(registered, imported);
+        assert_eq!(node.catalog.counts(), (1, 0, 0));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_local_read_during_ephemeral_import_does_not_hide_the_new_model() -> anyhow::Result<()> {
+        let storage = Arc::new(TestStorage::default());
+        let node = Node::new(storage.clone(), PermissiveAgent::new());
+        let context = node.privileged_context();
+        let watching = Context::new(node.clone(), DEFAULT_CONTEXT).query_wait::<SysModelRow>(CACHED_TRUE).await?;
+        let (entered, stored) = tokio::sync::oneshot::channel();
+        let (release, resume) = tokio::sync::oneshot::channel();
+        *storage.hold_after_commit.lock().unwrap() = Some((entered, resume));
+        let mut import = std::pin::pin!(context.resolve_model_id::<Album>());
+        tokio::select! {
+            result = &mut import => panic!("import finished before publication: {result:?}"),
+            entered = stored => entered?,
+        }
+        let selection = Predicate::MemberOf(ComponentId::System(proto::SystemComponent::Model)).into();
+        let held = node.fetch_entities_from_local(&selection).await?;
+        assert_eq!(held.len(), 1);
+        assert!(watching.get().is_empty());
+        release.send(()).unwrap();
+        let model = import.await?;
+        assert_eq!(model, ComponentId::EntityId(held[0].id()));
+        assert_eq!(watching.get().len(), 1);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn mint_installs_while_the_local_catalog_is_loading() -> anyhow::Result<()> {
         let storage = Arc::new(TestStorage::default());

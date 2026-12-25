@@ -55,6 +55,8 @@ impl<'a, PA: PolicyAgent, C: Signal + Peek<Vec<PA::ContextData>>> ContextPolicy<
     /// Apply policy to an owned or borrowed session source, without granting privileged authority.
     pub fn for_sessions(agent: &'a PA, sessions: C) -> Self { Self::new(agent, ContextAuth::Sessions(sessions)) }
 
+    pub(crate) fn is_privileged(&self) -> bool { matches!(self.auth, ContextAuth::Privileged) }
+
     /// Current session credentials for policy checks and outgoing requests.
     pub(crate) fn credentials(&self) -> Vec<PA::ContextData> {
         match &self.auth {

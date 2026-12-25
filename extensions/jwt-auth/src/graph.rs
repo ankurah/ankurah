@@ -86,6 +86,33 @@ impl PolicyQueries {
         Ok(())
     }
 
+    /// A partially bound rule keeps its original model, even when a later import reuses the label.
+    pub async fn bind_imports(
+        &self,
+        context: &Context,
+        catalog: &CatalogManager,
+        policy: &crate::bound_policy::BoundPolicy,
+    ) -> anyhow::Result<()> {
+        for rule in self.models.get() {
+            if rule.status()? != RuleStatus::Active {
+                continue;
+            }
+            let model = match rule.model()?.id() {
+                Some(model) => model,
+                None => {
+                    let Some(model) = catalog.model_id_for(&rule.label()?)? else { continue };
+                    model
+                }
+            };
+            if !policy.is_bound(&model) {
+                if let Err(error) = crate::authoring::bind_pending(context, catalog, model, self.snapshot()?).await {
+                    tracing::warn!(%model, %error, "could not bind pending JWT policy");
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn snapshot(&self) -> anyhow::Result<PolicyGraph> {
         Ok(PolicyGraph {
             roles: decode(self.roles.get())?,

@@ -119,6 +119,35 @@ pub(crate) async fn set_policy(context: &Context, catalog: &CatalogManager, conf
     Ok(())
 }
 
+/// Finish a pending rule against an already committed model. Never retarget a bound rule
+/// or let an invalid rule for a different model block this one.
+pub(crate) async fn bind_pending(
+    context: &Context,
+    catalog: &CatalogManager,
+    model: ComponentId,
+    mut graph: PolicyGraph,
+) -> anyhow::Result<()> {
+    let ComponentId::EntityId(id) = model else { return Ok(()) };
+    let Some(row) = catalog.model_by_id(&id)? else { return Ok(()) };
+    graph
+        .models
+        .retain(|_, rule| rule.status == RuleStatus::Active && rule.model.id().map_or(rule.label == row.label, |bound| bound == model));
+    if graph.models.is_empty() {
+        return Ok(());
+    }
+    let transaction = context.begin();
+    for (id, rule) in &mut graph.models {
+        if rule.model.id().is_none() {
+            anyhow::ensure!(unique_model(catalog, &rule.label)? == Some(model), "cannot identify model '{}'", rule.label);
+            rule.model = Binding::AtRegistration(model);
+            transaction.get::<ModelPolicy>(id).await?.model()?.set(&rule.model)?;
+        }
+    }
+    bind_properties_and_scopes(&transaction, &mut graph, catalog, true).await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
 /// Fill only pending bindings, in the same transaction that creates their schema identities.
 pub(crate) async fn schema_registered(
     context: &Context,
@@ -137,6 +166,13 @@ pub(crate) async fn schema_registered(
             tracing::warn!(policy = %id, model = %model, "JWT policy bound by first matching schema registration");
         }
     }
+    // An invalid pending scope on an independently imported model must not veto this registration.
+    graph.models.retain(|_, policy| {
+        let Some(ComponentId::EntityId(id)) = policy.model.id() else { return false };
+        plan.creates_models.iter().any(|(model, _)| *model == id)
+            || plan.existing.contains(&id)
+            || plan.updates.iter().any(|update| update.entity == id)
+    });
     bind_properties_and_scopes(transaction, &mut graph, &RegistrationCatalog { catalog, plan }, true).await
 }
 

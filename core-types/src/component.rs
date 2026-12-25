@@ -71,9 +71,7 @@ pub struct ComponentStructDescriptor {
 
 impl ComponentStructDescriptor {
     /// The definition events this node still needs to import.
-    pub fn pending_import(&self, epoch: NodeEpoch) -> Option<&'static [u8]> {
-        self.minted.filter(|_| self.imported.get(epoch).is_err())
-    }
+    pub fn pending_import(&self, epoch: NodeEpoch) -> Option<&'static [u8]> { self.minted.filter(|_| self.imported.get(epoch).is_err()) }
 
     /// Whether the catalog still needs to supply a component or property ID for this epoch.
     pub fn needs_resolution(&self, epoch: NodeEpoch) -> bool {

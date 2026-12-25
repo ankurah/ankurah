@@ -77,8 +77,12 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
     /// Bootstrap work must not wait for the node to finish this startup step.
     async fn start<SE: StorageEngine + Send + Sync + 'static>(&self, _node: WeakNode<SE, Self>) -> anyhow::Result<()> { Ok(()) }
 
-    /// Load policy bindings for a registered model before synchronous access checks.
-    /// This prepares policy data; it neither resolves names nor grants access.
+    /// Whether a live query over an already resolved model must await [`Self::preflight`]
+    /// before capturing its read predicate.
+    fn needs_preflight(&self, _model: proto::ComponentId) -> bool { false }
+
+    /// Prepare policy bindings for a registered model before synchronous access checks.
+    /// An agent can persist pending bindings here. Access checks still decide whether to grant access.
     async fn preflight<SE: StorageEngine + Send + Sync + 'static>(
         &self,
         _node: &Node<SE, Self>,

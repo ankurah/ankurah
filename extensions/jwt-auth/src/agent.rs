@@ -164,11 +164,20 @@ impl PolicyAgent for JwtAgent {
 
     async fn start<SE: StorageEngine + Send + Sync + 'static>(&self, node: WeakNode<SE, Self>) -> anyhow::Result<()> {
         let (loaded, result) = futures::channel::oneshot::channel();
-        let (sync, handle) = start_policy_sync(node, self.state.clone(), loaded).remote_handle();
+        let (sync, handle) = start_policy_sync(node, self.state.clone(), self.authoring.clone(), loaded).remote_handle();
         *self.policy_sync.lock().unwrap_or_else(|error| error.into_inner()) = Some(handle);
         ankurah_core::task::spawn(sync);
         result.await??;
         Ok(())
+    }
+
+    fn needs_preflight(&self, model: proto::ComponentId) -> bool {
+        self.state.with(|state| {
+            !matches!(model, proto::ComponentId::System(_))
+                && !state.policy_models.is_empty()
+                && !state.policy_models.contains(&model)
+                && !state.policy.as_ref().is_some_and(|policy| policy.is_bound(&model))
+        })
     }
 
     async fn preflight<SE: StorageEngine + Send + Sync + 'static>(
@@ -176,12 +185,25 @@ impl PolicyAgent for JwtAgent {
         node: &Node<SE, Self>,
         model: proto::ComponentId,
     ) -> Result<(), ankurah_core::error::RetrievalError> {
-        let needs_bindings = self.state.with(|state| {
-            !state.policy_models.is_empty()
-                && !state.policy_models.contains(&model)
-                && !state.policy.as_ref().is_some_and(|policy| policy.is_bound(&model))
-        });
-        if needs_bindings {
+        if !self.needs_preflight(model) {
+            return Ok(());
+        }
+        if node.durable {
+            // A peer selection can mention an unknown model. Only read the policy graph
+            // when there is a local definition and a rule that could bind to it.
+            let proto::ComponentId::EntityId(id) = model else { return Ok(()) };
+            let Some(row) = node.catalog.model_by_id(&id)? else { return Ok(()) };
+            if !self.state.with(|state| state.policy.as_ref().is_some_and(|policy| policy.config().collections.contains_key(&row.label))) {
+                return Ok(());
+            }
+            // First use can race the catalog listener. Resolve under the same authoring lock.
+            let _authoring = self.authoring.lock().await;
+            if self.needs_preflight(model) {
+                let context = node.privileged_context();
+                let graph = crate::graph::PolicyGraph::fetch(&context).await?;
+                crate::authoring::bind_pending(&context, &node.catalog, model, graph).await?;
+            }
+        } else {
             let context = ankurah::Context::new_weak(node, JwtContext::NoUser);
             // Applying these answers refreshes the policy livequeries before access is checked.
             crate::graph::PolicyGraph::fetch(&context).await?;

@@ -35,20 +35,20 @@ impl AgentState {
 pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>(
     node: WeakNode<SE, JwtAgent>,
     state: Mut<AgentState>,
+    authoring: Arc<tokio::sync::Mutex<()>>,
     loaded: futures::channel::oneshot::Sender<anyhow::Result<()>>,
 ) {
     let initialize = async {
         let owner = node.upgrade().ok_or(ankurah_core::error::NodeDropped)?;
         let catalog = owner.catalog.clone();
         let epoch = owner.epoch();
-        let changed = Mut::new(());
+        let changed = Mut::new(true);
         let subscription = owner.catalog.subscribe_changes({
             let changed = changed.clone();
-            move || changed.set(())
+            move || changed.set(true)
         });
         drop(owner);
         let models = changed.wait_for(move |_| graph::bind_models(&catalog, epoch).ok()).await;
-        drop(subscription);
         state.update(|state| state.policy_models = models);
 
         let owner = node.upgrade().ok_or(ankurah_core::error::NodeDropped)?;
@@ -108,12 +108,35 @@ pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>
         });
         refresh();
         state.wait_for(|state| (state.ready() && state.policy.is_some()).then_some(())).await;
-        Ok::<_, anyhow::Error>((queries, subscriptions))
+        Ok::<_, anyhow::Error>((queries, subscriptions, subscription, changed))
     };
     match initialize.await {
-        Ok((_queries, _subscriptions)) => {
-            let _ = loaded.send(Ok(()));
-            std::future::pending::<()>().await;
+        Ok((queries, _subscriptions, catalog_subscription, changed)) => {
+            if !node.upgrade().is_some_and(|owner| owner.durable) {
+                drop(catalog_subscription);
+                let _ = loaded.send(Ok(()));
+                return std::future::pending().await;
+            }
+            // Coalesce catalog changes and write outside the reactor callback. Repair any
+            // import interrupted before binding on the previous run before reporting ready.
+            let mut startup = Some(loaded);
+            loop {
+                changed.set(false);
+                {
+                    let _authoring = authoring.lock().await;
+                    let Some(owner) = node.upgrade() else { return };
+                    if let Some(policy) = state.with(|state| state.policy.clone()) {
+                        let context = owner.privileged_context();
+                        if let Err(error) = queries.bind_imports(&context, &owner.catalog, &policy).await {
+                            tracing::warn!(%error, "could not read pending JWT bindings");
+                        }
+                    }
+                }
+                if let Some(loaded) = startup.take() {
+                    let _ = loaded.send(Ok(()));
+                }
+                changed.wait_value(true).await;
+            }
         }
         Err(error) => {
             let _ = loaded.send(Err(error));
