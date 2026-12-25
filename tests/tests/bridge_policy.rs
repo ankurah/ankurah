@@ -11,7 +11,7 @@ use ankurah::core::{
     util::Iterable,
 };
 use ankurah::proto::{self, Attested, EventId};
-use ankurah::{Node, PermissiveAgent};
+use ankurah::{Mutable, Node, PermissiveAgent};
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
@@ -460,6 +460,10 @@ async fn history_checks_event_access_on_the_peer_and_in_the_local_cache() -> Res
     assert_eq!(history.genesis().await?, genesis);
     local.deny_read_events.lock().unwrap().insert(genesis.id());
     assert!(matches!(pet.history().next().await, Err(RetrievalError::AccessDenied(_))));
+    let edit = reader.begin();
+    let pending = edit.get::<Pet>(&id).await?.read()?;
+    assert!(matches!(pending.history().next().await, Err(RetrievalError::PropertyAccessError(_))));
+    edit.rollback();
     Ok(())
 }
 

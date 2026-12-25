@@ -205,21 +205,28 @@ impl Connection {
                                 ws: SendWrapper::new(self.ws.clone()),
                             });
                             return Some(async move {
-                                let presence = match node.register_peer(server_presence.clone(), sender).await {
-                                    Ok(()) => {
-                                        if let Some(connection) = weak.upgrade().map(Connection) {
-                                            connection.registered_peer.set(Some(server_presence.node_id));
-                                        } else {
-                                            node.deregister_peer(server_presence.node_id);
+                                // The browser sender writes directly to the socket. Prepare the handshake before
+                                // registration can wake the relay, then send it without another await.
+                                let presence = match node.presence().await {
+                                    Ok(presence) => {
+                                        if !weak.upgrade().map(Connection).is_some_and(|connection| connection.is_current()) {
                                             return;
                                         }
-                                        node.presence().await
+                                        node.register_peer(server_presence.clone(), sender).await.map(|()| presence)
                                     }
                                     Err(error) => Err(error),
                                 };
-                                let Some(connection) = weak.upgrade().map(Connection) else { return };
+                                let Some(connection) = weak.upgrade().map(Connection) else {
+                                    if presence.is_ok() {
+                                        node.deregister_peer(server_presence.node_id);
+                                    }
+                                    return;
+                                };
                                 let presence = match presence {
-                                    Ok(presence) => presence,
+                                    Ok(presence) => {
+                                        connection.registered_peer.set(Some(server_presence.node_id));
+                                        presence
+                                    }
                                     Err(rejection) => {
                                         error!("Refusing server {}: {}", connection.url, rejection);
                                         connection.disconnect();

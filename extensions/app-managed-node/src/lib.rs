@@ -6,7 +6,8 @@
 //! for [`Node::reset`] to succeed before opening a fresh node on the same store.
 //!
 //! Either role works on a durable or ephemeral node. Only enable reset when the application
-//! controls the entire local store.
+//! controls the entire local store. Restrict writes to [`ApplicationSeed`] to trusted local
+//! code. A second seed in the store makes the application's identity ambiguous on restart.
 //!
 //! ```no_run
 //! use ankurah::{Node, PeerOrigin, PermissiveAgent};
@@ -125,7 +126,11 @@ impl<SE: StorageEngine + 'static, PA: PolicyAgent> AppManagedNode<SE, PA> {
             return Ok(());
         }
         let context = node.privileged_context();
-        if let Some(seed) = context.fetch_one::<ApplicationSeed>(FetchArgs::local_only(selection!("true LIMIT 1"))).await? {
+        let mut seeds = context.fetch::<ApplicationSeed>(FetchArgs::local_only(selection!("true LIMIT 2"))).await?;
+        if seeds.len() > 1 {
+            return Err(RetrievalError::InvalidState("more than one application seed".into()));
+        }
+        if let Some(seed) = seeds.pop() {
             *cached = Some(seed.history().genesis().await?);
         }
         Ok(())
@@ -197,6 +202,24 @@ impl ApplicationSeed {
         let seed: Event = bincode::options().with_fixint_encoding().with_limit(bytes.len() as u64).deserialize(bytes).ok()?;
         let expected = Membership::Add(ComponentId::EntityId(Self::descriptor().explicit_id?));
         let only_seed = seed.operations().memberships().eq([&expected]);
-        (only_seed && seed.is_entity_create() && seed.validate_structure().is_ok()).then_some(seed)
+        if !only_seed || !seed.is_entity_create() || seed.validate_structure().is_err() {
+            return None;
+        }
+        // A mismatch can wipe the store without importing this event. Check its payload first.
+        let name = ankurah::proto::PropertyId::EntityId(Self::descriptor().properties.first()?.explicit_id?);
+        for (backend, operations) in seed.operations().backends() {
+            if backend != "lww" {
+                return None;
+            }
+            for operation in operations {
+                let changes = ankurah::core::property::backend::lww::decode_changes(operation).ok()?;
+                for (property, value) in changes {
+                    if property != name || !matches!(value, None | Some(ankurah::value::Value::String(_))) {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(seed)
     }
 }

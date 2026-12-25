@@ -109,7 +109,8 @@ struct CommittedEntry {
     rank: WriteRank,
 }
 
-fn decode_changes(operation: &Operation) -> Result<BTreeMap<PropertyId, Option<Value>>, MutationError> {
+/// Decode and validate a single LWW operation without applying it.
+pub fn decode_changes(operation: &Operation) -> Result<BTreeMap<PropertyId, Option<Value>>, MutationError> {
     let LWWDiff { version, data } = bincode::deserialize(&operation.diff)?;
     if version != LWW_DIFF_VERSION {
         return Err(MutationError::UpdateFailed(anyhow::anyhow!("Unknown LWW operation version: {:?}", version).into()));

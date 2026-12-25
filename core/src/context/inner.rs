@@ -85,7 +85,8 @@ where
     ) -> Result<Vec<Attested<Event>>, RetrievalError> {
         entity.check_epoch(node.epoch())?;
         let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
-        let state = entity.to_state()?;
+        // A transaction view may contain edits that have not passed write authorization.
+        let state = Entity::from_resident(entity.resident()?).to_state()?;
         let id = entity.id();
         policy.check_read(&id, &state)?;
         let mut events = node.storage.get_events(ids.iter().cloned().collect()).await?;

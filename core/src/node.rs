@@ -355,6 +355,7 @@ where
 
     /// A peer may connect before catalog initialization finishes.
     pub async fn presence(&self) -> Result<proto::Presence, PeerConnectionError> {
+        self.lifecycle.check_not_halted()?;
         let mut presence = proto::Presence::new(self.id, self.durable);
         presence.extensions.extend(self.call_ext_async(NodeExtension::provide_presence_data, ()).await?);
         self.lifecycle.check_not_halted()?;
@@ -373,6 +374,7 @@ where
         }
 
         // An extension may await reset, which itself waits for every lifecycle guard to drop.
+        self.lifecycle.check_not_halted()?;
         let _ = self.call_ext_async(NodeExtension::before_peer_registration, (&presence, sender.as_ref())).await?;
 
         let _guard = self.lifecycle.guard()?;

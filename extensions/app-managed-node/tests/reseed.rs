@@ -200,6 +200,33 @@ async fn mismatch_refuses_or_resets_without_adopting_a_replacement_until_restart
     Ok(())
 }
 
+#[tokio::test]
+async fn an_authority_with_two_seed_records_refuses_peers_instead_of_resetting_them() -> Result<()> {
+    let db = storage();
+    let source = authority(db.clone());
+    let original = managed(&source).create_seed(None).await?;
+    let node = follower(storage(), OnSeedMismatch::Reset);
+    let connection = LocalProcessConnection::new(&node, &source).await?;
+    timeout(TIMEOUT, node.wait_ready()).await??;
+    drop(connection);
+
+    let txn = source.privileged_context().begin();
+    txn.create(&ApplicationSeed { application_name: None }).await?;
+    txn.commit().await?;
+    drop(source);
+
+    let restarted = authority(db);
+    assert!(matches!(managed(&restarted).seed().await, Err(RetrievalError::InvalidState(_))));
+    let err = timeout(TIMEOUT, LocalProcessConnection::new(&node, &restarted)).await?.err().expect("ambiguous seed");
+    assert!(
+        matches!(err.downcast_ref::<PeerConnectionError>(), Some(PeerConnectionError::PresenceData(e)) if e.extension_id == EXTENSION_ID),
+        "{err}"
+    );
+    assert_eq!(node.state().value(), NodeState::Running);
+    assert_eq!(managed(&node).seed().await?.map(|seed| seed.entity_id), Some(original));
+    Ok(())
+}
+
 struct TestPresenceData(Arc<std::sync::Mutex<Vec<u8>>>);
 #[async_trait]
 impl NodeExtension<SledStorageEngine, PermissiveAgent> for TestPresenceData {
@@ -239,6 +266,9 @@ async fn untrusted_missing_or_invalid_data_cannot_seed_or_reset_the_node() -> Re
     let mut mixed = seed.operations().clone();
     mixed.push(extra);
     let mixed = Event::genesis(AuthorId::Unknown, mixed);
+    let mut malformed = seed.operations().clone();
+    malformed.push(Operation::Backend { backend: "lww".into(), operations: vec![ankurah::proto::BackendOperation { diff: vec![0xff] }] });
+    let malformed = Event::genesis(AuthorId::Unknown, malformed);
     let bytes = Arc::new(std::sync::Mutex::new(vec![]));
     let invalid = Node::builder(storage(), PermissiveAgent::new()).durable().extension(TestPresenceData(bytes.clone()))?.build();
     let payloads = [
@@ -248,6 +278,7 @@ async fn untrusted_missing_or_invalid_data_cannot_seed_or_reset_the_node() -> Re
         bincode::serialize(&update)?,
         bincode::serialize(&unrelated)?,
         bincode::serialize(&mixed)?,
+        bincode::serialize(&malformed)?,
     ];
     for payload in &payloads {
         *bytes.lock().unwrap() = payload.clone();

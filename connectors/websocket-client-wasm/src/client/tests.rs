@@ -169,20 +169,21 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
                 })))
                 .unwrap(),
             );
-            node.0.started.read().wait_for(|started| *started).await;
+            node.0.presence_started.read().wait_for(|started| *started).await;
+            assert!(!node.0.started.value(), "do not register a sender before local presence is ready");
             assert!(!node.0.published.value());
-            assert_eq!(node.0.handled.value(), 0, "the following frame must wait for admission");
-            assert_eq!(sent_count(socket), 0, "client presence must wait for admission");
+            assert_eq!(node.0.handled.value(), 0, "the following frame must wait for presence");
+            assert_eq!(sent_count(socket), 0);
 
-            let release = if close_before_admission {
-                release
-            } else {
-                release.send(()).unwrap();
-                node.0.presence_started.read().wait_for(|started| *started).await;
-                assert!(node.0.published.value());
-                assert_eq!(node.0.handled.value(), 0, "the following frame must wait for presence");
-                assert_eq!(sent_count(socket), 0);
+            let release = if close_before_presence {
                 release_presence
+            } else {
+                release_presence.send(()).unwrap();
+                node.0.started.read().wait_for(|started| *started).await;
+                assert!(!node.0.published.value());
+                assert_eq!(node.0.handled.value(), 0, "the following frame must wait for admission");
+                assert_eq!(sent_count(socket), 0, "client presence must wait for admission");
+                release
             };
 
             if close_before_admission || close_before_presence {
