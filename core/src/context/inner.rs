@@ -76,6 +76,61 @@ where
     }
 
     #[cancel_on_halt(node)]
+    async fn history_events_with_node(
+        &self,
+        node: NodeRef<'_, SE, PA>,
+        entity: &Entity,
+        generation: u32,
+        ids: &BTreeSet<EventId>,
+    ) -> Result<Vec<Attested<Event>>, RetrievalError> {
+        entity.check_epoch(node.epoch())?;
+        let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
+        let state = entity.to_state()?;
+        let id = entity.id();
+        policy.check_read(&id, &state)?;
+        let mut events = node.storage.get_events(ids.iter().cloned().collect()).await?;
+        let mut missing = ids.clone();
+        let validate = |event: &Attested<Event>, missing: &mut BTreeSet<EventId>| -> Result<(), RetrievalError> {
+            event.payload.validate_structure()?;
+            let event_id = event.payload.id();
+            if event.payload.entity_id != id || !missing.remove(&event_id) {
+                return Err(RetrievalError::InvalidState("unexpected event in entity history".into()));
+            }
+            let known = event.payload.generation();
+            if known != generation {
+                return Err(EventStructureError::GenerationMismatch { event: event_id, claimed: generation, known }.into());
+            }
+            policy.check_read_event(event, &state)?;
+            Ok(())
+        };
+        for event in &events {
+            validate(event, &mut missing)?;
+        }
+        let Some(first) = missing.first() else { return Ok(events) };
+        let peer = node.get_durable_peer_random().ok_or_else(|| RetrievalError::EventNotFound(first.clone()))?;
+        let request = proto::NodeRequestBody::GetEvents { event_ids: missing.iter().cloned().collect() };
+        let fetched = match node.request(peer, &policy.credentials(), request).await? {
+            proto::NodeResponseBody::GetEvents(events) => events,
+            proto::NodeResponseBody::Error(error) => return Err(RetrievalError::Other(error)),
+            _ => return Err(RetrievalError::Other("unexpected response to GetEvents".into())),
+        };
+        for event in &fetched {
+            validate(event, &mut missing)?;
+            crate::node::event_admissibility::check_genesis_membership(&event.payload).map_err(MutationError::from)?;
+            node.policy_agent.validate_received_event(node.as_ref(), &peer, event)?;
+        }
+        if let Some(id) = missing.pop_first() {
+            return Err(RetrievalError::EventNotFound(id));
+        }
+        let _guard = node.lifecycle.guard()?;
+        let mut transaction = node.storage.transaction();
+        transaction.add_events(&fetched).await?;
+        transaction.commit().await?.committed()?;
+        events.extend(fetched);
+        Ok(events)
+    }
+
+    #[cancel_on_halt(node)]
     async fn fetch_entities_with_node(
         &self,
         node: NodeRef<'_, SE, PA>,
@@ -85,8 +140,9 @@ where
         let cdata = policy.credentials();
         args.selection.predicate = policy.filter_predicate(args.selection.predicate)?;
 
-        // TODO honor CachePolicy::Local for fetch; Tracked currently behaves like Durable.
-        let entities = if !node.durable {
+        let entities = if args.read_policy == ReadPolicy::LocalOnly {
+            node.fetch_entities_from_local(&args.selection).await
+        } else if !node.durable {
             node.fetch_from_peer(args.selection, &cdata).await
         } else {
             let states = node.storage.fetch_states(&args.selection).await?;
@@ -146,6 +202,15 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
     async fn get_entity(&self, id: proto::EntityId, cached: bool) -> Result<Entity, RetrievalError> {
         let node = self.node.upgrade()?;
         self.get_entity_with_node(node, id, cached).await
+    }
+
+    async fn history_events(
+        &self,
+        entity: &Entity,
+        generation: u32,
+        ids: &BTreeSet<EventId>,
+    ) -> Result<Vec<Attested<Event>>, RetrievalError> {
+        self.history_events_with_node(self.node.upgrade()?, entity, generation, ids).await
     }
 
     /// Fetch a resolved selection with this context's read restrictions.

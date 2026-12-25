@@ -65,10 +65,10 @@ where
             node2.register_peer(node1.presence().await?, Box::new(LocalProcessSender { sender: node1_tx, node_id: node1.id })).await
         };
         register_node1.await?;
-        if let Err(error) = register_node2.await {
-            node1.deregister_peer(node2.id);
-            return Err(error.into());
-        }
+        // An extension can suspend the second registration. Roll back the first on cancellation too.
+        let rollback = scopeguard::guard((), |_| node1.deregister_peer(node2.id));
+        register_node2.await?;
+        scopeguard::ScopeGuard::into_inner(rollback);
 
         let receiver1_task = Self::setup_receiver(node1.clone(), node2.id, node2.state(), node1_rx);
         let receiver2_task = Self::setup_receiver(node2.clone(), node1.id, node1.state(), node2_rx);

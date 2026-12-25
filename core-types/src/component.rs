@@ -56,8 +56,10 @@ pub struct ComponentStructDescriptor {
     pub system: Option<SystemComponent>,
     /// Component ID as specified by the `id` attribute or the mint file.
     pub explicit_id: Option<EntityId>,
-    /// Bundled serialized definition events. Only Core installs them into a node.
+    /// Serialized definition events supplied by the component.
     pub minted: Option<&'static [u8]>,
+    /// Nodes that have imported these definitions and bound this descriptor.
+    pub imported: PerEpochOnceCell<()>,
     /// Per-build declaration correlation, never a portable identity.
     pub build_id: [u8; 16],
     /// Whether a reader must understand this component before acting on its representation.
@@ -68,6 +70,11 @@ pub struct ComponentStructDescriptor {
 }
 
 impl ComponentStructDescriptor {
+    /// The definition events this node still needs to import.
+    pub fn pending_import(&self, epoch: NodeEpoch) -> Option<&'static [u8]> {
+        self.minted.filter(|_| self.imported.get(epoch).is_err())
+    }
+
     /// Whether the catalog still needs to supply a component or property ID for this epoch.
     pub fn needs_resolution(&self, epoch: NodeEpoch) -> bool {
         match self.resolved {

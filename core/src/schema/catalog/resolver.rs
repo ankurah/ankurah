@@ -191,7 +191,10 @@ pub(crate) fn resolve_component_selection(
 ) -> Result<Selection<Resolved>, RetrievalError> {
     let components = schemas
         .iter()
-        .map(|schema| Ok(QueryComponent { model: schema.bind_local(catalog, epoch)?, names: Some(ComponentNames::from(*schema)) }))
+        .map(|&schema| {
+            let model = if schema.needs_resolution(epoch) { schema.bind_local(catalog, epoch)? } else { schema.component_id(epoch)? };
+            Ok(QueryComponent { model, names: Some(ComponentNames::from(schema)) })
+        })
         .collect::<Result<Vec<_>, RetrievalError>>()?;
     let resolver = DescriptorResolver { schemas, epoch, catalog };
     let scope = ComponentScope::new(&components, &resolver, &selection.predicate)?;

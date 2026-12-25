@@ -1,5 +1,6 @@
 mod entity;
 mod entity_and_context;
+mod history;
 mod mutable;
 mod proxy;
 mod set;
@@ -10,6 +11,7 @@ mod view;
 
 pub use entity::Entity;
 pub use entity_and_context::EntityAndContext;
+pub use history::{EntityHistory, HistoryLayer};
 pub use mutable::EntityMutable;
 pub use set::WeakEntitySet;
 pub use temporary::TemporaryEntity;

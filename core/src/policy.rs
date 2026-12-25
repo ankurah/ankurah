@@ -123,9 +123,7 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
     }
 
     /// Stage policy bindings alongside an authorized schema registration, before its transaction commits.
-    /// Local installation of build-supplied definitions also calls this hook, without
-    /// `check_schema_registration`. Its writes commit atomically with those definitions.
-    /// Receiving replicated events does not run this hook.
+    /// Importing or replicating existing events does not run this hook.
     /// The executor retains any returned authoring guard through the commit.
     async fn schema_registered<SE: StorageEngine + Send + Sync + 'static>(
         &self,

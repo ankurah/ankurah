@@ -5,9 +5,12 @@ use ankurah_derive::cancel_on_halt;
 use ankurah_proto::{self as proto, ComponentId, EntityId, PropertyId, SystemComponent};
 
 use super::{CatalogManager, SysModelPropertyRow, SysModelRow, SysPropertyRow};
+use crate::component::Component;
 use crate::error::RetrievalError;
 use crate::node::Node;
 use crate::policy::{AccessDenied, PolicyAgent};
+use crate::retrieval::{LocalEventGetter, LocalStateGetter};
+use crate::schema::ComponentStructDescriptor;
 use crate::schema::registration::{PlannedModelPropertyMembership, PlannedUpdate, RegistrationError, RegistrationPlan};
 use crate::storage::StorageEngine;
 use crate::transaction::Transaction;
@@ -496,6 +499,28 @@ fn incompatible_property<P: RegistrantProperty>(
         backend: property.backend().to_string(),
         value_type: property.value_type().to_string(),
     }
+}
+
+/// Bind by property ID even when the catalog's live queries are still loading.
+pub(crate) async fn check_imported_properties<SE: StorageEngine + 'static, PA: PolicyAgent>(
+    node: &Node<SE, PA>,
+    schema: &ComponentStructDescriptor,
+) -> Result<(), RegistrationError> {
+    if schema.label.starts_with(crate::schema::RESERVED_COLLECTION_PREFIX) {
+        return Err(RegistrationError::ReservedCollection(schema.label.into()));
+    }
+    let states = LocalStateGetter::new(node.storage.clone());
+    let events = LocalEventGetter::new(node.storage.clone(), node.durable);
+    for field in schema.properties {
+        let id = field.explicit_id.ok_or_else(|| RegistrationError::InvalidMint {
+            collection: schema.label.into(),
+            reason: format!("missing property ID for {}", field.name),
+        })?;
+        let property = node.entities.get_or_retrieve(&states, &events, &id).await?
+            .ok_or(RegistrationError::ExplicitIdNotFound { property: id })?;
+        check_property_compat(&SysPropertyRow::from_entity(&property)?, schema.label, field)?;
+    }
+    Ok(())
 }
 
 /// Require the declared backend and value type to match the property's canonical pair exactly.

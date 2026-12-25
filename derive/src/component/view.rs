@@ -5,6 +5,7 @@ use quote::quote;
 pub fn view_impl(model: &crate::component::description::ComponentDescription, core: &syn::Path) -> TokenStream {
     let view_name = model.view_name();
     let cast = model.view_helper("cast", "cast_components");
+    let history = model.view_helper("history", "entity_history");
     let name = model.name();
     let visibility = &model.generated_visibility;
     let mutable_name = model.mutable_name();
@@ -158,6 +159,9 @@ pub fn view_impl(model: &crate::component::description::ComponentDescription, co
             }
 
             impl #view_name {
+                /// Walk this entity's history from its current head using the view's context.
+                pub fn #history(&self) -> #core::entity::EntityHistory { self.entity.history() }
+
                 /// Read the whole entity, a component or a tuple of views through the same context.
                 pub fn #cast<V: #core::component::Views>(&self) -> Result<V, #core::error::RetrievalError> {
                     V::views_of(self.entity.clone())

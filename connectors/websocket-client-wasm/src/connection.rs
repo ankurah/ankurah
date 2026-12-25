@@ -2,9 +2,7 @@ use crate::client::ClientInner;
 use crate::connection_state::ConnectionState;
 use ankurah::signals::Wait;
 use ankurah_core::action_info;
-use ankurah_core::connector::NodeComms;
-use ankurah_core::connector::PeerConnectionError;
-use ankurah_core::connector::PeerSender;
+use ankurah_core::connector::{NodeComms, PeerOrigin, PeerSender};
 use ankurah_proto::{self as proto};
 use anyhow::anyhow;
 use async_trait::async_trait;
@@ -203,6 +201,7 @@ impl Connection {
                             let node = self.node.cloned();
                             let sender = Box::new(WebSocketPeerSender {
                                 recipient_node_id: server_presence.node_id,
+                                endpoint: self.url.clone(),
                                 ws: SendWrapper::new(self.ws.clone()),
                             });
                             return Some(async move {
@@ -214,7 +213,7 @@ impl Connection {
                                             node.deregister_peer(server_presence.node_id);
                                             return;
                                         }
-                                        node.presence().await.map_err(PeerConnectionError::from)
+                                        node.presence().await
                                     }
                                     Err(error) => Err(error),
                                 };
@@ -329,12 +328,15 @@ impl PartialEq for Connection {
 
 #[derive(Clone)]
 struct WebSocketPeerSender {
+    endpoint: String,
     recipient_node_id: proto::EntityId,
     ws: SendWrapper<Arc<WebSocket>>,
 }
 
 #[async_trait]
 impl PeerSender for WebSocketPeerSender {
+    fn origin(&self) -> PeerOrigin<'_> { PeerOrigin::Dialed(&self.endpoint) }
+
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), ankurah_core::connector::SendError> {
         let message = proto::Message::PeerMessage(message);
         let data = bincode::serialize(&message).map_err(|e| {

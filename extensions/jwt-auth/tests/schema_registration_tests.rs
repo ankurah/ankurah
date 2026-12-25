@@ -95,11 +95,7 @@ async fn anonymous_registration_cannot_mutate_catalog_locally_or_over_wire() -> 
 
     let peer = EntityId::random();
     let (tx, mut replies) = mpsc::unbounded_channel();
-    node.register_peer(
-        proto::Presence { node_id: peer, durable: false, protocol_version: proto::PROTOCOL_VERSION },
-        Box::new(ReplySender { peer, tx }),
-    )
-    .await?;
+    node.register_peer(proto::Presence::new(peer, false), Box::new(ReplySender { peer, tx })).await?;
     let model = proto::RegisterModel::from(RegistrationRecord::descriptor());
     let response = wire_register(&node, peer, &mut replies, proto::AuthData::default(), model.clone()).await?;
     assert!(
@@ -146,7 +142,7 @@ async fn signed_registration_cannot_change_policy_membership_optionality() -> an
         let peer = EntityId::random();
         let (tx, mut replies) = mpsc::unbounded_channel();
         node.register_peer(
-            proto::Presence { node_id: peer, durable: false, protocol_version: proto::PROTOCOL_VERSION },
+            proto::Presence::new(peer, false),
             Box::new(ReplySender { peer, tx }),
         )
         .await?;
@@ -236,18 +232,8 @@ async fn registration_completes_before_catalog_delivery() -> anyhow::Result<()> 
         let client = Node::new(Arc::new(SledStorageEngine::new_test()?), agent);
         let (server_tx, mut server_rx) = mpsc::unbounded_channel();
         let (client_tx, mut client_rx) = mpsc::unbounded_channel();
-        client
-            .register_peer(
-                proto::Presence { node_id: server.id, durable: true, protocol_version: proto::PROTOCOL_VERSION },
-                Box::new(ReplySender { peer: server.id, tx: server_tx }),
-            )
-            .await?;
-        server
-            .register_peer(
-                proto::Presence { node_id: client.id, durable: false, protocol_version: proto::PROTOCOL_VERSION },
-                Box::new(ReplySender { peer: client.id, tx: client_tx }),
-            )
-            .await?;
+        client.register_peer(proto::Presence::new(server.id, true), Box::new(ReplySender { peer: server.id, tx: server_tx })).await?;
+        server.register_peer(proto::Presence::new(client.id, false), Box::new(ReplySender { peer: client.id, tx: client_tx })).await?;
 
         let held = Arc::new(Mutex::new(None::<Vec<proto::NodeMessage>>));
         let server_task = {

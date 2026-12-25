@@ -1,10 +1,16 @@
 use std::{sync::Arc, time::Duration};
 
 use ankurah::{
-    core::{connector::PeerConnectionError, error::NodeHaltReason, storage::StorageEngine},
-    error::MutationError,
+    ankql::ast::{Resolved, Selection},
+    core::{
+        connector::PeerConnectionError,
+        error::NodeHaltReason,
+        schema::CatalogResolver,
+        storage::{LockName, MapRead, MapRows, MapWrite, StorageCommitOutcome, StorageEngine, StorageTransaction},
+    },
+    error::{MutationError, RetrievalError},
     policy::DEFAULT_CONTEXT,
-    proto::{AuthorId, Clock, Event, Presence},
+    proto::{Attested, AuthorId, Clock, ComponentId, EntityState, Event, EventId, Membership, Operation, OperationSet, Presence},
     CallContext, EntityId, Node, NodeExtension, NodeState, PeerOrigin, PeerRefusal, PeerSender, PermissiveAgent, PresenceDataError,
 };
 use ankurah_app_managed_node::{AppManagedNode, ApplicationSeed, OnSeedMismatch, EXTENSION_ID};
@@ -27,12 +33,14 @@ fn authority(engine: Arc<SledStorageEngine>) -> TestNode {
     Node::builder(engine, PermissiveAgent::new()).durable().extension(app).unwrap().build()
 }
 
-fn follower(engine: Arc<SledStorageEngine>, action: OnSeedMismatch) -> TestNode {
+fn follower<SE: StorageEngine + 'static>(engine: Arc<SE>, action: OnSeedMismatch) -> Node<SE, PermissiveAgent> {
     let app = AppManagedNode::follower(|_, sender| matches!(sender.origin(), PeerOrigin::LocalProcess), action);
     Node::builder(engine, PermissiveAgent::new()).extension(app).unwrap().build()
 }
 
-fn managed(node: &TestNode) -> &TestApp { node.with_ext(|app: &TestApp| app).unwrap() }
+fn managed<SE: StorageEngine + 'static>(node: &Node<SE, PermissiveAgent>) -> &AppManagedNode<SE, PermissiveAgent> {
+    node.with_ext(|app: &AppManagedNode<SE, PermissiveAgent>| app).unwrap()
+}
 
 #[tokio::test]
 async fn borrowed_extension_creates_one_seed_and_does_not_keep_the_node_alive() -> Result<()> {
@@ -66,7 +74,7 @@ async fn borrowed_extension_creates_one_seed_and_does_not_keep_the_node_alive() 
 async fn extension_roles_are_independent_of_node_durability() -> Result<()> {
     let source_app = AppManagedNode::authority();
     let source = Node::builder(storage(), PermissiveAgent::new()).extension(source_app)?.build();
-    let app = AppManagedNode::follower(|presence, _| !presence.durable, OnSeedMismatch::Refuse);
+    let app = AppManagedNode::follower(|_, sender| matches!(sender.origin(), PeerOrigin::LocalProcess), OnSeedMismatch::Refuse);
     let node = Node::builder(storage(), PermissiveAgent::new()).durable().extension(app)?.build();
     let id = timeout(TIMEOUT, managed(&source).create_seed(None)).await??;
     let _connection = timeout(TIMEOUT, LocalProcessConnection::new(&node, &source)).await??;
@@ -111,7 +119,8 @@ async fn adopts_the_original_genesis_before_registration_and_keeps_it_across_res
     let _connection = LocalProcessConnection::new(&returning, &restarted).await?;
     timeout(TIMEOUT, returning.wait_ready()).await??;
     assert_eq!(cache.dump_entity_events(id).await?.len(), 1);
-    assert_eq!(restarted.context(DEFAULT_CONTEXT)?.get::<ApplicationSeed>(id).await?.application_name()?.as_deref(), Some("Music"));
+    let context = timeout(TIMEOUT, restarted.context_async(DEFAULT_CONTEXT)).await??;
+    assert_eq!(context.get::<ApplicationSeed>(id).await?.application_name()?.as_deref(), Some("Music"));
     Ok(())
 }
 
@@ -180,6 +189,7 @@ async fn mismatch_refuses_or_resets_without_adopting_a_replacement_until_restart
             OnSeedMismatch::Reset => {
                 assert_eq!(node.state().value(), NodeState::Halted(NodeHaltReason::Reset));
                 assert!(cache.get_state(original).await.is_err());
+                assert!(matches!(managed(&node).seed().await, Err(RetrievalError::NodeHalted(NodeHaltReason::Reset))));
                 drop(node);
                 let fresh = follower(cache, OnSeedMismatch::Reset);
                 let _conn = LocalProcessConnection::new(&fresh, &new).await?;
@@ -223,10 +233,22 @@ async fn untrusted_missing_or_invalid_data_cannot_seed_or_reset_the_node() -> Re
     let seed = managed(&source).seed().await?.unwrap();
     let parented = Event { parent: Clock::singleton(&seed), ..seed.clone() };
     let wrong_id = Event { entity_id: EntityId::random(), ..seed.clone() };
-    let update = Event::update(id, Clock::singleton(&seed), AuthorId::Unknown, Default::default());
+    let update = Event::update(id, Clock::singleton(&seed), AuthorId::Unknown, seed.operations().clone());
+    let extra = Operation::Membership(Membership::Add(ComponentId::EntityId(EntityId::random())));
+    let unrelated = Event::genesis(AuthorId::Unknown, OperationSet(vec![extra.clone()]));
+    let mut mixed = seed.operations().clone();
+    mixed.push(extra);
+    let mixed = Event::genesis(AuthorId::Unknown, mixed);
     let bytes = Arc::new(std::sync::Mutex::new(vec![]));
     let invalid = Node::builder(storage(), PermissiveAgent::new()).durable().extension(TestPresenceData(bytes.clone()))?.build();
-    let payloads = [id.to_bytes().to_vec(), bincode::serialize(&wrong_id)?, bincode::serialize(&parented)?, bincode::serialize(&update)?];
+    let payloads = [
+        id.to_bytes().to_vec(),
+        bincode::serialize(&wrong_id)?,
+        bincode::serialize(&parented)?,
+        bincode::serialize(&update)?,
+        bincode::serialize(&unrelated)?,
+        bincode::serialize(&mixed)?,
+    ];
     for payload in &payloads {
         *bytes.lock().unwrap() = payload.clone();
         drop(LocalProcessConnection::new(&node, &invalid).await?);
@@ -273,12 +295,139 @@ async fn refusal_by_another_extension_leaves_the_node_unseeded() -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum PausePoint {
+    BeforeCommit,
+    AfterCommit,
+}
+
+/// Sled, except that the first commit of `seed` to reach the pause point never returns.
+struct PausingStorage {
+    inner: SledStorageEngine,
+    seed: EntityId,
+    pause: std::sync::Mutex<Option<PausePoint>>,
+    paused: tokio::sync::Notify,
+}
+
+impl PausingStorage {
+    fn new(seed: EntityId, point: PausePoint) -> Arc<Self> {
+        let inner = SledStorageEngine::new_test().unwrap();
+        Arc::new(Self { inner, seed, pause: std::sync::Mutex::new(Some(point)), paused: tokio::sync::Notify::new() })
+    }
+
+    async fn pause_at(&self, point: PausePoint) {
+        let reached = self.pause.lock().unwrap().take_if(|pause| *pause == point).is_some();
+        if reached {
+            self.paused.notify_one();
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+#[async_trait]
+impl StorageEngine for PausingStorage {
+    type Value = <SledStorageEngine as StorageEngine>::Value;
+    type Transaction<'a> = PausingTransaction<'a>;
+    type Snapshot = <SledStorageEngine as StorageEngine>::Snapshot;
+
+    fn transaction(&self) -> PausingTransaction<'_> {
+        PausingTransaction { engine: self, inner: self.inner.transaction(), has_seed: false }
+    }
+    async fn map_snapshot(&self, locks: &[LockName]) -> Result<Self::Snapshot, RetrievalError> { self.inner.map_snapshot(locks).await }
+    async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError> { self.inner.get_state(id).await }
+    async fn fetch_states(&self, selection: &Selection<Resolved>) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+        self.inner.fetch_states(selection).await
+    }
+    async fn get_events(&self, ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> { self.inner.get_events(ids).await }
+    async fn dump_entity_events(&self, id: EntityId) -> Result<Vec<Attested<Event>>, RetrievalError> {
+        self.inner.dump_entity_events(id).await
+    }
+    async fn delete_all(&self) -> Result<bool, MutationError> { self.inner.delete_all().await }
+    async fn list_materializations(&self) -> Result<Vec<ComponentId>, RetrievalError> { self.inner.list_materializations().await }
+    fn set_catalog_resolver(&self, resolver: std::sync::Weak<dyn CatalogResolver>) { self.inner.set_catalog_resolver(resolver); }
+}
+
+struct PausingTransaction<'a> {
+    engine: &'a PausingStorage,
+    inner: <SledStorageEngine as StorageEngine>::Transaction<'a>,
+    has_seed: bool,
+}
+
+#[async_trait]
+impl StorageTransaction for PausingTransaction<'_> {
+    async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError> {
+        self.has_seed |= events.iter().any(|event| event.payload.entity_id == self.engine.seed);
+        self.inner.add_events(events).await
+    }
+
+    async fn commit(self) -> Result<StorageCommitOutcome, MutationError> {
+        if !self.has_seed {
+            return self.inner.commit().await;
+        }
+        self.engine.pause_at(PausePoint::BeforeCommit).await;
+        let outcome = self.inner.commit().await?;
+        if matches!(outcome, StorageCommitOutcome::Committed(_)) {
+            self.engine.pause_at(PausePoint::AfterCommit).await;
+        }
+        Ok(outcome)
+    }
+
+    async fn set_state(&mut self, expected_head: &Clock, state: &Attested<EntityState>) -> Result<(), MutationError> {
+        self.inner.set_state(expected_head, state).await
+    }
+    async fn map_lock_and_read(&mut self, locks: &[LockName], reads: Vec<MapRead>) -> Result<Vec<MapRows>, MutationError> {
+        self.inner.map_lock_and_read(locks, reads).await
+    }
+    async fn map_write(&mut self, writes: Vec<MapWrite>) -> Result<(), MutationError> { self.inner.map_write(writes).await }
+    fn poison(&mut self) { self.inner.poison(); }
+}
+
+struct RefuseAfterCommit(Arc<PausingStorage>);
+
+#[async_trait]
+impl NodeExtension<PausingStorage, PermissiveAgent> for RefuseAfterCommit {
+    fn id(&self) -> EntityId { REFUSE_ID }
+    fn name(&self) -> &'static str { "RefuseAfterCommit" }
+
+    async fn before_peer_registration<'a>(
+        &'a self,
+        mut ctx: CallContext<'a, PeerRefusal>,
+        _: (&Presence, &dyn PeerSender),
+    ) -> Result<Option<()>, PeerRefusal> {
+        ctx.on_complete(async move {
+            self.0.paused.notified().await;
+            Err(PeerRefusal("declined".into()))
+        });
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn refusal_after_commit_keeps_the_seed_and_rejects_the_peer() -> Result<()> {
+    let source = authority(storage());
+    let id = managed(&source).create_seed(None).await?;
+    let cache = PausingStorage::new(id, PausePoint::AfterCommit);
+    let app = AppManagedNode::follower(|_, _| true, OnSeedMismatch::Reset);
+    let refuse = RefuseAfterCommit(cache.clone());
+    let node = Node::builder(cache.clone(), PermissiveAgent::new()).extension(app)?.extension(refuse)?.build();
+
+    let err = timeout(TIMEOUT, LocalProcessConnection::new(&node, &source)).await?.err().expect("later action refuses");
+    assert!(
+        matches!(err.downcast_ref::<PeerConnectionError>(), Some(PeerConnectionError::Refused(error)) if error.extension_id == REFUSE_ID)
+    );
+    assert!(node.get_durable_peers().is_empty());
+
+    assert_eq!(managed(&node).seed().await?.map(|seed| seed.entity_id), Some(id));
+    assert_eq!(cache.dump_entity_events(id).await?.len(), 1);
+    Ok(())
+}
+
 #[tokio::test]
 async fn websocket_detects_changed_seed_on_same_peer() -> Result<()> {
     let source = authority(storage());
     let original = managed(&source).create_seed(None).await?;
     let replacement = authority(storage());
-    managed(&replacement).create_seed(None).await?;
+    let replacement_id = managed(&replacement).create_seed(None).await?;
     let bytes = Arc::new(std::sync::Mutex::new(source.presence().await?.extensions[&EXTENSION_ID].clone()));
     let publisher = Node::builder(storage(), PermissiveAgent::new()).durable().extension(TestPresenceData(bytes.clone()))?.build();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -287,13 +436,16 @@ async fn websocket_detects_changed_seed_on_same_peer() -> Result<()> {
     let task = tokio::spawn(async move {
         axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap();
     });
-    let endpoint = format!("{url}/ws");
-    let app = AppManagedNode::follower(
-        move |_, sender| matches!(sender.origin(), PeerOrigin::Dialed(uri) if uri == endpoint),
-        OnSeedMismatch::Reset,
-    );
     let cache = storage();
-    let node = Node::builder(cache.clone(), PermissiveAgent::new()).extension(app)?.build();
+    let open = || {
+        let endpoint = format!("{url}/ws");
+        let app = AppManagedNode::follower(
+            move |_, sender| matches!(sender.origin(), PeerOrigin::Dialed(uri) if uri == endpoint),
+            OnSeedMismatch::Reset,
+        );
+        Node::builder(cache.clone(), PermissiveAgent::new()).extension(app).unwrap().build()
+    };
+    let node = open();
     let socket = WebsocketClient::new(node.clone(), &url).await?;
     timeout(TIMEOUT, socket.wait_connected()).await??;
     assert_eq!(managed(&node).seed().await?.map(|seed| seed.entity_id), Some(original));
@@ -305,12 +457,15 @@ async fn websocket_detects_changed_seed_on_same_peer() -> Result<()> {
         timeout(TIMEOUT, socket.wait_connected()).await?,
         Err(ConnectionError::Peer(PeerConnectionError::NodeHalted(NodeHaltReason::Reset)))
     );
-    timeout(TIMEOUT, async {
-        while cache.get_state(original).await.is_ok() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await?;
+    timeout(TIMEOUT, node.reset()).await??;
+    assert!(cache.get_state(original).await.is_err());
+    socket.shutdown().await?;
+    drop(node);
+
+    let fresh = open();
+    let socket = WebsocketClient::new(fresh.clone(), &url).await?;
+    timeout(TIMEOUT, socket.wait_connected()).await??;
+    assert_eq!(managed(&fresh).seed().await?.map(|seed| seed.entity_id), Some(replacement_id));
     socket.shutdown().await?;
     task.abort();
     Ok(())
@@ -350,4 +505,32 @@ async fn cancelling_registration_before_approval_does_not_adopt_the_seed() -> Re
     assert!(source.get_durable_peers().is_empty());
     assert_eq!(managed(&node).seed().await?, None);
     Ok(())
+}
+
+#[tokio::test]
+async fn reconnecting_after_a_cancelled_seed_import_keeps_one_genesis() -> Result<()> {
+    let source = authority(storage());
+    let id = managed(&source).create_seed(None).await?;
+    let original = managed(&source).seed().await?;
+
+    let cancel_and_reconnect = async {
+        for (point, kept) in [(PausePoint::BeforeCommit, None), (PausePoint::AfterCommit, original.clone())] {
+            let cache = PausingStorage::new(id, point);
+            let node = follower(cache.clone(), OnSeedMismatch::Reset);
+
+            let mut pending = Box::pin(LocalProcessConnection::new(&node, &source));
+            tokio::select! {
+                result = &mut pending => panic!("registration finished before the pause: {:?}", result.err()),
+                _ = cache.paused.notified() => {}
+            }
+            drop(pending);
+            assert_eq!(managed(&node).seed().await?, kept);
+
+            let _connection = LocalProcessConnection::new(&node, &source).await?;
+            assert_eq!(managed(&node).seed().await?, original);
+            assert_eq!(cache.dump_entity_events(id).await?.len(), 1);
+        }
+        Ok(())
+    };
+    timeout(TIMEOUT, cancel_and_reconnect).await?
 }

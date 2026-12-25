@@ -40,6 +40,9 @@ impl EntityAndContext<LocalTrxEntity> {
 }
 
 impl EntityAndContext {
+    /// Walk this entity's history using its originating context.
+    pub fn history(&self) -> super::EntityHistory { self.entity.history(&self.context) }
+
     /// Read the field's current reference, if any.
     /// Await the returned `ViewRef` to load the referenced view.
     ///

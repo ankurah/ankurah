@@ -348,7 +348,8 @@ where
                 .map_ok(|value| value.map(|v| (e.id(), v)))
         });
         let values = try_join_all(calls).await?;
-        try_join_all(completions.try_iter()).await?;
+        // Unordered, so that an action's error ends the call without waiting for the actions before it.
+        completions.try_iter().collect::<FuturesUnordered<_>>().try_collect::<()>().await?;
         Ok(values.into_iter().flatten())
     }
 

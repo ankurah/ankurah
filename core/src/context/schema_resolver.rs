@@ -1,6 +1,6 @@
 use crate::internal::prelude::*;
 use crate::livequery::QueryResolution;
-use crate::schema::catalog::register::RegistrationAuth;
+use crate::schema::catalog::register::{check_imported_properties, RegistrationAuth};
 use crate::schema::compiled::DescriptorRegistrant;
 use crate::schema::registration::RegistrationError;
 use crate::schema::ComponentDescriptorExt;
@@ -41,6 +41,14 @@ pub(crate) trait SchemaResolver: Send + Sync {
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError>;
 
+    /// Resolve names and known literal types using the component declarations and local catalog only.
+    /// This registers nothing and preflights no policy. Read-policy filtering is applied separately.
+    fn resolve_selection_with_descriptors(
+        &self,
+        components: &[&'static ComponentStructDescriptor],
+        selection: &Selection<Parsed>,
+    ) -> Result<Selection<Resolved>, RetrievalError>;
+
     /// Resolve and policy-filter a live query now, or return a future if it needs the catalog, registration,
     /// or policy for a component only its selection names. The live query owns and cancels any pending work.
     fn resolve_query_selection(
@@ -64,8 +72,13 @@ where
     if let Some(system) = schema.system {
         return Ok((proto::ComponentId::System(system), epoch));
     }
-    if let Some(minted) = schema.minted {
-        node.catalog.install(node, schema, epoch, minted).await?;
+    if let Some(minted) = schema.pending_import(epoch) {
+        let events: Vec<proto::Event> = bincode::deserialize(minted)
+            .map_err(|source| RegistrationError::Mint { collection: schema.label.into(), source })?;
+        let events: Vec<_> = events.into_iter().map(proto::Attested::from).collect();
+        node.import_events(&events).await?;
+        check_imported_properties(node, schema).await?;
+        schema.imported.set(epoch, ());
     } else if schema.needs_resolution(epoch) {
         let mut registrant = DescriptorRegistrant::new(schema, epoch);
         let registration_auth = match auth {
@@ -163,6 +176,16 @@ where
         Ok(selection)
     }
 
+    fn resolve_selection_with_descriptors(
+        &self,
+        components: &[&'static ComponentStructDescriptor],
+        selection: &Selection<Parsed>,
+    ) -> Result<Selection<Resolved>, RetrievalError> {
+        let node = self.node.upgrade()?;
+        let epoch = node.entities.node_epoch();
+        crate::schema::resolver::resolve_component_selection(components, &node.catalog, epoch, selection)
+    }
+
     fn resolve_query_selection(
         &self,
         components: Vec<&'static ComponentStructDescriptor>,
@@ -179,14 +202,14 @@ where
         let catalog_wait =
             (!node.catalog.is_ready() && components.iter().any(|schema| schema.needs_resolution(epoch))).then(|| node.catalog.wait_ready());
 
-        if catalog_wait.is_none() {
+        let needs_import = components.iter().any(|schema| schema.pending_import(epoch).is_some());
+        if catalog_wait.is_none() && !needs_import {
             match self.resolve_selection_with_descriptors(&components, &selection) {
                 Ok(resolved) if components_to_preflight(epoch, &self.auth, &components, &resolved)?.is_empty() => {
                     return Ok(QueryResolution::Resolved(filter_by_read_policy(self, resolved)?));
                 }
                 // Preflighting policy for a component only the selection names is asynchronous.
                 Ok(_) => {}
-                // A mint can have all its IDs and still need local installation.
                 Err(RetrievalError::UnboundDeclaration { .. }) => {}
                 Err(error) => return Err(error),
             }
@@ -211,23 +234,6 @@ where
             let selection = context.register_and_resolve(&components, selection).await?;
             filter_by_read_policy(&context, selection)
         })))
-    }
-}
-
-impl<SE, PA> ContextInner<SE, PA>
-where
-    SE: StorageEngine + Send + Sync + 'static,
-    PA: PolicyAgent + Send + Sync + 'static,
-{
-    /// Resolve names and known literal types. Read-policy filtering is applied separately.
-    fn resolve_selection_with_descriptors(
-        &self,
-        components: &[&'static ComponentStructDescriptor],
-        selection: &Selection<Parsed>,
-    ) -> Result<Selection<Resolved>, RetrievalError> {
-        let node = self.node.upgrade()?;
-        let epoch = node.entities.node_epoch();
-        crate::schema::resolver::resolve_component_selection(components, &node.catalog, epoch, selection)
     }
 }
 

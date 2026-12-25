@@ -67,11 +67,11 @@ struct AdmissionState {
 #[async_trait]
 impl NodeComms for HeldAdmission {
     fn id(&self) -> proto::EntityId { proto::EntityId::from_bytes([1; 32]) }
-    async fn presence(&self) -> Result<proto::Presence, NodeHaltReason> {
+    async fn presence(&self) -> Result<proto::Presence, PeerConnectionError> {
         let release = self.0.release_presence.lock().unwrap().take().unwrap();
         self.0.presence_started.set(true);
         release.await.map_err(|_| NodeHaltReason::CatalogLoad("presence cancelled".into()))?;
-        Ok(proto::Presence { node_id: self.id(), durable: false, protocol_version: proto::PROTOCOL_VERSION })
+        Ok(proto::Presence::new(self.id(), false))
     }
     async fn register_peer(&self, _: proto::Presence, _: Box<dyn PeerSender>) -> Result<(), PeerConnectionError> {
         let release = self.0.release.lock().unwrap().take().unwrap();
@@ -158,15 +158,7 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
             client.state.set(ConnectionState::Error { message: "transient transport error".into(), cause: None });
             assert!(futures::poll!(&mut ready).is_pending());
             let peer = proto::EntityId::from_bytes([2; 32]);
-            deliver(
-                socket,
-                &bincode::serialize(&proto::Message::Presence(proto::Presence {
-                    node_id: peer,
-                    durable: true,
-                    protocol_version: proto::PROTOCOL_VERSION,
-                }))
-                .unwrap(),
-            );
+            deliver(socket, &bincode::serialize(&proto::Message::Presence(proto::Presence::new(peer, true))).unwrap());
             deliver(
                 socket,
                 &bincode::serialize(&proto::Message::PeerMessage(proto::NodeMessage::Response(proto::NodeResponse {

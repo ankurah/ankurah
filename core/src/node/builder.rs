@@ -11,7 +11,7 @@ pub struct NodeBuilder<SE, PA: PolicyAgent> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("extension {extension_name} already configured")]
+#[error("extension id {extension_id} is already configured (adding {extension_name})")]
 pub struct ExtensionAlreadyConfigured {
     pub extension_id: EntityId,
     pub extension_name: &'static str,

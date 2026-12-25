@@ -31,6 +31,14 @@ pub(crate) trait DynContextInner: LocalEntitySource {
     /// Retrieve an entity and enforce this context's read policy.
     async fn get_entity(&self, id: proto::EntityId, cached: bool) -> Result<Entity, RetrievalError>;
 
+    /// Read one generation of an entity's history, requesting only missing events from a peer.
+    async fn history_events(
+        &self,
+        entity: &Entity,
+        generation: u32,
+        ids: &BTreeSet<EventId>,
+    ) -> Result<Vec<Attested<Event>>, RetrievalError>;
+
     /// Fetch a resolved selection with this context's read restrictions.
     /// Shared by `Context::fetch` and livequery gap filling.
     async fn fetch_entities(&self, args: FetchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError>;

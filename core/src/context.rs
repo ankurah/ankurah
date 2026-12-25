@@ -93,6 +93,7 @@ impl Context {
     }
 
     /// Fetch a view or tuple of views for each entity with the requested components.
+    /// Plain selections request a durable answer. Use [`FetchArgs`] to allow or require a local read.
     pub async fn fetch<P: Projection>(
         &self,
         args: impl TryInto<FetchArgs<Parsed>, Error = impl Into<RetrievalError>>,
@@ -106,13 +107,27 @@ impl Context {
         &self,
         args: impl TryInto<FetchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Vec<R>, RetrievalError> {
-        let args: QueryArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
-        let args = QueryArgs {
-            selection: self.0.schema_resolver().register_and_resolve(&R::components(), args.selection).await?,
-            cache_policy: args.cache_policy,
+        let FetchArgs { selection, read_policy } = args.try_into().map_err(|e| e.into())?;
+        let components = R::components();
+        let resolver = self.0.schema_resolver();
+        let fetch = async |selection, read_policy| {
+            let selection = if read_policy == ReadPolicy::Durable {
+                resolver.register_and_resolve(&components, selection).await?
+            } else {
+                resolver.resolve_selection_with_descriptors(&components, &selection)?
+            };
+            self.0.fetch_entities(FetchArgs { selection, read_policy }).await
         };
-
-        let entities = self.0.fetch_entities(args).await?;
+        let entities = match read_policy {
+            ReadPolicy::LocalFirst => match fetch(selection.clone(), ReadPolicy::LocalOnly).await {
+                Ok(rows) if !rows.is_empty() => rows,
+                Ok(_) | Err(RetrievalError::UnboundDeclaration { .. } | RetrievalError::NodeNotReady) => {
+                    fetch(selection, ReadPolicy::Durable).await?
+                }
+                Err(error) => return Err(error),
+            },
+            policy => fetch(selection, policy).await?,
+        };
 
         entities.into_iter().map(|entity| R::views_of(EntityAndContext::new(entity, self.clone()))).collect()
     }

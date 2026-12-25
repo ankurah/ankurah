@@ -5,7 +5,7 @@ use ankurah::core::schema::{catalog::CatalogManager, NodeEpoch};
 use ankurah::core::{component::View, schema::ComponentDescriptorExt, BaseComponent};
 use ankurah::proto::{ComponentId, EntityId};
 use ankurah::signals::{Get, Subscribe, SubscriptionGuard};
-use ankurah::{CachePolicy, Context, LiveQuery, QueryArgs};
+use ankurah::{Context, LiveQuery};
 use futures::FutureExt;
 
 use crate::model::*;
@@ -26,8 +26,8 @@ pub(crate) struct PolicyGraph {
 
 impl PolicyGraph {
     /// Fetch every policy record.
-    pub async fn fetch(context: &Context, cache_policy: CachePolicy) -> anyhow::Result<Self> {
-        let args = || QueryArgs { selection: Predicate::<Parsed>::True.into(), cache_policy };
+    pub async fn fetch(context: &Context) -> anyhow::Result<Self> {
+        let args = || Predicate::<Parsed>::True;
         Ok(Self {
             roles: decode(context.fetch::<Role>(args()).await?)?,
             privileges: decode(context.fetch::<Privilege>(args()).await?)?,

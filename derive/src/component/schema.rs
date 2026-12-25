@@ -220,6 +220,7 @@ pub fn schema_impl(model: &ComponentDescription) -> syn::Result<TokenStream> {
             system: #system_tokens,
             explicit_id: #model_explicit_id,
             minted: #minted_tokens,
+            imported: #core_types::PerEpochOnceCell::per_epoch(),
             build_id: [#(#model_build_id),*],
             must_understand: #must_understand,
             resolved: #model_resolved,

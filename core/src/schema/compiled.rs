@@ -94,7 +94,7 @@ impl ComponentDescriptorExt for ComponentStructDescriptor {
     }
 
     fn bind_local(&'static self, catalog: &CatalogManager, epoch: NodeEpoch) -> Result<ComponentId, RetrievalError> {
-        if self.minted.is_some() && !catalog.mint_installed(self) {
+        if self.pending_import(epoch).is_some() {
             return Err(RetrievalError::UnboundDeclaration { label: self.label.into() });
         }
         if self.needs_resolution(epoch) {
@@ -198,6 +198,7 @@ mod tests {
                 system: None,
                 explicit_id: None,
                 minted: None,
+                imported: ankurah_core_types::PerEpochOnceCell::per_epoch(),
                 build_id: [0; 16],
                 must_understand: false,
                 resolved: ankurah_core_types::PerEpochOnceCell::per_epoch(),

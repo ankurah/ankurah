@@ -177,10 +177,22 @@ async fn a_minted_property_can_share_a_name_with_a_local_property() -> anyhow::R
     Ok(())
 }
 
-/// A field's value type is known only once its type resolves, so the catalog, not the derive,
-/// compares it with the property the mint defines, and refuses the struct at its first use.
+/// Each node imports the definitions once, even when the descriptor is shared.
 #[tokio::test]
-async fn a_struct_whose_field_is_another_type_than_its_mint_states_is_refused_at_its_first_use() -> anyhow::Result<()> {
+async fn imports_are_scoped_to_the_node_epoch() -> anyhow::Result<()> {
+    let schema = Album::descriptor();
+    for node in [durable().await?, durable().await?] {
+        assert!(schema.pending_import(node.epoch()).is_some());
+        node.privileged_context().resolve_model_id::<Album>().await?;
+        assert!(schema.pending_import(node.epoch()).is_none());
+        assert_eq!(node.catalog.counts(), (1, 2, 2));
+    }
+    Ok(())
+}
+
+/// A Rust type mismatch fails binding after the definition events have been imported.
+#[tokio::test]
+async fn incompatible_fields_prevent_binding_but_preserve_the_import() -> anyhow::Result<()> {
     let node = durable().await?;
     let context = node.context_async(DEFAULT_CONTEXT).await?;
     let refused = context.resolve_model_id::<AlbumWithATextYear>().await.unwrap_err();
@@ -189,7 +201,7 @@ async fn a_struct_whose_field_is_another_type_than_its_mint_states_is_refused_at
             if name == "year" && found_value_type == "i64" && value_type == "string"),
         "{refused}"
     );
-    assert_eq!(node.catalog.counts(), (0, 0, 0), "a refused declaration must not install any catalog rows");
+    assert_eq!(node.catalog.counts(), (1, 2, 2));
     let descriptor = AlbumWithATextYear::descriptor();
     let epoch = node.epoch();
     assert_eq!(descriptor.component_id(epoch)?, minted_album());
@@ -197,11 +209,11 @@ async fn a_struct_whose_field_is_another_type_than_its_mint_states_is_refused_at
     assert!(matches!(descriptor.bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
     let events: Vec<ankurah::proto::Event> = bincode::deserialize(descriptor.minted.unwrap())?;
     for event in events {
-        assert!(matches!(node.storage.get_state(event.entity_id).await, Err(RetrievalError::EntityNotFound(_))));
-        assert!(node.storage.dump_entity_events(event.entity_id).await?.is_empty(), "a refused declaration must not store its events");
+        node.storage.get_state(event.entity_id).await?;
+        assert_eq!(node.storage.dump_entity_events(event.entity_id).await?, [event.into()]);
     }
 
-    assert_eq!(context.resolve_model_id::<Album>().await?, minted_album(), "the valid declaration can still install afterward");
+    assert_eq!(context.resolve_model_id::<Album>().await?, minted_album());
     assert_eq!(node.catalog.counts(), (1, 2, 2));
     Ok(())
 }

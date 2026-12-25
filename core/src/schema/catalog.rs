@@ -1,14 +1,13 @@
 #[cfg(test)]
 mod by_id_tests;
-mod install;
 mod model;
 pub(crate) mod register;
 pub mod resolver;
 pub use model::*;
 use resolver::ModelResolutionError;
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 use ankql::ast::{Parsed, Predicate, Resolved, Selection};
 use ankurah_proto::{self as proto, ComponentId, EntityId, PropertyId};
@@ -77,10 +76,6 @@ pub struct CatalogManager {
     entities: OnceLock<CatalogEntities>,
     index: OnceLock<Calculated<CatalogIndex>>,
     ready: Mut<bool>,
-    local_ready: Mut<bool>,
-    /// Each descriptor's mint must be checked on this node, even if two
-    /// versions of the same component share an ID.
-    installed_mints: RwLock<HashSet<[u8; 16]>>,
     /// Hold declaration lookup through commit so concurrent registrations reuse identities
     /// rather than both seeing a missing declaration and allocating different IDs.
     pub(crate) allocator: tokio::sync::Mutex<()>,
@@ -88,14 +83,7 @@ pub struct CatalogManager {
 
 impl Default for CatalogManager {
     fn default() -> Self {
-        Self {
-            entities: OnceLock::new(),
-            index: OnceLock::new(),
-            ready: Mut::new(false),
-            local_ready: Mut::new(false),
-            installed_mints: RwLock::default(),
-            allocator: tokio::sync::Mutex::new(()),
-        }
+        Self { entities: OnceLock::new(), index: OnceLock::new(), ready: Mut::new(false), allocator: tokio::sync::Mutex::new(()) }
     }
 }
 
@@ -240,8 +228,6 @@ impl CatalogManager {
 
         self.index.set(index).map_err(|_| RetrievalError::Other("catalog already initialized".into()))?;
         drop(node);
-        futures::try_join!(models.wait_initialized(), properties.wait_initialized(), memberships.wait_initialized())?;
-        self.local_ready.set(true);
         ready.await?;
         self.ready.set(true);
         Ok(())
@@ -453,6 +439,25 @@ mod tests {
     #[component(core_path = "crate", no_stream, no_ffi)]
     pub struct MissingPublicationModel {
         pub title: String,
+    }
+
+    #[derive(ankurah_derive::Component, Debug)]
+    #[component(core_path = "crate", no_stream, no_ffi, mint = "catalog/tests/album.evpack")]
+    struct Album {}
+
+    #[tokio::test]
+    async fn mint_installs_while_the_local_catalog_is_loading() -> anyhow::Result<()> {
+        let storage = Arc::new(TestStorage::default());
+        let (entered, loading) = tokio::sync::oneshot::channel();
+        let (release, resume) = tokio::sync::oneshot::channel();
+        storage.hold_fetch.lock().unwrap().insert(ComponentId::System(proto::SystemComponent::Model), (entered, resume));
+        let node = Node::new_durable(storage, PermissiveAgent::new());
+        loading.await?;
+        let model = tokio::time::timeout(Duration::from_secs(2), node.privileged_context().resolve_model_id::<Album>()).await??;
+        release.send(()).unwrap();
+        node.wait_ready().await?;
+        assert_eq!(node.catalog.model_id_for(Album::descriptor().label)?, Some(model));
+        Ok(())
     }
 
     #[tokio::test]

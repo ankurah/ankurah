@@ -439,13 +439,14 @@ where
             return Ok(());
         }
 
-        let (sender, rx) = WebsocketPeerSender::new(server_presence.node_id);
+        let (mut sender, rx) = WebsocketPeerSender::new(server_presence.node_id);
+        sender.endpoint = Some(inner.server_url.clone());
         inner.node.register_peer(server_presence.clone(), Box::new(sender.clone())).await?;
 
         *outgoing_rx = Some(rx);
         *peer_sender = Some(sender);
 
-        let presence = proto::Message::Presence(inner.node.presence().await.map_err(PeerConnectionError::from)?);
+        let presence = proto::Message::Presence(inner.node.presence().await?);
         sink.send(Message::Binary(bincode::serialize(&presence)?.into())).await?;
 
         inner.connected.store(true, Ordering::Release);

@@ -1,4 +1,4 @@
-use super::{proxy::EntityProxy, set::Registration, state::EntityState, EntityAndContext, LocalTrxEntity};
+use super::{proxy::EntityProxy, set::Registration, state::EntityState, EntityAndContext, EntityHistory, LocalTrxEntity};
 use crate::{
     component::Views,
     context::Context,

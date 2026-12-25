@@ -29,6 +29,7 @@ pub fn descriptor(
         system: None,
         explicit_id: Some(id(component)),
         minted: None,
+        imported: PerEpochOnceCell::per_epoch(),
         build_id: [0; 16],
         must_understand,
         properties: Box::leak(

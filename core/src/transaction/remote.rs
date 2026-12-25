@@ -89,11 +89,6 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         Ok(())
     }
 
-    /// Original and pending states for each entity in the transaction.
-    pub(crate) fn entities(&self) -> impl Iterator<Item = (&Entity, Entity)> {
-        self.entities.entries.values().map(|entity| (&entity.before, entity.fork.read()))
-    }
-
     /// Commit storage, then publish the events and notify the reactor.
     /// Any failure before storage commits drops the transaction without publishing its writes.
     pub(crate) async fn commit(mut self) -> Result<(), MutationError> {
