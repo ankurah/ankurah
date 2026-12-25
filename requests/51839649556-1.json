@@ -1,0 +1,132 @@
+{
+  "comparison_key": "84a2d788ef4c7f9ea271364d6543add7f6177c51d52d771ab4c87fa187e89b62",
+  "id": "51839649556-1",
+  "kind": "hosted",
+  "markers": [
+    {
+      "kind": "release",
+      "label": "ankql-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankql-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-connector-local-process-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-connector-local-process-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-core-types-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-types-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-core-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-derive-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-derive-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-digest-tree-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-digest-tree-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-evpack-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-evpack-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-jwt-auth-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-jwt-auth-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-proto-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-signals-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-signals-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-storage-common-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-common-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-storage-indexeddb-wasm-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-indexeddb-wasm-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-storage-postgres-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-postgres-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-storage-sled-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sled-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-storage-sqlite-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sqlite-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-stream-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-stream-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-websocket-client-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-websocket-client-wasm-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-wasm-v0.10.1"
+    },
+    {
+      "kind": "release",
+      "label": "ankurah-websocket-server-v0.10.1",
+      "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-server-v0.10.1"
+    }
+  ],
+  "repeat": false,
+  "run_id": "51839649556-1",
+  "schema_version": 1,
+  "source": {
+    "committed_at": "2026-12-20T15:55:01-08:00",
+    "label": "64bfe71fe72e93922605a3659119aad7254dca28",
+    "publication_verification": {
+      "crate": "ankql",
+      "published_at": "2026-12-20T23:55:48.145959Z",
+      "sha": "64bfe71fe72e93922605a3659119aad7254dca28",
+      "tag": "ankql-v0.10.1",
+      "url": "https://crates.io/crates/ankql/0.10.1",
+      "vcs": {
+        "git": {
+          "sha1": "64bfe71fe72e93922605a3659119aad7254dca28"
+        },
+        "path_in_vcs": "ankql"
+      },
+      "version": "0.10.1"
+    },
+    "ref": "64bfe71fe72e93922605a3659119aad7254dca28",
+    "repository": "ankurah/ankurah",
+    "sha": "64bfe71fe72e93922605a3659119aad7254dca28"
+  },
+  "status": "failed"
+}
