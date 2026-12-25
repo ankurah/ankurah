@@ -64894,8 +64894,7 @@
     {
       "id": "ankurah-digest-tree/digest",
       "package": "ankurah-digest-tree",
-      "reason": "Cannot compile digest with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "discovered",
       "target": "digest",
       "workloads": [
         {
@@ -64953,8 +64952,7 @@
     {
       "id": "ankurah-digest-tree/tree",
       "package": "ankurah-digest-tree",
-      "reason": "Cannot compile tree with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "discovered",
       "target": "tree",
       "workloads": [
         {
@@ -334744,6 +334742,391 @@
             "subscription_establishment/1000"
           ],
           "status": "ok"
+        }
+      ]
+    },
+    {
+      "build_sha256": "04d0182be14bd553eeb7961b1a079cff228c6efd8888192c5576b3d155f48068",
+      "comparison_key": "ce9d9ee1b262431d8448d1e74f1c9b7ad9b87b2666fc3f851a7933074a743a42",
+      "compiler": {
+        "target": "x86_64-unknown-linux-gnu",
+        "version": "rustc 1.97.0-nightly (ca9a134e0 2026-04-26)"
+      },
+      "harness": {
+        "description": "Borrowed in-memory DAG comparison and layer preparation; real Sled/local transport lanes.",
+        "id": "dag-borrowed-prepare-and-lanes-v1",
+        "series_generation": "1",
+        "sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
+        "source_url": "https://github.com/ankurah/ankurah/tree/b17c7130f87b33dbf661ff30d2f2b0fd51c944d1/core/benches",
+        "workload_semantics": {
+          "compare/diamond_chain/16": "dag-borrowed-compare-assert-v1",
+          "compare/diamond_chain/4": "dag-borrowed-compare-assert-v1",
+          "compare/diamond_chain/64": "dag-borrowed-compare-assert-v1",
+          "compare/disjoint/10": "dag-borrowed-compare-assert-v1",
+          "compare/disjoint/100": "dag-borrowed-compare-assert-v1",
+          "compare/linear_deep/10": "dag-borrowed-compare-assert-v1",
+          "compare/linear_deep/100": "dag-borrowed-compare-assert-v1",
+          "compare/linear_deep/1000": "dag-borrowed-compare-assert-v1",
+          "compare/wide_antichain/16": "dag-borrowed-compare-assert-v1",
+          "compare/wide_antichain/4": "dag-borrowed-compare-assert-v1",
+          "compare/wide_antichain/64": "dag-borrowed-compare-assert-v1",
+          "layers/diamond_chain_prepare/16": "dag-borrowed-diamond-prepare-assert-v1",
+          "layers/diamond_chain_prepare/4": "dag-borrowed-diamond-prepare-assert-v1",
+          "layers/diamond_chain_prepare/64": "dag-borrowed-diamond-prepare-assert-v1"
+        }
+      },
+      "id": "51737871288-1",
+      "kind": "hosted",
+      "lockfile_sha256": "9789ad08881183677c9075e2dd7cc5886f4633ad42e5e931fcbb79e2e8c14a70",
+      "markers": [
+        {
+          "kind": "main",
+          "label": "ec7a1562",
+          "url": "https://github.com/ankurah/ankurah/commit/ec7a15625900fcec0403176f03713acaef1280df"
+        },
+        {
+          "kind": "pr",
+          "label": "#543",
+          "url": "https://github.com/ankurah/ankurah/pull/543"
+        }
+      ],
+      "measurements": [
+        {
+          "confidence_level": 0.95,
+          "lower": 545.3636891385768,
+          "median": 546.1629315720215,
+          "original_workload": "lthash16: a member's digest (its key made, its leaf hashed)",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a member's digest (its key made, its leaf hashed):628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 547.1901903870162,
+          "workload": "ankurah-digest-tree/digest/lthash16: a member's digest (its key made, its leaf hashed)"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 213.02496608688557,
+          "median": 214.37652920664277,
+          "original_workload": "lthash16: a member's digest added to a node's, in memory",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a member's digest added to a node's, in memory:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 216.56565958198718,
+          "workload": "ankurah-digest-tree/digest/lthash16: a member's digest added to a node's, in memory"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 85.65125397121066,
+          "median": 85.85213498698549,
+          "original_workload": "lthash16: a node row encoded",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a node row encoded:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 86.1395402579864,
+          "workload": "ankurah-digest-tree/digest/lthash16: a node row encoded"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 248.7553240155989,
+          "median": 253.2846733798136,
+          "original_workload": "lthash16: a node updated through its stored row (decoded, added to, encoded)",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a node updated through its stored row (decoded, added to, encoded):628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 260.42336280917596,
+          "workload": "ankurah-digest-tree/digest/lthash16: a node updated through its stored row (decoded, added to, encoded)"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 52.833009842603204,
+          "median": 53.03049315449333,
+          "original_workload": "lthash16: a stored node row decoded",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a stored node row decoded:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 53.12573311091352,
+          "workload": "ankurah-digest-tree/digest/lthash16: a stored node row decoded"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 8056.5408467939305,
+          "median": 8076.151555987268,
+          "original_workload": "ristretto255: a member's digest (its key made, its leaf hashed)",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a member's digest (its key made, its leaf hashed):628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 8100.781217666328,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a member's digest (its key made, its leaf hashed)"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 169.16616802711678,
+          "median": 169.79514529708584,
+          "original_workload": "ristretto255: a member's digest added to a node's, in memory",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a member's digest added to a node's, in memory:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 170.32789153292748,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a member's digest added to a node's, in memory"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 3673.477104613245,
+          "median": 3689.8813540018223,
+          "original_workload": "ristretto255: a node row encoded",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a node row encoded:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 3700.431811872295,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a node row encoded"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 7602.928635132983,
+          "median": 7624.914813105031,
+          "original_workload": "ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a node updated through its stored row (decoded, added to, encoded):628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 7640.058809880774,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a node updated through its stored row (decoded, added to, encoded)"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 3705.454828489518,
+          "median": 3726.4673368448102,
+          "original_workload": "ristretto255: a stored node row decoded",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a stored node row decoded:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 3755.8549364304763,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a stored node row decoded"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 5547326.625,
+          "median": 5566257.875,
+          "original_workload": "commit, to a tree of 1,024 members/a transaction of 512 changes",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/commit, to a tree of 1,024 members/a transaction of 512 changes:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 5582784.1875,
+          "workload": "ankurah-digest-tree/tree/commit, to a tree of 1,024 members/a transaction of 512 changes"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 38950.71626246094,
+          "median": 40221.583333333336,
+          "original_workload": "commit, to a tree of 16,384 members/a member moved to another key",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a member moved to another key:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 40669.591755319154,
+          "workload": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a member moved to another key"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 21159.31967799642,
+          "median": 21194.857142857145,
+          "original_workload": "commit, to a tree of 16,384 members/a payload replaced under its key",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a payload replaced under its key:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 21258.67984899871,
+          "workload": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a payload replaced under its key"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 1736785.3511904762,
+          "median": 1744655.2636363637,
+          "original_workload": "commit, to a tree of 16,384 members/a transaction of 100 changes",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a transaction of 100 changes:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 1751798.4761904762,
+          "workload": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a transaction of 100 changes"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 4047051.0555555555,
+          "median": 4059426.322368421,
+          "original_workload": "create/1024 members",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/create/1024 members:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 4066894.2333333334,
+          "workload": "ankurah-digest-tree/tree/create/1024 members"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 66212981.75,
+          "median": 66789280.25,
+          "original_workload": "create/16384 members",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/create/16384 members:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 67084681.75,
+          "workload": "ankurah-digest-tree/tree/create/16384 members"
+        }
+      ],
+      "parameters": {
+        "confidence_level": 0.95,
+        "measurement_seconds": 3,
+        "sample_size": 40,
+        "warm_up_seconds": 1
+      },
+      "profile": "release",
+      "profile_sha256": "37ce2f5418fe38c3a4c335ae06ef433aba8e57d322020730ce3f391d9cc351e5",
+      "raw_url": "https://raw.githubusercontent.com/ankurah/ankurah/benchmark-data/runs/51737871288-1/raw.json",
+      "recorded_at": "2026-12-25T06:15:27.306748+00:00",
+      "run_url": "https://github.com/ankurah/ankurah/actions/runs/51737871288/attempts/1",
+      "runner": {
+        "hardware": "AMD EPYC 9V45 96-Core Processor; 4 logical CPUs",
+        "id": "github-ubuntu-24.04",
+        "label": "github-ubuntu-24.04",
+        "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39"
+      },
+      "source": {
+        "committed_at": "2026-11-18T15:57:12-08:00",
+        "label": "ec7a15625900fcec0403176f03713acaef1280df",
+        "ref": "ec7a15625900fcec0403176f03713acaef1280df",
+        "repository": "ankurah/ankurah",
+        "sha": "ec7a15625900fcec0403176f03713acaef1280df"
+      },
+      "status": "ok",
+      "target_results": [
+        {
+          "id": "ankurah-core/event_dag",
+          "reason": "Cannot compile event_dag with this instrument/compiler; inspect durable diagnostics",
+          "status": "failed"
+        },
+        {
+          "id": "ankurah-digest-tree/digest",
+          "original_workloads": [
+            "ristretto255: a member's digest (its key made, its leaf hashed)",
+            "ristretto255: a member's digest added to a node's, in memory",
+            "ristretto255: a stored node row decoded",
+            "ristretto255: a node row encoded",
+            "ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+            "lthash16: a member's digest (its key made, its leaf hashed)",
+            "lthash16: a member's digest added to a node's, in memory",
+            "lthash16: a stored node row decoded",
+            "lthash16: a node row encoded",
+            "lthash16: a node updated through its stored row (decoded, added to, encoded)"
+          ],
+          "status": "ok"
+        },
+        {
+          "id": "ankurah-digest-tree/tree",
+          "original_workloads": [
+            "create/1024 members",
+            "create/16384 members",
+            "commit, to a tree of 16,384 members/a payload replaced under its key",
+            "commit, to a tree of 16,384 members/a member moved to another key",
+            "commit, to a tree of 16,384 members/a transaction of 100 changes",
+            "commit, to a tree of 1,024 members/a transaction of 512 changes"
+          ],
+          "status": "ok"
+        },
+        {
+          "id": "ankurah-tests/lane_perf",
+          "reason": "Cannot compile lane_perf with this instrument/compiler; inspect durable diagnostics",
+          "status": "failed"
         }
       ]
     }
