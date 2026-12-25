@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ankql::ast::{Expr, Parsed, PathExpr, Predicate, Resolved};
 use ankurah::proto::{ComponentId, PropertyId};
 use ankurah::transaction::Transaction;
-use ankurah::{CachePolicy, Context, Ref};
+use ankurah::{Context, Ref};
 use ankurah_core::schema::catalog::CatalogManager;
 use ankurah_core::schema::registration::RegistrationPlan;
 use ankurah_core::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
@@ -13,7 +13,7 @@ use crate::{bound_predicate::BoundPredicate, graph::PolicyGraph, model::*, Polic
 
 /// Replace rule entities in one transaction, retaining role/privilege identities and retiring old rules.
 pub(crate) async fn set_policy(context: &Context, catalog: &CatalogManager, config: &PolicyConfig, pem: String) -> anyhow::Result<()> {
-    let mut graph = PolicyGraph::fetch(context, CachePolicy::Durable).await?;
+    let mut graph = PolicyGraph::fetch(context).await?;
     let transaction = context.begin();
     for (id, rule) in &mut graph.grants {
         if rule.status == RuleStatus::Active {
@@ -126,7 +126,7 @@ pub(crate) async fn schema_registered(
     transaction: &Transaction,
     plan: &RegistrationPlan,
 ) -> anyhow::Result<()> {
-    let mut graph = PolicyGraph::fetch(context, CachePolicy::Durable).await?;
+    let mut graph = PolicyGraph::fetch(context).await?;
     for (id, policy) in &mut graph.models {
         if policy.status != RuleStatus::Active || policy.model.id().is_some() {
             continue;

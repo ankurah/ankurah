@@ -160,7 +160,7 @@ pub mod derive {
     pub use ankurah_derive::Property;
     #[cfg(feature = "wasm")]
     pub use ankurah_derive::WasmSignal;
-    pub use ankurah_derive::{fetch, livequery, selection};
+    pub use ankurah_derive::{fetch, livequery, minted_id, selection};
     #[cfg(any(feature = "wasm", feature = "uniffi"))]
     pub use ankurah_derive::{impl_provided_wrapper_types, impl_wrapper_type};
 
@@ -197,12 +197,16 @@ pub use ankurah_stream as stream;
 pub use ankurah_core::{
     changes, component,
     component::{Component, Model, Mutable, View},
+    connector::{PeerOrigin, PeerSender},
     context::Context,
     entity,
     entity::{Entity, EntityMutable, EntitySnapshot, EntityView},
     error,
     livequery::LiveQuery,
-    node::{CachePolicy, MatchArgs, Node, NodeState},
+    node::{
+        CachePolicy, CallContext, ExtensionAlreadyConfigured, ExtensionError, FetchArgs, Node, NodeBuilder, NodeExtension, NodeState,
+        PeerRefusal, PresenceDataError, QueryArgs, ReadPolicy, WeakNode,
+    },
     policy::{self, PermissiveAgent},
     property::{self, ActiveValueRegistry, ActiveValues, BuiltinActiveValue, LWWValue},
     query_value::QueryValue,

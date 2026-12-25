@@ -472,7 +472,7 @@ pub fn wasm_component_namespace(
             /// Query that waits for remote subscription establishment before initializing, ensuring existing items
             /// appear as `Initial` in the first changeset. Items added after subscription is initialized
             /// will be reported as `Add`.
-            /// TODO: May be replaced with a NOCACHE pragma in the selection string when MatchArgs parsing is implemented.
+            /// TODO: May be replaced with a NOCACHE pragma in the selection string when QueryArgs parsing is implemented.
             #[wasm_bindgen(variadic)]
             pub fn query_nocache (context: &ankurah::core::context::Context, selection: String, substitution_values: &JsValue) -> Result<#livequery_name, ::wasm_bindgen::JsValue> {
                 let mut selection = ::ankurah::ankql::parser::parse_selection(selection.as_str())?;
@@ -481,7 +481,7 @@ pub fn wasm_component_namespace(
                 selection.predicate =
                     ::ankurah::core::component::js_populate_predicate(selection.predicate, substitution_values)?;
 
-                let args = ::ankurah::MatchArgs { selection, cache_policy: ::ankurah::CachePolicy::Durable };
+                let args = ::ankurah::QueryArgs { selection, cache_policy: ::ankurah::CachePolicy::Durable };
                 let livequery = context.query::<#name>(args)
                     .map_err(|e| ::wasm_bindgen::JsValue::from(e.to_string()))?;
                 Ok(#livequery_name(livequery))

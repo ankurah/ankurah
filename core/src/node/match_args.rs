@@ -5,7 +5,6 @@ use ankql::ast::{Expr, Parsed, Stage};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CachePolicy {
     /// Allow initial livequery results from local storage; remote subscription still proceeds.
-    /// Fetch does not yet honor this preference and still waits for a durable answer.
     #[default]
     Local,
     /// Wait for a durable answer. A durable node answers from its own storage.
@@ -21,27 +20,27 @@ pub enum CachePolicy {
 /// Pass a selection string followed by up to twelve values in a flat tuple.
 /// Each `?` in the predicate takes the next value, as in
 /// `("assignee = ? AND deadline < ?", alice, tomorrow)`.
-pub struct MatchArgs<S: Stage> {
+pub struct QueryArgs<S: Stage> {
     pub selection: ankql::ast::Selection<S>,
     pub cache_policy: CachePolicy,
 }
 
-impl TryInto<MatchArgs<Parsed>> for &str {
+impl TryInto<QueryArgs<Parsed>> for &str {
     type Error = ankql::error::ParseError;
-    fn try_into(self) -> Result<MatchArgs<Parsed>, Self::Error> {
-        Ok(MatchArgs { selection: ankql::parser::parse_selection(self)?, cache_policy: CachePolicy::Local })
+    fn try_into(self) -> Result<QueryArgs<Parsed>, Self::Error> {
+        Ok(QueryArgs { selection: ankql::parser::parse_selection(self)?, cache_policy: CachePolicy::Local })
     }
 }
-impl TryInto<MatchArgs<Parsed>> for String {
+impl TryInto<QueryArgs<Parsed>> for String {
     type Error = ankql::error::ParseError;
-    fn try_into(self) -> Result<MatchArgs<Parsed>, Self::Error> {
-        Ok(MatchArgs { selection: ankql::parser::parse_selection(&self)?, cache_policy: CachePolicy::Local })
+    fn try_into(self) -> Result<QueryArgs<Parsed>, Self::Error> {
+        Ok(QueryArgs { selection: ankql::parser::parse_selection(&self)?, cache_policy: CachePolicy::Local })
     }
 }
 
-macro_rules! match_args_for_tuples {
-    ($first:ident $(, $rest:ident)*) => {
-        impl<Q: AsRef<str>, $first: Into<Expr<Parsed>> $(, $rest: Into<Expr<Parsed>>)*> TryFrom<(Q, $first, $($rest,)*)> for MatchArgs<Parsed> {
+macro_rules! args_from_tuples {
+    ($args:ident, $first:ident $(, $rest:ident)*) => {
+        impl<Q: AsRef<str>, $first: Into<Expr<Parsed>> $(, $rest: Into<Expr<Parsed>>)*> TryFrom<(Q, $first, $($rest,)*)> for $args<Parsed> {
             type Error = ankql::error::ParseError;
 
             #[allow(non_snake_case)]
@@ -51,20 +50,21 @@ macro_rules! match_args_for_tuples {
                 Ok(args)
             }
         }
-        match_args_for_tuples!($($rest),*);
+        args_from_tuples!($args $(, $rest)*);
     };
-    () => {};
+    ($args:ident) => {};
 }
-match_args_for_tuples!(A, B, C, D, E, F, G, H, I, J, K, L);
+args_from_tuples!(QueryArgs, A, B, C, D, E, F, G, H, I, J, K, L);
+pub(super) use args_from_tuples;
 
-impl<S: Stage> From<ankql::ast::Predicate<S>> for MatchArgs<S> {
+impl<S: Stage> From<ankql::ast::Predicate<S>> for QueryArgs<S> {
     fn from(val: ankql::ast::Predicate<S>) -> Self {
-        MatchArgs { selection: ankql::ast::Selection { predicate: val, order_by: None, limit: None }, cache_policy: CachePolicy::Local }
+        QueryArgs { selection: ankql::ast::Selection { predicate: val, order_by: None, limit: None }, cache_policy: CachePolicy::Local }
     }
 }
 
-impl<S: Stage> From<ankql::ast::Selection<S>> for MatchArgs<S> {
-    fn from(val: ankql::ast::Selection<S>) -> Self { MatchArgs { selection: val, cache_policy: CachePolicy::Local } }
+impl<S: Stage> From<ankql::ast::Selection<S>> for QueryArgs<S> {
+    fn from(val: ankql::ast::Selection<S>) -> Self { QueryArgs { selection: val, cache_policy: CachePolicy::Local } }
 }
 
 impl From<ankql::error::ParseError> for RetrievalError {
@@ -73,11 +73,11 @@ impl From<ankql::error::ParseError> for RetrievalError {
 
 pub fn nocache<T: TryInto<ankql::ast::Selection<Parsed>, Error = ankql::error::ParseError>>(
     s: T,
-) -> Result<MatchArgs<Parsed>, ankql::error::ParseError> {
-    MatchArgs::nocache(s)
+) -> Result<QueryArgs<Parsed>, ankql::error::ParseError> {
+    QueryArgs::nocache(s)
 }
 
-impl MatchArgs<Parsed> {
+impl QueryArgs<Parsed> {
     pub fn nocache<T>(s: T) -> Result<Self, ankql::error::ParseError>
     where T: TryInto<ankql::ast::Selection<Parsed>, Error = ankql::error::ParseError> {
         Ok(Self { selection: s.try_into()?, cache_policy: CachePolicy::Durable })

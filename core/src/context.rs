@@ -95,7 +95,7 @@ impl Context {
     /// Fetch a view or tuple of views for each entity with the requested components.
     pub async fn fetch<P: Projection>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<FetchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Vec<P::Views>, RetrievalError> {
         self.fetch_views(args).await
     }
@@ -104,10 +104,10 @@ impl Context {
     #[doc(hidden)]
     pub async fn fetch_views<R: Views>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<FetchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Vec<R>, RetrievalError> {
-        let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
-        let args = MatchArgs {
+        let args: QueryArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
+        let args = QueryArgs {
             selection: self.0.schema_resolver().register_and_resolve(&R::components(), args.selection).await?,
             cache_policy: args.cache_policy,
         };
@@ -119,7 +119,7 @@ impl Context {
 
     pub async fn fetch_one<P: Projection>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<FetchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Option<P::Views>, RetrievalError> {
         let views = self.fetch::<P>(args).await?;
         Ok(views.into_iter().next())
@@ -135,16 +135,16 @@ impl Context {
     /// error signal and are returned by `wait_initialized`.
     pub fn query<P: Projection>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<QueryArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<LiveQuery<P::Views>, RetrievalError> {
-        let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
+        let args: QueryArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
         Ok(self.0.clone().query(P::Views::components(), args)?.map())
     }
 
     /// Subscribe to changes in entities matching a selection and wait for initialization
     pub async fn query_wait<P: Projection>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<QueryArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<LiveQuery<P::Views>, RetrievalError> {
         let livequery = self.query::<P>(args)?;
         livequery.wait_initialized().await?;

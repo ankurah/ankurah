@@ -12,6 +12,15 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{parse_macro_input, DeriveInput};
 
+/// Load a constant entity ID from a single creation event in a source-relative
+/// `.evpack` file. The event must match its header. No component or catalog entry
+/// is created.
+#[proc_macro]
+pub fn minted_id(input: TokenStream) -> TokenStream {
+    let file = parse_macro_input!(input as syn::LitStr);
+    component::mint::minted_id(&file).unwrap_or_else(|error| syn::Error::new(file.span(), error).into_compile_error()).into()
+}
+
 /// Guard an async operation with the node's lifecycle. Use `#[cancel_on_halt]`
 /// on Node methods or `#[cancel_on_halt(node)]` for an explicit node argument.
 #[cfg(feature = "core")]

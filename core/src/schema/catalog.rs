@@ -23,7 +23,7 @@ use crate::{
     context::Context,
     error::{CatalogStartError, MutationError, NodeDropped, RetrievalError},
     livequery::{EntityLiveQuery, LiveQuery},
-    node::{CachePolicy, MatchArgs, WeakNode},
+    node::{CachePolicy, QueryArgs, WeakNode},
     policy::PolicyAgent,
     resultset::{member_view, EntityResultSet},
     schema::NodeEpoch,
@@ -33,8 +33,8 @@ use crate::{
     BaseComponent,
 };
 
-const CACHED_TRUE: MatchArgs<Parsed> =
-    MatchArgs { selection: Selection { predicate: Predicate::True, order_by: None, limit: None }, cache_policy: CachePolicy::Local };
+const CACHED_TRUE: QueryArgs<Parsed> =
+    QueryArgs { selection: Selection { predicate: Predicate::True, order_by: None, limit: None }, cache_policy: CachePolicy::Local };
 
 #[derive(Clone, Copy)]
 enum NameSlot {

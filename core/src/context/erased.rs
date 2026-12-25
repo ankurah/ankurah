@@ -2,9 +2,9 @@ use crate::internal::prelude::*;
 use crate::reactor::LocalEntitySource;
 use crate::{error::NodeDropped, node::NodeErased};
 use ankql::ast::{Parsed, Resolved, Selection};
-use ankurah_proto::Event;
+use ankurah_proto::{Attested, Event, EventId};
 use async_trait::async_trait;
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use super::SchemaResolver;
 
@@ -33,7 +33,7 @@ pub(crate) trait DynContextInner: LocalEntitySource {
 
     /// Fetch a resolved selection with this context's read restrictions.
     /// Shared by `Context::fetch` and livequery gap filling.
-    async fn fetch_entities(&self, args: MatchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError>;
+    async fn fetch_entities(&self, args: FetchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError>;
 
     /// Validate and commit the transaction, then publish its entity changes.
     /// Privileged contexts bypass policy, not epoch or event-validity checks.
@@ -43,6 +43,6 @@ pub(crate) trait DynContextInner: LocalEntitySource {
     fn query(
         self: Arc<Self>,
         components: Vec<&'static ComponentStructDescriptor>,
-        args: MatchArgs<Parsed>,
+        args: QueryArgs<Parsed>,
     ) -> Result<EntityLiveQuery, RetrievalError>;
 }

@@ -28,7 +28,7 @@ impl PeerSender for NullSender {
 }
 
 fn presence(protocol_version: u32) -> proto::Presence {
-    proto::Presence { node_id: proto::EntityId::random(), durable: false, protocol_version }
+    proto::Presence { protocol_version, ..proto::Presence::new(proto::EntityId::random(), false) }
 }
 
 /// The core enforcement point: register_peer refuses incompatible versions
@@ -236,7 +236,7 @@ async fn client_refuses_mismatched_server_without_hot_loop() -> Result<()> {
         let ws = tokio_tungstenite::accept_async(stream).await.expect("ws accept");
         let (mut sink, mut stream) = ws.split();
 
-        let doctored = proto::Presence { node_id: proto::EntityId::random(), durable: true, protocol_version: 999 };
+        let doctored = proto::Presence { protocol_version: 999, ..proto::Presence::new(proto::EntityId::random(), true) };
         sink.send(WsMessage::Binary(bincode::serialize(&proto::Message::Presence(doctored)).unwrap().into())).await.expect("send");
 
         let mut saw_rejection = None;

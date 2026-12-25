@@ -20,7 +20,7 @@ pub(super) fn serialized(file: &str, blocks: &[Block]) -> Result<Vec<u8>, String
 
 /// The events of `blocks`, those of `file`, in their order, each the entity its block's header
 /// names.
-fn events(file: &str, blocks: &[Block]) -> Result<Vec<Event>, String> {
+pub(super) fn events(file: &str, blocks: &[Block]) -> Result<Vec<Event>, String> {
     let mut events = Vec::with_capacity(blocks.len());
     for Block { line, genesis } in blocks {
         let event = event(genesis).map_err(|error| format!("{file}:{line}: the block's operations do not build: {error}"))?;

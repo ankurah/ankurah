@@ -436,7 +436,7 @@ fn uniffi_ops_wrapper(
             ) -> Result<#livequery_name, ::ankurah::core::error::RetrievalError> {
                 let mut selection = ::ankurah::ankql::parser::parse_selection(&selection)?;
                 selection.predicate = selection.predicate.populate(values)?;
-                let args = ::ankurah::MatchArgs { selection, cache_policy: ::ankurah::CachePolicy::Durable };
+                let args = ::ankurah::QueryArgs { selection, cache_policy: ::ankurah::CachePolicy::Durable };
                 let lq = ctx.query::<#projection_name>(args)?;
                 Ok(#livequery_name::from(lq))
             }

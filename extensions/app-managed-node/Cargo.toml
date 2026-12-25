@@ -1,0 +1,26 @@
+[package]
+name        = "ankurah-app-managed-node"
+description = "Reset an application-managed Ankurah node when its seed differs from a trusted peer's"
+version     = "0.10.2"
+edition     = "2021"
+license     = "MIT OR Apache-2.0"
+repository  = "https://github.com/ankurah/ankurah"
+
+[dependencies]
+ankql       = { path = "../../ankql", version = "=0.10.2" }
+ankurah     = { path = "../../ankurah", version = "=0.10.2", default-features = false, features = ["core", "derive"] }
+anyhow      = "1"
+async-trait = "0.1"
+bincode     = "1.3.3"
+futures     = "0.3"
+serde       = { version = "1", features = ["derive"] }
+tracing     = "0.1"
+
+[dev-dependencies]
+ankurah                         = { path = "../../ankurah", features = ["test-helpers"] }
+ankurah-connector-local-process = { path = "../../connectors/local-process" }
+ankurah-storage-sled            = { path = "../../storage/sled" }
+ankurah-websocket-client        = { path = "../../connectors/websocket-client" }
+ankurah-websocket-server        = { path = "../../connectors/websocket-server" }
+axum                            = { version = "0.8", features = ["ws"] }
+tokio                           = { version = "1", features = ["macros", "rt", "net", "time"] }

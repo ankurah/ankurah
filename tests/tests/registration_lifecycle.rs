@@ -237,9 +237,38 @@ async fn query_update_before_initial_resolution_uses_latest_selection() -> anyho
 }
 
 #[tokio::test]
-async fn tracked_fetch_still_requires_a_durable_answer_after_success() -> anyhow::Result<()> {
-    use ankurah::{CachePolicy, MatchArgs};
+async fn local_first_asks_a_peer_only_on_a_miss() -> anyhow::Result<()> {
+    use ankurah::{selection, FetchArgs};
 
+    let durable = durable_sled_setup().await?;
+    let writer = durable.context_async(DEFAULT_CONTEXT).await?;
+    let trx = writer.begin();
+    let first = trx.create(&Widget { label: "first".into(), size: 1 }).await?.id();
+    trx.create(&Widget { label: "second".into(), size: 2 }).await?;
+    trx.commit().await?;
+
+    let ephemeral = ephemeral_sled_setup().await?;
+    let connection = LocalProcessConnection::new(&durable, &ephemeral).await?;
+    let reader = ephemeral.context_async(DEFAULT_CONTEXT).await?;
+    let local = || FetchArgs::local_only(selection!("true"));
+    assert!(reader.fetch::<Widget>(local()).await?.is_empty());
+    let rows = reader.fetch::<Widget>(FetchArgs::local_first(selection!("size = 1"))).await?;
+    assert_eq!(rows[0].id(), first);
+
+    // The peer has two matches. A local hit returns the one we already have.
+    assert_eq!(reader.fetch::<Widget>(FetchArgs::local_first(selection!("true"))).await?.len(), 1);
+    assert_eq!(reader.fetch::<Widget>("true").await?.len(), 2);
+
+    drop(connection);
+    assert_eq!(reader.fetch::<Widget>(local()).await?.len(), 2);
+    assert!(reader.fetch::<Widget>(FetchArgs::local_only(selection!("size = 0"))).await?.is_empty());
+    let miss = reader.fetch::<Widget>(FetchArgs::local_first(selection!("size = 0"))).await;
+    assert!(matches!(miss, Err(RetrievalError::NoDurablePeers)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn default_fetch_requires_a_durable_peer_even_after_success() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
     let writer = server.context_async(DEFAULT_CONTEXT).await?;
     let trx = writer.begin();
@@ -249,22 +278,14 @@ async fn tracked_fetch_still_requires_a_durable_answer_after_success() -> anyhow
     let client = ephemeral_sled_setup().await?;
     let connection = LocalProcessConnection::new(&server, &client).await?;
     let reader = client.context_async(DEFAULT_CONTEXT).await?;
-    let args = |selection: &str, cache_policy| -> anyhow::Result<MatchArgs<_>> {
-        Ok(MatchArgs { selection: ankql::parser::parse_selection(selection)?, cache_policy })
-    };
-    for policy in [CachePolicy::Durable, CachePolicy::Tracked] {
-        let rows = reader.fetch::<Widget>(args("true", policy)?).await?;
-        assert_eq!(rows.iter().map(|row| row.id()).collect::<Vec<_>>(), vec![id]);
-        assert!(reader.fetch::<Widget>(args("size = 0", policy)?).await?.is_empty());
-    }
+    let rows = reader.fetch::<Widget>("true").await?;
+    assert_eq!(rows.iter().map(|row| row.id()).collect::<Vec<_>>(), vec![id]);
+    assert!(reader.fetch::<Widget>("size = 0").await?.is_empty());
     drop(connection);
 
-    // Neither a populated nor an empty previous answer is tracked yet.
-    for policy in [CachePolicy::Durable, CachePolicy::Tracked] {
-        for selection in ["true", "size = 0"] {
-            let error = reader.fetch::<Widget>(args(selection, policy)?).await.unwrap_err();
-            assert!(matches!(error, RetrievalError::NoDurablePeers), "{policy:?}: {error:?}");
-        }
+    for selection in ["true", "size = 0"] {
+        let error = reader.fetch::<Widget>(selection).await.unwrap_err();
+        assert!(matches!(error, RetrievalError::NoDurablePeers), "{error:?}");
     }
     Ok(())
 }

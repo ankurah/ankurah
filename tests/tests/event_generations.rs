@@ -97,6 +97,35 @@ async fn a_stamped_update_reads_back_from_sled_unchanged() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn view_history_fetches_missing_ancestors_and_reuses_them_offline() -> Result<()> {
+    let server = durable_sled_setup().await?;
+    let client = ephemeral_sled_setup().await?;
+    let (connection, _gate, requested) = connect_recording_event_requests(&client, &server).await;
+    let writer = server.context_async(c).await?;
+    let reader = client.context_async(c).await?;
+
+    let trx = writer.begin();
+    let id = trx.create(&Record { title: "original".into(), artist: "artist".into() }).await?.id();
+    let genesis = trx.commit_and_return_events().await?.remove(0);
+    let record = writer.get::<Record>(id).await?;
+    let trx = writer.begin();
+    record.edit(&trx)?.title()?.set(&"updated".to_owned())?;
+    let update = trx.commit_and_return_events().await?.remove(0);
+
+    let snapshot = reader.get::<Record>(id).await?;
+    assert!(client.storage.dump_entity_events(id).await?.is_empty());
+    requested.lock().unwrap().clear();
+    let mut history = snapshot.history();
+    assert_eq!(history.next().await?.unwrap().events, [update.clone()]);
+    assert_eq!(history.genesis().await?, genesis);
+    assert_eq!(*requested.lock().unwrap(), [update.id(), genesis.id()]);
+
+    drop(connection);
+    assert_eq!(snapshot.entity().history(&reader).genesis().await?, genesis);
+    Ok(())
+}
+
 /// Editing a snapshot uses its parent annotations without fetching the head event.
 #[tokio::test]
 async fn an_ephemeral_node_stamps_an_edit_of_a_snapshot_without_fetching_its_head_event() -> Result<()> {

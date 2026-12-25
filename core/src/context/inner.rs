@@ -2,12 +2,13 @@ use crate::internal::prelude::*;
 use crate::policy::ContextPolicy;
 use crate::reactor::LocalEntitySource;
 use crate::retrieval::CachedEventGetter;
+use crate::storage::StorageTransaction;
 use crate::{error::NodeDropped, node::NodeErased};
 use ankql::ast::{Parsed, Resolved};
 use ankurah_derive::cancel_on_halt;
-use ankurah_proto::Event;
+use ankurah_proto::{Attested, Event, EventId, EventStructureError};
 use async_trait::async_trait;
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 use tracing::debug;
 
 use super::{DynContextInner, SchemaResolver};
@@ -15,7 +16,7 @@ use super::{DynContextInner, SchemaResolver};
 #[derive(Clone)]
 pub(crate) enum ContextAuth<C> {
     Sessions(C),
-    /// Local authority for catalog writes; never user-constructible.
+    /// Local node authority, never conveyed to peers.
     Privileged,
 }
 
@@ -78,7 +79,7 @@ where
     async fn fetch_entities_with_node(
         &self,
         node: NodeRef<'_, SE, PA>,
-        mut args: MatchArgs<Resolved>,
+        mut args: FetchArgs<Resolved>,
     ) -> Result<Vec<Entity>, RetrievalError> {
         let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
         let cdata = policy.credentials();
@@ -149,7 +150,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
 
     /// Fetch a resolved selection with this context's read restrictions.
     /// Shared by `Context::fetch` and livequery gap filling.
-    async fn fetch_entities(&self, args: MatchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
+    async fn fetch_entities(&self, args: FetchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
         let node = self.node.upgrade()?;
         self.fetch_entities_with_node(node, args).await
     }
@@ -165,7 +166,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
     fn query(
         self: Arc<Self>,
         components: Vec<&'static ComponentStructDescriptor>,
-        args: MatchArgs<Parsed>,
+        args: QueryArgs<Parsed>,
     ) -> Result<EntityLiveQuery, RetrievalError> {
         let resolution = self.resolve_query_selection(components, args.selection)?;
         EntityLiveQuery::new(self, args.cache_policy, resolution)

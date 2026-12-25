@@ -11,7 +11,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::entity::Entity;
     pub(crate) use crate::error::{MutationError, RetrievalError};
     pub(crate) use crate::livequery::{EntityLiveQuery, LiveQuery, WeakEntityLiveQuery};
-    pub(crate) use crate::node::{CachePolicy, MatchArgs, Node, NodeHandle, NodeRef, NodeState, WeakNode};
+    pub(crate) use crate::node::{CachePolicy, FetchArgs, Node, NodeHandle, NodeRef, NodeState, QueryArgs, ReadPolicy, WeakNode};
     pub(crate) use crate::policy::{AccessDenied, PolicyAgent};
     pub(crate) use crate::resultset::EntityResultSet;
     pub(crate) use crate::schema::catalog::CatalogManager;

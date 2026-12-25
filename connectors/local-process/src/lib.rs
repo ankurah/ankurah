@@ -6,7 +6,7 @@ use ankurah_proto as proto;
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
-use ankurah_core::connector::{PeerSender, SendError};
+use ankurah_core::connector::{PeerOrigin, PeerSender, SendError};
 use ankurah_core::node::{Node, WeakNode};
 
 #[derive(Clone)]
@@ -18,6 +18,8 @@ pub struct LocalProcessSender {
 
 #[async_trait]
 impl PeerSender for LocalProcessSender {
+    fn origin(&self) -> PeerOrigin<'_> { PeerOrigin::LocalProcess }
+
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), SendError> {
         self.sender.try_send(message).map_err(|_| SendError::ConnectionClosed)?;
         Ok(())

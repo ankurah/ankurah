@@ -38,15 +38,43 @@ pub struct MintedProperty {
     pub value_type: Option<String>,
 }
 
+fn read_file(file: &str, declared_in: &Path) -> Result<(PathBuf, String), String> {
+    let path = std::path::absolute(declared_in.parent().unwrap_or(Path::new("")).join(file)).map_err(|error| error.to_string())?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(format!("there is no file {}", path.display())),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    Ok((path, text))
+}
+
+/// Read one independently minted entity without requiring a model definition.
+pub(crate) fn minted_id(file: &syn::LitStr) -> Result<proc_macro2::TokenStream, String> {
+    let source = proc_macro::Span::call_site().local_file().ok_or("cannot locate the source file referencing this mint")?;
+    let name = file.value();
+    let (path, text) = read_file(&name, &source)?;
+    let id = single_id(&name, &text)?;
+    let bytes = id.to_bytes();
+    let path = path.to_str().ok_or("the mint's path is not valid UTF-8")?;
+    Ok(quote::quote!({
+        let _ = ::core::include_bytes!(#path);
+        ::ankurah::EntityId::from_bytes([#(#bytes),*])
+    }))
+}
+
+fn single_id(file: &str, text: &str) -> Result<EntityId, String> {
+    let blocks = ankurah_evpack::read(&[(Path::new(file), text)]).map_err(|error| error.to_string())?.remove(0);
+    let events = events::events(file, &blocks)?;
+    let [event] = events.as_slice() else {
+        return Err(format!("{file} must contain exactly one creation event, found {}", events.len()));
+    };
+    Ok(event.entity_id)
+}
+
 impl Mint {
     /// Reads `file`, which stands beside the source file `declared_in`.
     pub fn read(file: &str, declared_in: &Path) -> Result<Self, String> {
-        let path = std::path::absolute(declared_in.parent().unwrap_or(Path::new("")).join(file)).map_err(|error| error.to_string())?;
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(format!("there is no file {}", path.display())),
-            Err(error) => return Err(format!("{}: {error}", path.display())),
-        };
+        let (path, text) = read_file(file, declared_in)?;
         Self::from_text(file, path, &text)
     }
 

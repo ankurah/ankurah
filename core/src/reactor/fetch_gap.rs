@@ -60,7 +60,7 @@ impl GapFetcher<crate::entity::Entity> for QueryGapFetcher {
             }
         };
 
-        self.context.0.fetch_entities(MatchArgs { selection: gap_selection, cache_policy: CachePolicy::Durable }).await
+        self.context.0.fetch_entities(QueryArgs { selection: gap_selection, cache_policy: CachePolicy::Durable }).await
     }
 }
 

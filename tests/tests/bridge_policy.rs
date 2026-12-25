@@ -435,6 +435,34 @@ async fn test_event_bridge_respects_read_policy_on_send() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn history_checks_event_access_on_the_peer_and_in_the_local_cache() -> Result<()> {
+    use ankurah::error::RetrievalError;
+
+    let agent = BridgePolicyAgent::new();
+    let server = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
+    let writer = server.context_async(DEFAULT_CONTEXT).await?;
+    let trx = writer.begin();
+    let id = trx.create(&Pet { name: "history".into(), age: "1".into() }).await?.id();
+    let genesis = trx.commit_and_return_events().await?.remove(0);
+
+    let local = BridgePolicyAgent::new();
+    let client = Node::new(Arc::new(SledStorageEngine::new_test()?), local.clone());
+    let _connection = LocalProcessConnection::new(&client, &server).await?;
+    let reader = client.context_async(DEFAULT_CONTEXT).await?;
+    let pet = reader.get::<Pet>(id).await?;
+    agent.deny_read_events.lock().unwrap().insert(genesis.id());
+    let mut history = pet.history();
+    assert!(matches!(history.next().await, Err(RetrievalError::EventNotFound(_))));
+    assert!(client.storage.dump_entity_events(id).await?.is_empty());
+
+    agent.deny_read_events.lock().unwrap().clear();
+    assert_eq!(history.genesis().await?, genesis);
+    local.deny_read_events.lock().unwrap().insert(genesis.id());
+    assert!(matches!(pet.history().next().await, Err(RetrievalError::AccessDenied(_))));
+    Ok(())
+}
+
 /// Event retrieval addresses identities across memberships, with policy checked per event.
 #[tokio::test]
 async fn get_events_retrieves_identities_across_model_memberships() -> Result<()> {

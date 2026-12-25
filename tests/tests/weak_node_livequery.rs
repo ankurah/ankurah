@@ -1,5 +1,5 @@
 mod common;
-use ankurah::core::node::MatchArgs;
+use ankurah::core::node::QueryArgs;
 use ankurah::signals::Peek;
 use ankurah::Context;
 use ankurah::{policy::DEFAULT_CONTEXT, Node, PermissiveAgent};
@@ -19,7 +19,7 @@ async fn pending_resolution_releases_node_and_storage() -> Result<()> {
         let engine = Arc::new(SledStorageEngine::new_test()?);
         let node = Node::new(engine.clone(), PermissiveAgent::new());
         let weak_node = node.weak();
-        let args: MatchArgs<ankql::ast::Parsed> = "true".try_into()?;
+        let args: QueryArgs<ankql::ast::Parsed> = "true".try_into()?;
         let query = if weak {
             Context::new_weak(&node, DEFAULT_CONTEXT).query::<Pet>(args)?
         } else {
@@ -60,7 +60,7 @@ async fn test_weak_node_livequery_does_not_keep_node_alive() -> Result<()> {
     node.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<Pet>().await?;
 
     // Create a LiveQuery with a weak node binding
-    let args: MatchArgs<ankql::ast::Parsed> = "true".try_into()?;
+    let args: QueryArgs<ankql::ast::Parsed> = "true".try_into()?;
     let weak_lq = Context::new_weak(&node, DEFAULT_CONTEXT).query::<Pet>(args)?;
 
     // Get the query_id before dropping the node
@@ -81,7 +81,7 @@ async fn test_weak_node_livequery_does_not_keep_node_alive() -> Result<()> {
     node2.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<Pet>().await?;
     let weak_node = node2.weak();
 
-    let args2: MatchArgs<ankql::ast::Parsed> = "true".try_into()?;
+    let args2: QueryArgs<ankql::ast::Parsed> = "true".try_into()?;
     let weak_lq2 = Context::new_weak(&node2, DEFAULT_CONTEXT).query::<Pet>(args2)?;
 
     // Node should be alive while we hold it
@@ -104,7 +104,7 @@ async fn test_entity_livequery_keeps_node_alive() -> Result<()> {
     node.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<Pet>().await?;
 
     // Create a regular EntityLiveQuery
-    let args: MatchArgs<ankql::ast::Parsed> = "true".try_into()?;
+    let args: QueryArgs<ankql::ast::Parsed> = "true".try_into()?;
     let lq = Context::new(node.clone(), DEFAULT_CONTEXT).query::<Pet>(args)?;
 
     // Get weak ref to test node liveness

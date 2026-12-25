@@ -184,7 +184,7 @@ impl PolicyAgent for JwtAgent {
         if needs_bindings {
             let context = ankurah::Context::new_weak(node, JwtContext::NoUser);
             // Applying these answers refreshes the policy livequeries before access is checked.
-            crate::graph::PolicyGraph::fetch(&context, ankurah::CachePolicy::Tracked).await?;
+            crate::graph::PolicyGraph::fetch(&context).await?;
         }
         Ok(())
     }

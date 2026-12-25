@@ -153,19 +153,13 @@ impl GatedConnection {
         let (gated_tx, mut gated_rx) = mpsc::channel(1024);
         let register_other = async {
             other
-                .register_peer(
-                    proto::Presence { node_id: gated.id, durable: gated.durable, protocol_version: proto::PROTOCOL_VERSION },
-                    Box::new(GatedSender { sender: gated_tx, node_id: gated.id }),
-                )
+                .register_peer(proto::Presence::new(gated.id, gated.durable), Box::new(GatedSender { sender: gated_tx, node_id: gated.id }))
                 .await
                 .expect("gated peers use the current protocol version");
         };
         let register_gated = async {
             gated
-                .register_peer(
-                    proto::Presence { node_id: other.id, durable: other.durable, protocol_version: proto::PROTOCOL_VERSION },
-                    Box::new(GatedSender { sender: other_tx, node_id: other.id }),
-                )
+                .register_peer(proto::Presence::new(other.id, other.durable), Box::new(GatedSender { sender: other_tx, node_id: other.id }))
                 .await
                 .expect("gated peers use the current protocol version");
         };

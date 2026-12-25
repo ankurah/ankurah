@@ -33,6 +33,15 @@ pub struct Presence {
     pub durable: bool,
     /// See [`PROTOCOL_VERSION`].
     pub protocol_version: u32,
+    /// Optional application data keyed by the extension's minted ID.
+    pub extensions: std::collections::BTreeMap<EntityId, Vec<u8>>,
+}
+
+impl Presence {
+    /// Advertise a peer on the current protocol with no extensions.
+    pub fn new(node_id: EntityId, durable: bool) -> Self {
+        Self { node_id, durable, protocol_version: PROTOCOL_VERSION, extensions: Default::default() }
+    }
 }
 
 impl std::fmt::Display for Presence {
@@ -63,7 +72,7 @@ impl std::error::Error for PresenceRejection {}
 mod tests {
     use super::*;
 
-    fn presence() -> Presence { Presence { node_id: EntityId::random(), durable: true, protocol_version: PROTOCOL_VERSION } }
+    fn presence() -> Presence { Presence::new(EntityId::random(), true) }
 
     #[test]
     fn presence_round_trip() {

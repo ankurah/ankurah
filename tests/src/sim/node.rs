@@ -40,10 +40,7 @@ impl SimNode {
     pub async fn connect_to(&self, peer: &SimNode) {
         let sender = SimSender::new(self.index, peer.id(), self.captured.clone());
         self.node
-            .register_peer(
-                proto::Presence { node_id: peer.id(), durable: peer.durable, protocol_version: proto::PROTOCOL_VERSION },
-                Box::new(sender),
-            )
+            .register_peer(proto::Presence::new(peer.id(), peer.durable), Box::new(sender))
             .await
             .expect("sim peers share this build's protocol version");
     }

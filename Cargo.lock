@@ -142,6 +142,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ankurah-app-managed-node"
+version = "0.10.2"
+dependencies = [
+ "ankql",
+ "ankurah",
+ "ankurah-connector-local-process",
+ "ankurah-storage-sled",
+ "ankurah-websocket-client",
+ "ankurah-websocket-server",
+ "anyhow",
+ "async-trait",
+ "axum",
+ "bincode",
+ "futures",
+ "serde",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ankurah-connector-local-process"
 version = "0.10.2"
 dependencies = [
@@ -149,6 +169,7 @@ dependencies = [
  "ankurah-proto",
  "anyhow",
  "async-trait",
+ "scopeguard",
  "tokio",
  "tracing",
 ]

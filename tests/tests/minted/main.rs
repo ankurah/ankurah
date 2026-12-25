@@ -150,6 +150,33 @@ async fn a_node_that_holds_an_earlier_mint_imports_what_the_mint_has_gained() ->
     Ok(())
 }
 
+#[derive(Component, Debug)]
+#[component(label = "example.album")]
+struct LocalAlbum {
+    #[active_type(LWW)]
+    year: Option<i64>,
+}
+
+#[tokio::test]
+async fn a_minted_property_can_share_a_name_with_a_local_property() -> anyhow::Result<()> {
+    let node = durable().await?;
+    let context = node.context_async(DEFAULT_CONTEXT).await?;
+    let model = context.resolve_model_id::<AlbumBeforeYear>().await?;
+    assert_eq!(context.resolve_model_id::<LocalAlbum>().await?, model);
+    let local_year = node.catalog.property_id(&model, "year")?.unwrap();
+
+    let transaction = context.begin();
+    transaction.create(&Album { title: "Blue".into(), year: Some(1971) }).await?;
+    transaction.commit().await?;
+
+    assert_ne!(local_year, Album::descriptor().properties[1].resolved_id(node.epoch())?);
+    assert!(node.catalog.property_id(&model, "year").is_err());
+    let albums = context.fetch::<Album>("year = 1971").await?;
+    assert_eq!(albums.len(), 1);
+    assert_eq!(albums[0].title()?, "Blue");
+    Ok(())
+}
+
 /// A field's value type is known only once its type resolves, so the catalog, not the derive,
 /// compares it with the property the mint defines, and refuses the struct at its first use.
 #[tokio::test]

@@ -16,7 +16,7 @@ use tokio_tungstenite::{accept_async, tungstenite::Message, WebSocketStream};
 type Socket = WebSocketStream<TcpStream>;
 
 async fn advertise(socket: &mut Socket, server: &Node<SledStorageEngine, PermissiveAgent>) -> anyhow::Result<()> {
-    let presence = proto::Presence { node_id: server.id, durable: server.durable, protocol_version: proto::PROTOCOL_VERSION };
+    let presence = proto::Presence::new(server.id, server.durable);
     socket.send(Message::Binary(bincode::serialize(&proto::Message::Presence(presence))?.into())).await?;
     Ok(())
 }

@@ -55,6 +55,9 @@ impl Entity {
     /// A rolled-back creation has no history, so its head is empty.
     pub fn head(&self) -> Clock { self.with_state(EntityState::head).unwrap_or_default() }
 
+    /// Walk back from the current head, requesting missing events through the supplied context.
+    pub fn history(&self, context: &Context) -> EntityHistory { EntityHistory::new(self, context) }
+
     /// Component memberships visible through this handle, including transaction-local additions.
     /// A rolled-back creation has none.
     pub fn memberships(&self) -> BTreeSet<ComponentId> { self.with_state(EntityState::memberships).unwrap_or_default() }
