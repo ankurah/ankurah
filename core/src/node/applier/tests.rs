@@ -41,14 +41,22 @@ impl Fixture {
             OperationSet(vec![Operation::Membership(Membership::Add(model_a())), value_operation("initial")?]),
         );
         events.stage_event(genesis.clone());
-        let (entity, _) =
-            NodeApplier::apply_and_commit_events(&node, &[Attested::opt(genesis.clone(), None)], &events).await?.unwrap().into_parts();
+        let mut reactor_trx = node.reactor.transaction();
+        NodeApplier::apply_and_commit_events(&node, &mut reactor_trx, &[Attested::opt(genesis.clone(), None)], &events, identity).await?;
+        let (entity, _) = reactor_trx.into_single_change().unwrap().into_parts();
         Ok(Self { node, storage, events, genesis, entity })
     }
 
     async fn commit_event(&self, event: Event) -> anyhow::Result<()> {
         self.events.stage_event(event.clone());
-        NodeApplier::apply_and_commit_events(&self.node, &[Attested::opt(event, None)], &self.events).await?;
+        NodeApplier::apply_and_commit_events(
+            &self.node,
+            &mut self.node.reactor.transaction(),
+            &[Attested::opt(event, None)],
+            &self.events,
+            identity,
+        )
+        .await?;
         Ok(())
     }
 
@@ -59,7 +67,7 @@ impl Fixture {
         match ingress {
             SnapshotIngress::Snapshot => {
                 let delta = proto::EntityDelta { entity_id: self.entity.id(), content: proto::DeltaContent::StateSnapshot { state } };
-                NodeApplier::apply_delta(&self.node, &peer, delta, &self.events, &states).await?;
+                NodeApplier::apply_delta(&self.node, &mut self.node.reactor.transaction(), &peer, delta, &self.events, &states).await?;
             }
             SnapshotIngress::StateAndEvent | SnapshotIngress::DivergedStateAndEvent => {
                 let update = proto::SubscriptionUpdateItem {
@@ -67,7 +75,7 @@ impl Fixture {
                     content: proto::UpdateContent::StateAndEvent(state, vec![Attested::opt(event, None).into()]),
                     predicate_relevance: vec![],
                 };
-                NodeApplier::apply_update(&self.node, &peer, update, &self.events, &states).await?;
+                NodeApplier::apply_update(&self.node, &mut self.node.reactor.transaction(), &peer, update, &self.events, &states).await?;
             }
         }
         Ok(())
@@ -104,11 +112,12 @@ impl Fixture {
             EventIngress::EventBridge => {
                 let delta =
                     proto::EntityDelta { entity_id: self.entity.id(), content: proto::DeltaContent::EventBridge { events: fragments } };
-                return NodeApplier::apply_delta(&self.node, &peer, delta, &self.events, &states).await.map(|_| ());
+                return NodeApplier::apply_delta(&self.node, &mut self.node.reactor.transaction(), &peer, delta, &self.events, &states)
+                    .await;
             }
         };
         let update = proto::SubscriptionUpdateItem { entity_id: self.entity.id(), content, predicate_relevance: vec![] };
-        NodeApplier::apply_update(&self.node, &peer, update, &self.events, &states).await.map(|_| ())
+        NodeApplier::apply_update(&self.node, &mut self.node.reactor.transaction(), &peer, update, &self.events, &states).await
     }
 }
 
@@ -128,6 +137,7 @@ async fn first_snapshot_initializes_an_entity_without_its_events() -> anyhow::Re
     storage.fail_next_commit();
     let failed = NodeApplier::apply_delta(
         &node,
+        &mut node.reactor.transaction(),
         &EntityId::from_bytes([5; 32]),
         delta.clone(),
         &LocalEventGetter::new(storage.clone(), false),
@@ -138,15 +148,17 @@ async fn first_snapshot_initializes_an_entity_without_its_events() -> anyhow::Re
     assert!(node.entities.get(&source.entity.id()).is_none());
     assert!(matches!(storage.get_state(source.entity.id()).await, Err(RetrievalError::EntityNotFound(_))));
 
-    let change = NodeApplier::apply_delta(
+    let mut reactor_trx = node.reactor.transaction();
+    NodeApplier::apply_delta(
         &node,
+        &mut reactor_trx,
         &EntityId::from_bytes([5; 32]),
         delta,
         &LocalEventGetter::new(storage.clone(), false),
         &LocalStateGetter::new(storage.clone()),
     )
-    .await?
-    .expect("the first snapshot initializes the entity");
+    .await?;
+    let change = reactor_trx.into_single_change().expect("the first snapshot initializes the entity");
     let (entity, _) = change.into_parts();
     assert_eq!(entity.to_state()?, state);
     assert_eq!(storage.get_state(entity.id()).await?.payload.state, state);
@@ -228,6 +240,7 @@ async fn first_snapshot_checks_cargo_against_local_or_carried_parents_but_allows
         // A first snapshot must not ask its event getter for missing history; the generation check is local-only.
         let result = NodeApplier::apply_update(
             &node,
+            &mut node.reactor.transaction(),
             &EntityId::from_bytes([5; 32]),
             update,
             &NoEventReads,
@@ -270,14 +283,17 @@ async fn snapshot_event_consistency_is_checked_before_persistence_and_publicatio
         events.stage_event(source.genesis.clone());
         let states = LocalStateGetter::new(storage.clone());
         let resident = if existing {
+            let mut reactor_trx = node.reactor.transaction();
             NodeApplier::save_new_entity(
                 &node,
+                &mut reactor_trx,
                 &proto::EntityState { entity_id: source.entity.id(), state: initial.clone() },
-                &[],
+                &mut Vec::new(),
                 &events,
                 &states,
             )
-            .await?
+            .await?;
+            reactor_trx.into_single_change().map(|change| change.into_parts().0)
         } else {
             None
         };
@@ -294,6 +310,7 @@ async fn snapshot_event_consistency_is_checked_before_persistence_and_publicatio
         // The stray event is a sibling of first, so the snapshot does not include it.
         let error = NodeApplier::apply_update(
             &node,
+            &mut node.reactor.transaction(),
             &EntityId::from_bytes([5; 32]),
             update(vec![tip.clone().into(), stray.clone().into(), first.clone().into()]),
             &events,
@@ -313,15 +330,17 @@ async fn snapshot_event_consistency_is_checked_before_persistence_and_publicatio
         }
 
         // A carried ancestor is valid even though only its descendant remains in the head.
-        let change = NodeApplier::apply_update(
+        let mut reactor_trx = node.reactor.transaction();
+        NodeApplier::apply_update(
             &node,
+            &mut reactor_trx,
             &EntityId::from_bytes([5; 32]),
             update(vec![tip.clone().into(), first.clone().into()]),
             &events,
             &states,
         )
-        .await?
-        .expect("the snapshot was adopted");
+        .await?;
+        let change = reactor_trx.into_single_change().expect("the snapshot was adopted");
         assert_eq!(change.events(), &[Attested::from(first.clone()), Attested::from(tip.clone())]);
         assert_eq!(change.entity().to_state()?, snapshot);
         assert_eq!(storage.get_state(source.entity.id()).await?.payload.state, snapshot);
@@ -433,14 +452,17 @@ async fn snapshot_retry_merges_the_carried_chain_after_a_concurrent_commit() -> 
     let (release, release_rx) = tokio::sync::oneshot::channel();
     *fixture.storage.hold_set_state.lock().unwrap() = Some((entered, release_rx));
     let mut applying = Box::pin(async {
+        let mut reactor_trx = fixture.node.reactor.transaction();
         NodeApplier::apply_update(
             &fixture.node,
+            &mut reactor_trx,
             &EntityId::from_bytes([5; 32]),
             update,
             &fixture.events,
             &LocalStateGetter::new(fixture.storage.clone()),
         )
         .await
+        .map(|()| reactor_trx.into_single_change())
     });
     assert!(futures::poll!(&mut applying).is_pending());
     entered_rx.await?;
@@ -491,14 +513,17 @@ async fn snapshot_retry_does_not_notify_for_events_a_concurrent_commit_already_a
     let (release, release_rx) = tokio::sync::oneshot::channel();
     *fixture.storage.hold_set_state.lock().unwrap() = Some((entered, release_rx));
     let mut applying = Box::pin(async {
+        let mut reactor_trx = fixture.node.reactor.transaction();
         NodeApplier::apply_update(
             &fixture.node,
+            &mut reactor_trx,
             &EntityId::from_bytes([5; 32]),
             update,
             &fixture.events,
             &LocalStateGetter::new(fixture.storage.clone()),
         )
         .await
+        .map(|()| reactor_trx.into_single_change())
     });
     assert!(futures::poll!(&mut applying).is_pending());
     entered_rx.await?;
@@ -533,14 +558,17 @@ async fn snapshot_retry_without_events_keeps_the_divergent_resident() -> anyhow:
     let (release, release_rx) = tokio::sync::oneshot::channel();
     *fixture.storage.hold_set_state.lock().unwrap() = Some((entered, release_rx));
     let mut applying = Box::pin(async {
+        let mut reactor_trx = fixture.node.reactor.transaction();
         NodeApplier::apply_delta(
             &fixture.node,
+            &mut reactor_trx,
             &EntityId::from_bytes([5; 32]),
             delta,
             &fixture.events,
             &LocalStateGetter::new(fixture.storage.clone()),
         )
         .await
+        .map(|()| reactor_trx.into_single_change())
     });
     assert!(futures::poll!(&mut applying).is_pending());
     entered_rx.await?;
@@ -583,15 +611,17 @@ async fn unchanged_bare_snapshots_do_not_write_storage() -> anyhow::Result<()> {
                 state: proto::StateFragment { state: snapshot, attestations: Default::default() },
             },
         };
-        assert!(NodeApplier::apply_delta(
+        let mut reactor_trx = fixture.node.reactor.transaction();
+        NodeApplier::apply_delta(
             &fixture.node,
+            &mut reactor_trx,
             &EntityId::from_bytes([5; 32]),
             delta,
             &fixture.events,
             &LocalStateGetter::new(fixture.storage.clone()),
         )
-        .await?
-        .is_none());
+        .await?;
+        assert!(reactor_trx.into_single_change().is_none());
         assert_eq!(fixture.entity.to_state()?, current);
         assert_eq!(fixture.storage.get_state(fixture.entity.id()).await?.payload.state, current);
     }
@@ -617,6 +647,27 @@ async fn state_and_event_persists_payloads_for_an_already_adopted_snapshot() -> 
     assert_eq!(fixture.entity.to_state()?, snapshot);
     assert_eq!(fixture.storage.get_state(fixture.entity.id()).await?.payload.state, snapshot);
     assert!(matches!(observed.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn event_bridge_notifies_once_without_forwarding_events() -> anyhow::Result<()> {
+    let fixture = Fixture::new().await?;
+    let entity_id = fixture.entity.id();
+    let event = Event::update(entity_id, fixture.entity.head(), AuthorId::Unknown, OperationSet(vec![value_operation("updated")?]));
+    let delta =
+        proto::EntityDelta { entity_id, content: proto::DeltaContent::EventBridge { events: vec![Attested::from(event.clone()).into()] } };
+    let peer = EntityId::from_bytes([5; 32]);
+    let states = LocalStateGetter::new(fixture.storage.clone());
+    let mut trx = fixture.node.reactor.transaction();
+    NodeApplier::apply_delta(&fixture.node, &mut trx, &peer, delta.clone(), &fixture.events, &states).await?;
+    let change = trx.into_single_change().expect("new bridge events must update the entity");
+    assert_eq!(change.entity().head(), Clock::singleton(&event));
+    assert!(change.events().is_empty());
+
+    let mut replay = fixture.node.reactor.transaction();
+    NodeApplier::apply_delta(&fixture.node, &mut replay, &peer, delta, &fixture.events, &states).await?;
+    assert!(replay.into_single_change().is_none());
     Ok(())
 }
 
@@ -691,6 +742,7 @@ async fn event_only_discards_the_batch_without_partial_failed_operations() -> an
     };
     let error = NodeApplier::apply_update(
         &fixture.node,
+        &mut fixture.node.reactor.transaction(),
         &EntityId::from_bytes([5; 32]),
         update,
         &getter,
@@ -823,7 +875,9 @@ async fn an_update_over_one_tip_of_a_snapshot_head_is_checked_without_that_tips_
     let snapshot = State { memberships: [model_a()].into(), head: head.clone(), ..State::default() };
     let state = proto::StateFragment { state: snapshot, attestations: Default::default() };
     let delta = proto::EntityDelta { entity_id: genesis.entity_id, content: proto::DeltaContent::StateSnapshot { state } };
-    let change = NodeApplier::apply_delta(&node, &peer, delta, &events, &states).await?.expect("the snapshot creates the entity");
+    let mut reactor_trx = node.reactor.transaction();
+    NodeApplier::apply_delta(&node, &mut reactor_trx, &peer, delta, &events, &states).await?;
+    let change = reactor_trx.into_single_change().expect("the snapshot creates the entity");
     let (entity, _) = change.into_parts();
     assert!(storage.get_events(vec![newer.id(), older.id()]).await?.is_empty(), "a snapshot brings no events");
 
@@ -839,7 +893,7 @@ async fn an_update_over_one_tip_of_a_snapshot_head_is_checked_without_that_tips_
         content: proto::UpdateContent::EventOnly(vec![Attested::opt(under_claimed.clone(), None).into()]),
         predicate_relevance: vec![],
     };
-    let error = NodeApplier::apply_update(&node, &peer, update, &events, &states).await.unwrap_err();
+    let error = NodeApplier::apply_update(&node, &mut node.reactor.transaction(), &peer, update, &events, &states).await.unwrap_err();
     assert!(
         matches!(error, MutationError::EventStructure(EventStructureError::GenerationMismatch { claimed: 1, known: 2, .. })),
         "{error}"
@@ -972,7 +1026,9 @@ async fn a_parent_arriving_before_persistence_causes_generation_to_be_rechecked(
     let snapshot = State { memberships: [model_a()].into(), head: Clock::singleton(&tip), ..State::default() };
     let state = proto::StateFragment { state: snapshot, attestations: Default::default() };
     let delta = proto::EntityDelta { entity_id: genesis.entity_id, content: proto::DeltaContent::StateSnapshot { state } };
-    let change = NodeApplier::apply_delta(&node, &peer, delta, &events, &states).await?.expect("the snapshot creates the entity");
+    let mut reactor_trx = node.reactor.transaction();
+    NodeApplier::apply_delta(&node, &mut reactor_trx, &peer, delta, &events, &states).await?;
+    let change = reactor_trx.into_single_change().expect("the snapshot creates the entity");
     let (entity, _) = change.into_parts();
     cache(&storage, &[&genesis, &tip]).await?;
     let admitted_head = Clock::from_events([&tip, &update]);
@@ -986,7 +1042,8 @@ async fn a_parent_arriving_before_persistence_causes_generation_to_be_rechecked(
     // The parent arrives before a fresh application attempt.
     cache(&storage, &[&parent]).await?;
     let before = entity.to_state()?;
-    let error = NodeApplier::apply_and_commit_events(&node, &[admitted], &events).await.unwrap_err();
+    let error =
+        NodeApplier::apply_and_commit_events(&node, &mut node.reactor.transaction(), &[admitted], &events, identity).await.unwrap_err();
     assert!(
         matches!(error, MutationError::EventStructure(EventStructureError::GenerationMismatch { claimed: 1, known: 2, .. })),
         "{error}"
@@ -1023,7 +1080,9 @@ async fn a_parent_arriving_after_storage_commit_does_not_prevent_publication() -
         let snapshot = State { memberships: [model_a()].into(), head: Clock::singleton(&tip), ..State::default() };
         let state = proto::StateFragment { state: snapshot, attestations: Default::default() };
         let delta = proto::EntityDelta { entity_id: genesis.entity_id, content: proto::DeltaContent::StateSnapshot { state } };
-        let change = NodeApplier::apply_delta(&node, &peer, delta, &events, &states).await?.expect("the snapshot creates the entity");
+        let mut reactor_trx = node.reactor.transaction();
+        NodeApplier::apply_delta(&node, &mut reactor_trx, &peer, delta, &events, &states).await?;
+        let change = reactor_trx.into_single_change().expect("the snapshot creates the entity");
         let (entity, _) = change.into_parts();
         cache(&storage, &[&genesis, &tip]).await?;
         let admitted_head = Clock::from_events([&tip, &update]);
@@ -1196,15 +1255,17 @@ async fn one_comparison_prepares_and_persists_a_concurrent_batch() -> anyhow::Re
         content: proto::UpdateContent::EventOnly(vec![Attested::from(b.clone()).into(), Attested::from(a.clone()).into()]),
         predicate_relevance: vec![],
     };
-    let change = NodeApplier::apply_update(
+    let mut reactor_trx = fixture.node.reactor.transaction();
+    NodeApplier::apply_update(
         &fixture.node,
+        &mut reactor_trx,
         &EntityId::from_bytes([5; 32]),
         update,
         &getter,
         &LocalStateGetter::new(fixture.storage.clone()),
     )
-    .await?
-    .expect("the batch applied");
+    .await?;
+    let change = reactor_trx.into_single_change().expect("the batch applied");
     assert_eq!(getter.tip_reads.load(std::sync::atomic::Ordering::Relaxed), 1, "persistence must use the prepared fork");
     assert_eq!(fixture.entity.head(), Clock::from_events([&resident, &b]));
     assert_eq!(fixture.entity.property_value(&property())?, Some(Value::String("second".into())));

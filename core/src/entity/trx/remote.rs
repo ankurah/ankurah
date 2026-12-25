@@ -12,10 +12,11 @@ use crate::{
     property::PropertyAccessError,
     retrieval::{GetEvents, GetState},
     schema::NodeEpoch,
+    value::Value,
 };
-use ankurah_proto::{Attestation, Attested, Clock, EntityId, Event, EventId, State};
+use ankurah_proto::{Attestation, Attested, Clock, ComponentId, EntityId, Event, EventId, PropertyId, State};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
 };
 
@@ -185,6 +186,17 @@ impl RemoteTrxEntity {
             RemoteTrxEntityInner::Mut { upstream, .. } => Some(upstream),
         };
         self.0.data().rollback(upstream, RolledBackCreation::Remote(self.id()));
+    }
+}
+
+impl crate::reactor::AbstractEntity for RemoteTrxEntity {
+    fn id(&self) -> EntityId { self.id() }
+    fn memberships(&self) -> BTreeSet<ComponentId> { self.0.data().state.memberships() }
+    fn value(&self, property: &PropertyId) -> Option<Value> {
+        match property {
+            PropertyId::Id => Some(Value::Ref(self.id())),
+            _ => self.0.data().state.value(property),
+        }
     }
 }
 

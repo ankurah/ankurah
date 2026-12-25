@@ -84,7 +84,6 @@ impl ReactorSubscription<crate::entity::Entity, ankurah_proto::Attested<ankurah_
         &self,
         query_id: proto::QueryId,
         selection: ankql::ast::Selection<Resolved>,
-        included_entities: Vec<crate::entity::Entity>,
         gap_fetcher: std::sync::Arc<dyn crate::reactor::fetch_gap::GapFetcher<crate::entity::Entity>>,
         source: Arc<dyn crate::reactor::LocalEntitySource>,
         version: u32,
@@ -95,11 +94,16 @@ impl ReactorSubscription<crate::entity::Entity, ankurah_proto::Attested<ankurah_
             .subscription(self.0.subscription_id)
             .ok_or_else(|| anyhow::anyhow!("Subscription {:?} not found", self.0.subscription_id))?;
 
+        let inbox = subscription.watch_during_fetch(&selection.predicate);
+        let mut included_entities = source.fetch_entities_from_local(&selection).await?;
+        let notify = self.0.reactor.0.notify_lock.lock().await;
+        inbox.merge_into(&mut included_entities);
         subscription.ensure_query_registered(query_id, crate::resultset::EntityResultSet::empty, gap_fetcher, source);
 
         let mut all_entities = subscription.update_query(query_id, selection.clone(), included_entities, version, &mut ())?;
 
-        subscription.fill_gaps_for_query_entities(query_id, &mut all_entities).await;
+        drop(notify);
+        all_entities.extend(subscription.fill_query_gap(query_id, version).await);
 
         anyhow::ensure!(subscription.mark_loaded_if_current(query_id, version), "query was closed or replaced");
 

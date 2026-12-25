@@ -1,12 +1,13 @@
 use crate::entity::RemoteTrxEntity;
 use crate::error::{ApplyError, ApplyErrorItem};
 use crate::internal::prelude::*;
-use crate::reactor::ChangeNotification;
+use crate::reactor::{ChangeNotification, ReactorTransaction};
 use crate::retrieval::{CachedEventGetter, LocalStateGetter, SuspenseEvents};
 use crate::storage::StorageTransaction;
 use crate::util::ready_chunks::ReadyChunks;
 use futures::stream::StreamExt;
 use proto::{Attested, EventStructureError};
+use std::convert::identity;
 
 /// Consolidates all logic for applying remote updates to a node
 /// Handles both SubscriptionUpdateItem (streaming updates) and EntityDelta (initial Fetch/QuerySubscribed)
@@ -41,23 +42,19 @@ impl NodeApplier {
         // Apply all updates. One bad item must not poison the batch: failures
         // are collected per item, the remaining items still apply, and the
         // reactor is notified for the successfully applied subset.
-        let mut changes = Vec::new();
+        let mut reactor_trx = node.reactor.transaction();
         let mut errors: Vec<ApplyErrorItem> = Vec::new();
         for update in items {
             let entity_id = update.entity_id;
             let event_getter = CachedEventGetter::new(node, &cdata);
             let state_getter = LocalStateGetter::new(node.storage.clone());
-            match Self::apply_update(node, from_peer_id, update, &event_getter, &state_getter).await {
-                Ok(Some(change)) => changes.push(change),
-                Ok(None) => {}
-                Err(cause) => {
-                    tracing::warn!("failed to apply update for {}: {}", entity_id, cause);
-                    errors.push(ApplyErrorItem { entity_id, cause });
-                }
+            if let Err(cause) = Self::apply_update(node, &mut reactor_trx, from_peer_id, update, &event_getter, &state_getter).await {
+                tracing::warn!("failed to apply update for {}: {}", entity_id, cause);
+                errors.push(ApplyErrorItem { entity_id, cause });
             }
         }
 
-        node.reactor.notify_change(changes).await;
+        reactor_trx.commit().await;
 
         if !errors.is_empty() {
             return Err(ApplyError::Items(errors));
@@ -97,11 +94,12 @@ impl NodeApplier {
 
     async fn apply_update<SE, PA, E, S>(
         node: &Node<SE, PA>,
+        reactor_trx: &mut ReactorTransaction<'_>,
         from_peer_id: &proto::EntityId,
         update: proto::SubscriptionUpdateItem,
         event_getter: &E,
         state_getter: &S,
-    ) -> Result<Option<EntityChange>, MutationError>
+    ) -> Result<(), MutationError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
@@ -116,26 +114,26 @@ impl NodeApplier {
                 let attested_events = Self::validate_and_stage(node, from_peer_id, entity_id, event_fragments, event_getter)?;
                 // Batch preparation requires parents before their children; wire order is untrusted.
                 let attested_events = crate::event_dag::ordering::topo_sort_events(attested_events)?;
-                Self::apply_and_commit_events(node, &attested_events, event_getter).await
+                Self::apply_and_commit_events(node, reactor_trx, &attested_events, event_getter, identity).await
             }
 
             proto::UpdateContent::StateAndEvent(state_fragment, event_fragments) => {
                 let attested_events = Self::validate_and_stage(node, from_peer_id, entity_id, event_fragments, event_getter)?;
                 // Batch preparation requires parents before their children.
-                let attested_events = crate::event_dag::ordering::topo_sort_events(attested_events)?;
+                let mut attested_events = crate::event_dag::ordering::topo_sort_events(attested_events)?;
 
                 let state: Attested<proto::EntityState> = (entity_id, state_fragment.clone()).into();
                 node.policy_agent.validate_received_state(node, from_peer_id, &state)?;
 
-                if let Some(entity) = Self::save_new_entity(node, &state.payload, &attested_events, event_getter, state_getter).await? {
-                    return Ok(Some(EntityChange::new(entity, attested_events)));
+                if Self::save_new_entity(node, reactor_trx, &state.payload, &mut attested_events, event_getter, state_getter).await? {
+                    return Ok(());
                 }
                 let entity = node
                     .entities
                     .get_or_retrieve(state_getter, event_getter, &entity_id)
                     .await?
                     .ok_or(RetrievalError::EntityNotFound(entity_id))?;
-                Self::apply_and_commit_state(node, &entity, &state.payload, &attested_events, event_getter).await
+                Self::apply_and_commit_state(node, reactor_trx, &entity, &state.payload, &attested_events, event_getter).await
             }
         }
     }
@@ -195,11 +193,12 @@ impl NodeApplier {
     /// Persist a first snapshot before constructing its resident. Existing entities use the forked update path.
     async fn save_new_entity<SE, PA, E, S>(
         node: &Node<SE, PA>,
+        reactor_trx: &mut ReactorTransaction<'_>,
         state: &proto::EntityState,
-        events: &[Attested<proto::Event>],
+        events: &mut Vec<Attested<proto::Event>>,
         event_getter: &E,
         state_getter: &S,
-    ) -> Result<Option<Entity>, MutationError>
+    ) -> Result<bool, MutationError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
@@ -207,7 +206,7 @@ impl NodeApplier {
         S: crate::retrieval::GetState + Send + Sync,
     {
         if node.entities.get_or_retrieve(state_getter, event_getter, &state.entity_id).await?.is_some() {
-            return Ok(None);
+            return Ok(false);
         }
         // Reject undecodable snapshots before persisting them or attaching a resident.
         crate::entity::TemporaryEntity::new(state.entity_id, &state.state)?;
@@ -218,11 +217,12 @@ impl NodeApplier {
         storage_trx.add_events(events).await?;
         let _publication = node.commit_publication_lock.lock().await;
         match storage_trx.commit().await? {
-            crate::storage::StorageCommitOutcome::Conflict { .. } => return Ok(None),
+            crate::storage::StorageCommitOutcome::Conflict { .. } => return Ok(false),
             crate::storage::StorageCommitOutcome::Committed(_) => {}
         }
         let (_, entity) = node.entities.with_state(state_getter, event_getter, state.entity_id, state.state.clone()).await?;
-        Ok(Some(entity))
+        reactor_trx.after_change(EntityChange::new(entity, std::mem::take(events)));
+        Ok(true)
     }
 
     /// Adopt an extending snapshot, or merge its accompanying events. Persist both before publishing.
@@ -230,11 +230,12 @@ impl NodeApplier {
     /// A concurrent snapshot without accompanying events leaves the resident unchanged.
     async fn apply_and_commit_state<SE, PA, E>(
         node: &Node<SE, PA>,
+        reactor_trx: &mut ReactorTransaction<'_>,
         entity: &crate::entity::Entity,
         snapshot: &proto::EntityState,
         events: &[Attested<proto::Event>],
         event_getter: &E,
-    ) -> Result<Option<EntityChange>, MutationError>
+    ) -> Result<(), MutationError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
@@ -242,10 +243,11 @@ impl NodeApplier {
     {
         crate::util::retry::retry_on!(MutationError::WriteConflict, {
             let candidate = RemoteTrxEntity::edit(entity)?;
+            reactor_trx.before_change(&candidate);
             let expected_head = candidate.head();
             let adopted = candidate.apply_state(event_getter, &snapshot.state).await?;
             if !adopted && events.is_empty() {
-                return Ok(None);
+                return Ok(());
             }
             let mut events = events.to_vec();
             if adopted {
@@ -266,11 +268,14 @@ impl NodeApplier {
                     .entities
                     .with_state(&LocalStateGetter::new(node.storage.clone()), event_getter, entity.id(), state.payload.state)
                     .await?;
-                Ok(Some(EntityChange::new(entity, events)))
+                reactor_trx.after_change(EntityChange::new(entity, events));
             } else {
                 let change = candidate.commit(&node.entities, event_getter, false).await?;
-                Ok((!change.events().is_empty()).then_some(change))
+                if !change.events().is_empty() {
+                    reactor_trx.after_change(change);
+                }
             }
+            Ok(())
         })
     }
 
@@ -278,19 +283,22 @@ impl NodeApplier {
     /// Storage conflicts retry from a fresh fork.
     async fn apply_and_commit_events<SE, PA, E>(
         node: &Node<SE, PA>,
+        reactor_trx: &mut ReactorTransaction<'_>,
         events: &[Attested<proto::Event>],
         event_getter: &E,
-    ) -> Result<Option<EntityChange>, MutationError>
+        map_change: impl Fn(EntityChange) -> EntityChange,
+    ) -> Result<(), MutationError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
         E: SuspenseEvents + Send + Sync,
     {
-        let Some(first) = events.first() else { return Ok(None) };
+        let Some(first) = events.first() else { return Ok(()) };
         let entity_id = first.payload.entity_id;
         let state_getter = LocalStateGetter::new(node.storage.clone());
         crate::util::retry::retry_on!(MutationError::WriteConflict, {
             let candidate = RemoteTrxEntity::for_event(&node.entities, &state_getter, event_getter, &first.payload).await?;
+            reactor_trx.before_change(&candidate);
             let expected_head = candidate.head();
             let mut events = events.to_vec();
             candidate.apply_events(event_getter, &mut events, |_| Ok(None)).await?;
@@ -302,12 +310,15 @@ impl NodeApplier {
             let _publication = node.commit_publication_lock.lock().await;
             storage_trx.commit().await?.committed()?;
             let change = candidate.commit(&node.entities, event_getter, false).await?;
-            Ok((!change.events().is_empty()).then_some(change))
+            if !change.events().is_empty() {
+                reactor_trx.after_change(map_change(change));
+            }
+            Ok(())
         })
     }
 
     /// Apply multiple EntityDeltas in parallel with batched reactor notification
-    /// Drains all ready futures per wake and calls reactor.notify_change for each batch
+    /// Drains all ready futures per wake and notifies the reactor once per batch
     /// Collects all errors and returns them at the end - caller decides whether to fail or log
     pub(crate) async fn apply_deltas<SE, PA, E, S>(
         node: &Node<SE, PA>,
@@ -328,8 +339,10 @@ impl NodeApplier {
         let mut ready_chunks = ReadyChunks::new(deltas.into_iter().map(|delta| {
             let entity_id = delta.entity_id;
             async move {
-                Self::apply_delta(node, from_peer_id, delta, event_getter, state_getter)
+                let mut reactor_trx = node.reactor.transaction();
+                Self::apply_delta(node, &mut reactor_trx, from_peer_id, delta, event_getter, state_getter)
                     .await
+                    .map(|()| reactor_trx)
                     .map_err(|cause| ApplyErrorItem { entity_id, cause })
             }
         }));
@@ -337,21 +350,14 @@ impl NodeApplier {
         let mut all_errors = Vec::new();
 
         while let Some(results) = ready_chunks.next().await {
-            let mut batch = Vec::new();
-
+            let mut batch = node.reactor.transaction();
             for result in results {
                 match result {
-                    Ok(Some(change)) => batch.push(change),
-                    Ok(None) => {} // No change, continue
-                    Err(error_item) => {
-                        all_errors.push(error_item);
-                    }
+                    Ok(reactor_trx) => batch.merge(reactor_trx),
+                    Err(error) => all_errors.push(error),
                 }
             }
-
-            if !batch.is_empty() {
-                node.reactor.notify_change(batch).await;
-            }
+            batch.commit().await;
         }
 
         if !all_errors.is_empty() {
@@ -362,14 +368,14 @@ impl NodeApplier {
     }
 
     /// Apply EntityDelta from Fetch or QuerySubscribed responses
-    /// Returns Some(EntityChange) if the delta resulted in a change, None otherwise
     async fn apply_delta<SE, PA, E, S>(
         node: &Node<SE, PA>,
+        reactor_trx: &mut ReactorTransaction<'_>,
         from_peer_id: &proto::EntityId,
         delta: proto::EntityDelta,
         event_getter: &E,
         state_getter: &S,
-    ) -> Result<Option<EntityChange>, MutationError>
+    ) -> Result<(), MutationError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
@@ -381,15 +387,15 @@ impl NodeApplier {
                 let attested_state: Attested<proto::EntityState> = (delta.entity_id, state).into();
                 node.policy_agent.validate_received_state(node, from_peer_id, &attested_state)?;
 
-                if let Some(entity) = Self::save_new_entity(node, &attested_state.payload, &[], event_getter, state_getter).await? {
-                    return Ok(Some(EntityChange::new(entity, Vec::new())));
+                if Self::save_new_entity(node, reactor_trx, &attested_state.payload, &mut Vec::new(), event_getter, state_getter).await? {
+                    return Ok(());
                 }
                 let entity = node
                     .entities
                     .get_or_retrieve(state_getter, event_getter, &delta.entity_id)
                     .await?
                     .ok_or(RetrievalError::EntityNotFound(delta.entity_id))?;
-                Self::apply_and_commit_state(node, &entity, &attested_state.payload, &[], event_getter).await
+                Self::apply_and_commit_state(node, reactor_trx, &entity, &attested_state.payload, &[], event_getter).await
             }
 
             proto::DeltaContent::EventBridge { events } => {
@@ -399,16 +405,12 @@ impl NodeApplier {
 
                 // Batch preparation requires parents before their children; wire order is untrusted.
                 let attested_events = crate::event_dag::ordering::topo_sort_events(attested_events)?;
-                let change = Self::apply_and_commit_events(node, &attested_events, event_getter).await?;
-
-                // An already-applied bridge changes nothing. Avoid emitting an empty
-                // Update to subscriptions that already hold this entity.
-                let Some(change) = change else { return Ok(None) };
-                let (entity, _) = change.into_parts();
-
-                // Bridges carry no events on the change itself; the events were applied
-                // above, so the change reports an empty events list.
-                Ok(Some(EntityChange::new(entity, Vec::new())))
+                // Bridges update the entity without forwarding their events.
+                Self::apply_and_commit_events(node, reactor_trx, &attested_events, event_getter, |change| {
+                    let (entity, _) = change.into_parts();
+                    EntityChange::new(entity, Vec::new())
+                })
+                .await
             }
 
             proto::DeltaContent::StateAndRelation { .. } => Err(MutationError::InvalidUpdate("StateAndRelation not yet implemented")),

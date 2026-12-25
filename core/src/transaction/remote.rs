@@ -2,7 +2,7 @@ use crate::entity::RemoteTrxEntity;
 use crate::internal::prelude::*;
 use crate::node::event_admissibility::check_genesis_membership;
 use crate::policy::ContextPolicy;
-use crate::reactor::ChangeNotification;
+use crate::reactor::{ChangeNotification, ReactorTransaction};
 use crate::retrieval::{LocalEventGetter, LocalStateGetter};
 use crate::storage::StorageTransaction;
 use ankurah_proto::{Attested, EntityId, EntityState, Event};
@@ -14,6 +14,7 @@ pub(crate) struct RemoteTransaction<'a, SE: StorageEngine + 'static, PA: PolicyA
     node: &'a Node<SE, PA>,
     policy: &'a ContextPolicy<'a, PA, C>,
     storage: SE::Transaction<'a>,
+    reactor_trx: ReactorTransaction<'a>,
     entities: TransactionEntities,
     state_getter: LocalStateGetter<SE>,
     event_getter: LocalEventGetter<SE>,
@@ -36,6 +37,7 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
             node,
             policy,
             storage: node.storage.transaction(),
+            reactor_trx: node.reactor.transaction(),
             entities: TransactionEntities { entries: IndexMap::new() },
             state_getter: LocalStateGetter::new(node.storage.clone()),
             // Received events must resolve their lineage from local storage only.
@@ -51,6 +53,7 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
             Entry::Vacant(entry) => {
                 let fork = RemoteTrxEntity::for_event(&self.node.entities, &self.state_getter, &self.event_getter, event).await?;
                 let before = fork.snapshot();
+                self.reactor_trx.before_change(&before);
                 entry.insert(TransactionEntity { before, fork })
             }
         };
@@ -108,17 +111,16 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         if let Some(ms) = std::env::var("ANKURAH_TEST_PUBLICATION_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
             tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
         }
-        let mut changes = Vec::new();
         for (_, entity) in self.entities.entries.drain(..) {
             // Nothing else can have published a durable node's own events: its reads publish nothing, and its
             // storage commit excluded other writers.
             let change = entity.fork.commit(&self.node.entities, &self.event_getter, self.node.durable).await?;
             if !change.events().is_empty() {
-                changes.push(change);
+                self.reactor_trx.after_change(change);
             }
         }
         drop(publication);
-        self.node.reactor.notify_change(changes).await;
+        self.reactor_trx.commit().await;
         Ok(())
     }
 
@@ -137,16 +139,15 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         if let Some(ms) = std::env::var("ANKURAH_TEST_PUBLICATION_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
             tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
         }
-        let mut changes = Vec::new();
         for (_, entity) in self.entities.entries.drain(..) {
             // This installation was not relayed; a read that loaded the committed state did not notify queries.
             let change = entity.fork.commit(&self.node.entities, &self.event_getter, true).await?;
             if !change.events().is_empty() {
-                changes.push(change);
+                self.reactor_trx.after_change(change);
             }
         }
         drop(publication);
-        self.node.reactor.notify_change(changes).await;
+        self.reactor_trx.commit().await;
         Ok(())
     }
 }
