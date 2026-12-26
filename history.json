@@ -100509,9 +100509,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "51686730481-1",
-        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-24T23:31:52.853153+00:00"
+        "id": "51868680427-1",
+        "reason": "HTTP Error 503: Backend.max_conn reached",
+        "recorded_at": "2026-12-26T00:09:10.399919+00:00"
       },
       "markers": [
         {
@@ -100520,7 +100520,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/531"
         }
       ],
-      "retry_after": "2026-12-25T23:31:52.853153+00:00",
+      "retry_after": "2026-12-27T00:09:10.399919+00:00",
       "source": {
         "committed_at": "2026-10-29T13:25:26-07:00",
         "label": "PR #531",
@@ -100659,9 +100659,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "51686733302-1",
+        "id": "51868682561-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-24T23:32:00.427118+00:00"
+        "recorded_at": "2026-12-26T00:09:14.987901+00:00"
       },
       "markers": [
         {
@@ -100670,7 +100670,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/537"
         }
       ],
-      "retry_after": "2026-12-25T23:32:00.427118+00:00",
+      "retry_after": "2026-12-27T00:09:14.987901+00:00",
       "source": {
         "committed_at": "2026-11-12T21:28:47-08:00",
         "label": "PR #537",
@@ -100684,9 +100684,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "51686736367-1",
+        "id": "51868684456-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-24T23:32:09.840574+00:00"
+        "recorded_at": "2026-12-26T00:09:21.923846+00:00"
       },
       "markers": [
         {
@@ -100695,7 +100695,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/538"
         }
       ],
-      "retry_after": "2026-12-25T23:32:09.840574+00:00",
+      "retry_after": "2026-12-27T00:09:21.923846+00:00",
       "source": {
         "committed_at": "2026-11-13T01:20:45-08:00",
         "label": "PR #538",
