@@ -1,0 +1,28 @@
+{
+  "comparison_key": "850b7ebe928308558e0c755d203023821313c9f414565617f0d62c9ddbfdc17c",
+  "id": "51868692060-1",
+  "kind": "hosted",
+  "markers": [
+    {
+      "kind": "main",
+      "label": "2f45fa6d",
+      "url": "https://github.com/ankurah/ankurah/commit/2f45fa6d8a25ed0a752b322cf2dc4702abfcf53d"
+    },
+    {
+      "kind": "pr",
+      "label": "#555",
+      "url": "https://github.com/ankurah/ankurah/pull/555"
+    }
+  ],
+  "repeat": false,
+  "run_id": "51868692060-1",
+  "schema_version": 1,
+  "source": {
+    "committed_at": "2026-12-24T23:42:48-08:00",
+    "label": "2f45fa6d8a25ed0a752b322cf2dc4702abfcf53d",
+    "ref": "2f45fa6d8a25ed0a752b322cf2dc4702abfcf53d",
+    "repository": "ankurah/ankurah",
+    "sha": "2f45fa6d8a25ed0a752b322cf2dc4702abfcf53d"
+  },
+  "status": "ok"
+}
