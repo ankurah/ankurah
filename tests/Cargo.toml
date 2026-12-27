@@ -85,3 +85,7 @@ postgres-crash = [
 [[bench]]
 name    = "lane_perf"
 harness = false
+
+[[bench]]
+name    = "offline_reconnect"
+harness = false

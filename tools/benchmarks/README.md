@@ -46,6 +46,37 @@ Hosted measurements remain a separate noisy evidence class. They are not a
 stable-runner trend and impose no timing regression gate. Existing PR smoke
 artifacts also remain separate and are never published to benchmark-data.
 
+### Offline reconnect
+
+`ankurah-tests/offline_reconnect` records the time to reconnect disconnected
+writers, upload their edits and converge on a fresh fetch. The five cases use
+a durable desktop and one or two ephemeral clients with independent sled stores.
+Each starts with two notes. The app queues each original offline event, submits
+one commit at a time, then refetches both notes over local-process connections.
+The timed part includes reconnect, upload and fetch. Seeding, offline editing,
+and assertions about heads and each writer's field are outside the timer.
+
+| Case | Activity before each reconnect |
+| --- | --- |
+| `weekend_same_note` | Desktop makes 100 edits and laptop makes 10 on the same note |
+| `weekend_shared_prefix` | Same edits after 100 additional edits before the laptop's first fetch |
+| `weekend_separate_notes` | The same 100 and 10 edits on different notes |
+| `intermittent` | Five disconnects with three desktop edits and one mobile edit each, reporting total recovery time |
+| `three_writers` | Desktop, laptop and phone each make 10 edits on one note |
+
+```sh
+cargo bench --locked -p ankurah-tests --bench offline_reconnect
+ANKURAH_OFFLINE_TRAFFIC=1 cargo bench --locked -p ankurah-tests --bench offline_reconnect -- --test
+```
+
+The second command runs an untimed diagnostic sender. It counts requests,
+responses and serialized `NodeMessage` bytes in both directions during reconnect,
+including background requests. Presence exchange and transport framing are
+excluded. A repeat is an event previously sent to the same recipient in a
+fetch bridge during that run. Requests may overlap. These cases measure the
+current app-managed outbox on loopback, with no simulated network latency or
+automatic durable replication.
+
 ## Durable format (schema version 1)
 
 `history.json` contains `runs`, `attempts`, `coverage` and `benchmarks` arrays. A successful run
