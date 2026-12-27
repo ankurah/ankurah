@@ -11,7 +11,7 @@ use ankurah::core::{
     util::Iterable,
 };
 use ankurah::proto::{self, Attested, EventId};
-use ankurah::{Node, PermissiveAgent};
+use ankurah::{Mutable, Node, PermissiveAgent};
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
@@ -432,6 +432,43 @@ async fn test_event_bridge_respects_read_policy_on_send() -> Result<()> {
     let _ = open_id;
     assert_eq!(initial[0].age().unwrap(), "1", "the resident view remains at its last verified state");
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_checks_event_access_on_the_peer_and_in_the_local_cache() -> Result<()> {
+    use ankurah::error::RetrievalError;
+
+    let agent = BridgePolicyAgent::new();
+    let server = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
+    let writer = server.context_async(DEFAULT_CONTEXT).await?;
+    let trx = writer.begin();
+    let id = trx.create(&Pet { name: "history".into(), age: "1".into() }).await?.id();
+    let genesis = trx.commit_and_return_events().await?.remove(0);
+
+    let local = BridgePolicyAgent::new();
+    let client = Node::new(Arc::new(SledStorageEngine::new_test()?), local.clone());
+    let _connection = LocalProcessConnection::new(&client, &server).await?;
+    let reader = client.context_async(DEFAULT_CONTEXT).await?;
+    let pet = reader.get::<Pet>(id).await?;
+    agent.deny_read_events.lock().unwrap().insert(genesis.id());
+    let history = pet.history();
+    assert!(matches!(history.current().await, Err(RetrievalError::EventNotFound(_))));
+    assert!(client.storage.dump_entity_events(id).await?.is_empty());
+
+    agent.deny_read_events.lock().unwrap().clear();
+    assert_eq!(history.genesis().await?.payload, genesis);
+    let snapshot = history.current().await?.unwrap().get::<Pet>().await?;
+    assert_eq!(snapshot.history().genesis().await?.payload, genesis);
+    local.deny_read_events.lock().unwrap().insert(genesis.id());
+    assert!(matches!(pet.history().current().await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(snapshot.history().genesis().await, Err(RetrievalError::AccessDenied(_))));
+    let edit = reader.begin();
+    let pending = edit.get::<Pet>(&id).await?.read()?;
+    assert!(matches!(pending.history().current().await, Err(RetrievalError::AccessDenied(_))));
+    local.deny_read_events.lock().unwrap().clear();
+    assert_eq!(pending.history().genesis().await?.payload, genesis);
+    edit.rollback();
     Ok(())
 }
 

@@ -7,6 +7,7 @@ use anyhow::Result;
 use common::{
     durable_sled_setup, ephemeral_sled_setup, GatedConnection, MessageGate, Node, PermissiveAgent, Record, SledStorageEngine, StorageEngine,
 };
+use futures_util::TryStreamExt;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
@@ -94,6 +95,38 @@ async fn a_stamped_update_reads_back_from_sled_unchanged() -> Result<()> {
     assert_eq!(update.generation(), 2);
     let stored = node.storage.get_events(vec![update.id()]).await?;
     assert_eq!(stored.into_iter().map(|event| event.payload).collect::<Vec<_>>(), vec![update]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn view_history_fetches_missing_ancestors_and_reuses_them_offline() -> Result<()> {
+    let server = durable_sled_setup().await?;
+    let client = ephemeral_sled_setup().await?;
+    let (connection, _gate, requested) = connect_recording_event_requests(&client, &server).await;
+    let writer = server.context_async(c).await?;
+    let reader = client.context_async(c).await?;
+
+    let trx = writer.begin();
+    let id = trx.create(&Record { title: "original".into(), artist: "artist".into() }).await?.id();
+    let genesis = trx.commit_and_return_events().await?.remove(0);
+    let record = writer.get::<Record>(id).await?;
+    let trx = writer.begin();
+    record.edit(&trx)?.title()?.set(&"updated".to_owned())?;
+    let update = trx.commit_and_return_events().await?.remove(0);
+
+    let snapshot = reader.get::<Record>(id).await?;
+    assert!(client.storage.dump_entity_events(id).await?.is_empty());
+    requested.lock().unwrap().clear();
+    let history = snapshot.history();
+    let layer = history.current().await?.unwrap();
+    assert_eq!(layer.events(), [proto::Attested::from(update.clone())]);
+    assert_eq!(*requested.lock().unwrap(), [update.id()], "listing an edit does not load its ancestors");
+    assert_eq!(layer.get::<Record>().await?.title()?, "updated");
+    assert_eq!(history.genesis().await?.payload, genesis);
+    assert_eq!(*requested.lock().unwrap(), [update.id(), genesis.id()]);
+
+    drop(connection);
+    assert_eq!(snapshot.entity().history(&reader).genesis().await?.payload, genesis);
     Ok(())
 }
 
@@ -211,4 +244,315 @@ impl StorageEngine for CountEventReads {
     fn set_catalog_resolver(&self, resolver: std::sync::Weak<dyn ankurah::core::schema::CatalogResolver>) {
         self.inner.set_catalog_resolver(resolver);
     }
+}
+
+#[tokio::test]
+async fn snapshot_batch_reads_a_chain_once_and_returns_newest_first() -> Result<()> {
+    use ankurah::Entity;
+
+    let storage = Arc::new(CountEventReads { inner: SledStorageEngine::new_test()?, reads: AtomicUsize::new(0) });
+    let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
+    node.wait_ready().await?;
+    let ctx = node.context_async(c).await?;
+    let trx = ctx.begin();
+    let id = trx.create(&Record { title: "0".into(), artist: "artist".into() }).await?.id();
+    trx.commit().await?;
+    let record = ctx.get::<Record>(id).await?;
+    for i in 1..10 {
+        let trx = ctx.begin();
+        record.edit(&trx)?.title()?.set(&i.to_string())?;
+        trx.commit().await?;
+    }
+
+    let history = record.history();
+    let batch = history.snapshots::<(Entity, Record)>(10);
+    let trx = ctx.begin();
+    record.edit(&trx)?.title()?.set(&"later".into())?;
+    trx.commit().await?;
+
+    let before = storage.reads.load(Ordering::SeqCst);
+    assert!(history.snapshots::<Record>(0).await?.is_empty());
+    assert_eq!(storage.reads.load(Ordering::SeqCst), before);
+    let versions = batch.await?;
+    assert_eq!(versions.len(), 10);
+    for ((layer, (entity, typed)), i) in versions.iter().zip((0..10).rev()) {
+        assert_eq!(typed.title()?, i.to_string());
+        assert_eq!(entity.head().entries(), layer.key());
+        assert_eq!(&layer.get::<Entity>().await?, entity);
+    }
+    assert_eq!(storage.reads.load(Ordering::SeqCst) - before, 10);
+
+    let latest = history.snapshots::<Record>(2).await?;
+    assert_eq!(latest.len(), 2);
+    assert_eq!(latest[0].1.title()?, "later");
+    assert_eq!(latest[1].1.title()?, "9");
+    Ok(())
+}
+
+#[tokio::test]
+async fn transaction_views_follow_only_committed_history() -> Result<()> {
+    use ankurah::signals::{Peek, Subscribe};
+    use ankurah::Mutable;
+
+    let node = durable_sled_setup().await?;
+    let ctx = node.context_async(c).await?;
+    let create = ctx.begin();
+    let draft = create.create(&Record { title: "initial".into(), artist: "artist".into() }).await?;
+    let history = draft.read()?.history();
+    assert!(history.current().await?.is_none());
+    let id = draft.id();
+    assert!(history.peek().is_empty());
+    let mut before = history.layers();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _guard = history.subscribe(tx);
+    draft.title()?.set(&"edited".into())?;
+    assert!(rx.try_recv().is_err());
+    create.commit().await?;
+    assert!(before.try_next().await?.is_none());
+    assert_eq!(rx.try_recv()?, history.peek());
+    assert!(rx.try_recv().is_err());
+    let genesis = history.genesis().await?;
+    assert_eq!(genesis.payload.entity_id, id);
+
+    let edit = ctx.begin();
+    let record = edit.get::<Record>(&id).await?;
+    record.title()?.set(&"private".to_owned())?;
+    let editing = record.read()?.history();
+    let original = editing.current().await?.unwrap();
+    assert_eq!(original.get::<Record>().await?.title()?, "edited");
+    assert!(rx.try_recv().is_err());
+    edit.commit().await?;
+    let latest = editing.current().await?.unwrap();
+    assert_eq!(rx.try_recv()?.entries(), latest.key());
+    assert!(rx.try_recv().is_err());
+    assert_eq!(latest.get::<Record>().await?.title()?, "private");
+    assert_eq!(latest.previous().await?.unwrap().key(), original.key());
+    Ok(())
+}
+
+#[tokio::test]
+async fn draft_history_stays_quiet_until_commit() -> Result<()> {
+    use ankurah::signals::{CallbackObserver, Get, Subscribe};
+    use ankurah::Mutable;
+
+    let node = durable_sled_setup().await?;
+    let ctx = node.context_async(c).await?;
+    for commit in [false, true] {
+        let create = ctx.begin();
+        let draft = create.create(&Record { title: "draft".into(), artist: "artist".into() }).await?;
+        let view = draft.read()?;
+        let history = view.history();
+        let (tx, heads) = std::sync::mpsc::channel();
+        let _guard = history.subscribe(tx);
+        let (tx, renders) = std::sync::mpsc::channel();
+        let observer = CallbackObserver::new(Arc::new(move || tx.send(history.get()).unwrap()));
+        observer.trigger();
+        assert!(renders.try_recv()?.is_empty());
+
+        // Tracking history first must not mask changes to the draft itself.
+        let (tx, titles) = std::sync::mpsc::channel();
+        let both = CallbackObserver::new(Arc::new(move || {
+            let head = view.history().get();
+            if head.is_empty() {
+                tx.send(view.title()).unwrap();
+            }
+        }));
+        both.trigger();
+        assert_eq!(titles.try_recv()??, "draft");
+        draft.title()?.set(&"edited".into())?;
+        assert_eq!(titles.try_recv()??, "edited");
+        assert!(renders.try_recv().is_err());
+        assert!(heads.try_recv().is_err());
+
+        if commit {
+            let id = draft.id();
+            create.commit().await?;
+            let record = ctx.get::<Record>(id).await?;
+            assert_eq!(renders.try_recv()?, record.entity().head());
+            assert_eq!(heads.try_recv()?, record.entity().head());
+        } else {
+            create.rollback();
+        }
+        assert!(renders.try_recv().is_err());
+        assert!(heads.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_observer_tracks_the_head_before_the_walk_is_polled() -> Result<()> {
+    use ankurah::signals::CallbackObserver;
+
+    let node = durable_sled_setup().await?;
+    let ctx = node.context_async(c).await?;
+    let trx = ctx.begin();
+    let id = trx.create(&Record { title: "original".into(), artist: "artist".into() }).await?.id();
+    let genesis = trx.commit_and_return_events().await?.remove(0);
+    let record = ctx.get::<Record>(id).await?;
+
+    let history = record.history();
+    let walk = move || {
+        let current = history.current();
+        async move { current.await?.unwrap().branches().await }
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let observer = CallbackObserver::new(Arc::new(move || tx.send(walk()).unwrap()));
+    observer.trigger();
+    let initial = rx.try_recv()?;
+
+    // No future has been polled yet. Only the synchronous callback could have tracked the head.
+    let left = ctx.begin();
+    let right = ctx.begin();
+    record.edit(&left)?.title()?.set(&"left".into())?;
+    record.edit(&right)?.title()?.set(&"right".into())?;
+    assert!(rx.try_recv().is_err());
+    let first = left.commit_and_return_events().await?.remove(0);
+    let single = rx.try_recv()?;
+    let second = right.commit_and_return_events().await?.remove(0);
+    let concurrent = rx.try_recv()?;
+
+    let merge = ctx.begin();
+    record.edit(&merge)?.title()?.set(&"merged".into())?;
+    let merged = merge.commit_and_return_events().await?.remove(0);
+    let joined = rx.try_recv()?;
+    assert!(rx.try_recv().is_err());
+
+    for (walk, expected) in [
+        (initial, proto::Clock::singleton(&genesis)),
+        (single, proto::Clock::singleton(&first)),
+        (concurrent, proto::Clock::from_events([&first, &second])),
+        (joined, proto::Clock::singleton(&merged)),
+    ] {
+        let branches = walk.await?;
+        assert_eq!(branches.len(), expected.len());
+        assert_eq!(proto::Clock::from_events(branches.iter().map(|b| &b.events()[0].payload)), expected);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_follows_the_head_while_layers_keep_their_original_values() -> Result<()> {
+    use ankurah::{signals::Subscribe, Entity, Value};
+
+    let node = durable_sled_setup().await?;
+    let ctx = node.context_async(c).await?;
+    let trx = ctx.begin();
+    let id = trx.create(&Record { title: "original".into(), artist: "artist".into() }).await?.id();
+    trx.commit().await?;
+    let record = ctx.get::<Record>(id).await?;
+    let history = record.history();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _guard = history.subscribe(tx);
+    let mut original = history.layers();
+
+    let trx = ctx.begin();
+    record.edit(&trx)?.title()?.set(&"changed".to_owned())?;
+    trx.commit().await?;
+    assert_eq!(rx.try_recv()?, record.entity().head());
+
+    let old = original.try_next().await?.unwrap();
+    let (entity, typed) = old.get::<(Entity, Record)>().await?;
+    assert_eq!(typed.title()?, "original");
+    assert_eq!(typed.entity(), entity.entity());
+    let title = entity.values()?.into_iter().find(|(_, value)| *value == Some(Value::String("original".into()))).unwrap().0;
+    assert_eq!(old.get_property(&title).await?, Some(Value::String("original".into())));
+    let trx = ctx.begin();
+    assert!(typed.edit(&trx).is_err());
+    assert!(entity.edit(&trx).is_err());
+    trx.rollback();
+
+    let mut walk = ctx.get::<Entity>(id).await?.history().layers();
+    let changed = walk.try_next().await?.unwrap();
+    assert_ne!(changed.key(), old.key());
+    assert_eq!(walk.try_next().await?.unwrap().key(), old.key());
+    assert_eq!(changed.get::<Record>().await?.title()?, "changed");
+    assert_eq!(record.title()?, "changed");
+    assert!(rx.try_recv().is_err(), "private replay must not publish a change");
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_replays_an_uneven_merge_and_its_parents_independently() -> Result<()> {
+    use ankurah::Entity;
+
+    let node = durable_sled_setup().await?;
+    let ctx = node.context_async(c).await?;
+    let trx = ctx.begin();
+    let id = trx.create(&Record { title: "initial".into(), artist: "original".into() }).await?.id();
+    trx.commit().await?;
+    let record = ctx.get::<Record>(id).await?;
+    let right = ctx.begin();
+    record.edit(&right)?.title()?.set(&"right".to_owned())?;
+    record.edit(&right)?.artist()?.set(&"other".to_owned())?;
+    let trx = ctx.begin();
+    record.edit(&trx)?.title()?.set(&"left".to_owned())?;
+    let left = trx.commit_and_return_events().await?.remove(0);
+    let trx = ctx.begin();
+    record.edit(&trx)?.title()?.set(&"tip".to_owned())?;
+    let tip = trx.commit_and_return_events().await?.remove(0);
+    let right = right.commit_and_return_events().await?.remove(0);
+    let live = record.history();
+    let before_merge = live.current().await?.unwrap();
+    let trx = ctx.begin();
+    record.edit(&trx)?.title()?.set(&"merged".to_owned())?;
+    trx.commit().await?;
+
+    let merge = live.current().await?.unwrap();
+    let previous = merge.previous().await?.unwrap();
+    assert_eq!(previous.key(), before_merge.key());
+    assert_eq!(previous.events().len(), 1);
+    let branches = previous.branches().await?;
+    assert_eq!(branches.len(), 2);
+    for branch in branches {
+        let view = branch.get::<Record>().await?;
+        if branch.events()[0].payload == tip {
+            assert_eq!((view.title()?, view.artist()?), ("tip".into(), "original".into()));
+        } else {
+            assert_eq!(branch.events()[0].payload, right);
+            assert_eq!((view.title()?, view.artist()?), ("right".into(), "other".into()));
+        }
+    }
+
+    // Materialize an older shared checkpoint first. Replaying from it must leave it frozen.
+    let concurrent = previous.previous().await?.unwrap();
+    let winner = if left.id() > right.id() { "left" } else { "right" };
+    let older = concurrent.get::<Record>().await?;
+    assert_eq!(older.title()?, winner);
+    let view = previous.get::<Record>().await?;
+    assert_eq!((view.title()?, view.artist()?), ("tip".into(), "other".into()));
+    assert_eq!(view.entity().head(), proto::Clock::from_events([&tip, &right]));
+    assert_eq!(merge.get::<Entity>().await?.to_model()?, record.cast::<ankurah::EntityView>()?.to_model()?);
+    let versions = live.snapshots::<Entity>(10).await?;
+    assert_eq!(versions.len(), 4);
+    assert_eq!(versions[0].1.to_model()?, record.cast::<ankurah::EntityView>()?.to_model()?);
+    assert_eq!(versions[1].1.head(), before_merge.get::<Entity>().await?.head());
+    assert_eq!(older.title()?, winner);
+    assert_eq!(view.title()?, "tip");
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_replays_collaborative_text_from_genesis_or_a_retained_snapshot() -> Result<()> {
+    use common::Pet;
+
+    let node = durable_sled_setup().await?;
+    let ctx = node.context_async(c).await?;
+    let trx = ctx.begin();
+    let id = trx.create(&Pet { name: "one".into(), age: "1".into() }).await?.id();
+    trx.commit().await?;
+    let pet = ctx.get::<Pet>(id).await?;
+    for name in ["two", "three"] {
+        let trx = ctx.begin();
+        pet.edit(&trx)?.name()?.replace(name)?;
+        trx.commit().await?;
+    }
+    let history = pet.history();
+    let layers: Vec<_> = history.layers().try_collect().await?;
+    assert_eq!(layers.len(), 3);
+    for (layer, name) in layers.iter().rev().zip(["one", "two", "three"]) {
+        assert_eq!(layer.get::<Pet>().await?.name()?, name);
+    }
+    let latest = history.current().await?.unwrap();
+    assert_eq!(latest.get::<Pet>().await?.name()?, "three");
+    Ok(())
 }

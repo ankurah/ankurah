@@ -118,15 +118,7 @@ impl RemoteTrxEntity {
     /// A frozen policy input; it shares neither mutable backends nor pending events with this fork.
     pub(crate) fn snapshot(&self) -> Entity {
         let data = self.0.data();
-        let snapshot = TrxEntityData::new(data.state.fork(), data.node_epoch);
-
-        let inner = match &*self.0 {
-            RemoteTrxEntityInner::New { id, .. } => RemoteTrxEntityInner::New { id: *id, data: snapshot },
-            RemoteTrxEntityInner::Mut { upstream, base_head, .. } => {
-                RemoteTrxEntityInner::Mut { upstream: upstream.clone(), base_head: base_head.clone(), data: snapshot }
-            }
-        };
-        Self(Arc::new(inner)).read()
+        Entity::from_snapshot(self.id(), data.state.fork(), data.node_epoch)
     }
 
     /// Publish admitted events after storage commits, then redirect any views to the resident entity.

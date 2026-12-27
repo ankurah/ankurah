@@ -6,7 +6,7 @@ use super::{
 use crate::{property::PropertyAccessError, schema::NodeEpoch};
 use ankurah_proto::EntityId;
 use ankurah_signals::broadcast::{Broadcast, ListenerGuard};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 /// Reads a transaction entity's working state until commit or rollback redirects it:
 /// to the resident entity, or to nothing for a rolled-back creation.
@@ -14,6 +14,9 @@ pub(super) struct EntityProxy {
     target: RwLock<ProxyTarget>,
     /// Notifies readers when the target changes, so they can follow its signals.
     pub(super) broadcast: Broadcast,
+    // Observers deduplicate by broadcast ID. Draft reads and committed history
+    // must be independently trackable, even in the same callback.
+    committed: OnceLock<(Broadcast, ListenerGuard)>,
     pub(super) node_epoch: NodeEpoch,
     subscription: Mutex<Option<ListenerGuard>>,
 }
@@ -55,7 +58,23 @@ impl EntityProxy {
     pub(super) fn new(target: ProxyTarget, node_epoch: NodeEpoch) -> Self {
         let broadcast = Broadcast::new();
         let subscription = target.listen(&broadcast);
-        Self { target: RwLock::new(target), broadcast, node_epoch, subscription: Mutex::new(subscription) }
+        Self { target: RwLock::new(target), broadcast, committed: OnceLock::new(), node_epoch, subscription: Mutex::new(subscription) }
+    }
+
+    /// A creation starts reporting history when it redirects to a resident.
+    pub(super) fn committed_broadcast(self: &Arc<Self>) -> &Broadcast {
+        let (broadcast, _) = self.committed.get_or_init(|| {
+            let committed = Broadcast::new();
+            let forward = committed.clone();
+            let proxy = Arc::downgrade(self);
+            let guard = self.broadcast.reference().listen(move |_| {
+                if proxy.upgrade().is_some_and(|proxy| proxy.resident().is_ok()) {
+                    forward.send(());
+                }
+            });
+            (committed, guard)
+        });
+        broadcast
     }
 
     pub(super) fn id(&self) -> EntityId {
@@ -93,6 +112,19 @@ impl EntityProxy {
         match &*self.target.read().unwrap() {
             ProxyTarget::Local(entity) => Some(LocalTrxEntity(entity.clone())),
             _ => None,
+        }
+    }
+
+    /// A pending edit has a committed upstream. A creation acquires one only on commit.
+    pub(super) fn upstream(&self) -> Option<Arc<EntityInner>> {
+        match &*self.target.read().unwrap() {
+            ProxyTarget::Local(entity) => entity.upstream().cloned(),
+            ProxyTarget::Remote(entity) => match &**entity {
+                RemoteTrxEntityInner::Mut { upstream, .. } => Some(upstream.clone()),
+                RemoteTrxEntityInner::New { .. } => None,
+            },
+            ProxyTarget::Resident(entity) => Some(entity.clone()),
+            ProxyTarget::RolledBack(_) => None,
         }
     }
 

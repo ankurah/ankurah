@@ -69,11 +69,12 @@ where PA: PolicyAgent
 {
     node: Weak<NodeInner<SE, PA>>,
     node_id: proto::EntityId,
+    epoch: NodeEpoch,
 }
 impl<SE, PA> Clone for WeakNode<SE, PA>
 where PA: PolicyAgent
 {
-    fn clone(&self) -> Self { Self { node: self.node.clone(), node_id: self.node_id } }
+    fn clone(&self) -> Self { Self { node: self.node.clone(), node_id: self.node_id, epoch: self.epoch } }
 }
 
 impl<SE, PA> WeakNode<SE, PA>
@@ -81,6 +82,7 @@ where PA: PolicyAgent
 {
     pub fn upgrade(&self) -> Option<Node<SE, PA>> { self.node.upgrade().map(Node) }
     pub fn node_id(&self) -> proto::EntityId { self.node_id }
+    pub fn epoch(&self) -> NodeEpoch { self.epoch }
 }
 
 impl<SE, PA> Deref for Node<SE, PA>
@@ -297,7 +299,7 @@ where
 
         node
     }
-    pub fn weak(&self) -> WeakNode<SE, PA> { WeakNode { node: Arc::downgrade(&self.0), node_id: self.0.id } }
+    pub fn weak(&self) -> WeakNode<SE, PA> { WeakNode { node: Arc::downgrade(&self.0), node_id: self.0.id, epoch: self.epoch() } }
 
     /// A peer may connect before catalog initialization finishes.
     pub async fn presence(&self) -> Result<proto::Presence, NodeHaltReason> {

@@ -334,7 +334,7 @@ impl<E: GetEvents> LayerTraversal<E> {
 // ---- EventLayer with DAG structure ----
 
 /// Events ready to apply together, with history supplied by their comparison.
-/// Production layers are prepared against the entity head by `EventLayers::prepare`.
+/// Commits prepare layers against an entity head. Historical reads replay complete layers from an older state.
 ///
 /// All layers from one comparison share the same parent-link map, including
 /// events in earlier and later layers. Causal lookup uses that map; the event
@@ -359,8 +359,7 @@ pub struct EventLayer {
 }
 
 impl EventLayer {
-    /// Create a layer with parent links covering the compared histories from the meet.
-    #[cfg(test)]
+    /// Create a layer with parent links covering the history being applied.
     pub(crate) fn new(already_applied: Vec<Event>, to_apply: Vec<Event>, dag_from_meet: Arc<BTreeMap<EventId, Clock>>) -> Self {
         Self { already_applied, to_apply, dag_from_meet }
     }

@@ -64,7 +64,7 @@ pub(super) async fn get_events<SE: StorageEngine + Send + Sync + 'static, PA: Po
 }
 
 /// Each entity's current state, read once: from its resident instance when loaded, else from storage.
-async fn entity_states<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent>(
+pub(crate) async fn entity_states<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent>(
     node: &Node<SE, PA>,
     ids: impl IntoIterator<Item = EntityId>,
 ) -> Result<BTreeMap<EntityId, State>, RetrievalError> {

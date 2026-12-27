@@ -3,6 +3,7 @@ use ankurah_proto as proto;
 use super::{Node, WeakNode};
 use crate::error::NodeDropped;
 use crate::policy::PolicyAgent;
+use crate::schema::NodeEpoch;
 
 pub enum NodeHandle<SE, PA>
 where PA: PolicyAgent
@@ -26,6 +27,13 @@ where PA: PolicyAgent
         match self {
             Self::Weak(node) => node.node_id(),
             Self::Strong(node) => node.id,
+        }
+    }
+
+    pub fn epoch(&self) -> NodeEpoch {
+        match self {
+            Self::Weak(node) => node.epoch(),
+            Self::Strong(node) => node.entities.node_epoch(),
         }
     }
 }
@@ -71,8 +79,10 @@ mod tests {
     #[tokio::test]
     async fn upgrade_borrows_strong_handles_and_retains_live_weak_handles() {
         let node = Node::new(Arc::new(TestStorage::default()), PermissiveAgent::new());
+        let epoch = node.epoch();
         let weak = NodeHandle::Weak(node.weak());
         let strong = NodeHandle::Strong(node);
+        assert_eq!(strong.epoch(), epoch);
         let borrowed = strong.upgrade().unwrap();
         assert!(matches!(borrowed, NodeRef::Ref(_)));
         let owned = weak.upgrade().unwrap();
@@ -84,6 +94,7 @@ mod tests {
         drop(owned);
 
         let error = weak.upgrade().err().expect("the last strong reference was dropped");
+        assert_eq!(weak.epoch(), epoch);
         assert_eq!(error, NodeDropped);
         assert!(matches!(RetrievalError::from(error), RetrievalError::NodeDropped(NodeDropped)));
         assert!(matches!(MutationError::from(error), MutationError::NodeDropped(NodeDropped)));

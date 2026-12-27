@@ -157,6 +157,33 @@ mod tests {
     }
 
     #[test]
+    fn read_only_snapshot_keeps_its_values_without_retaining_the_resident() -> anyhow::Result<()> {
+        use crate::{entity::RemoteTrxEntity, property::PropertyAccessError};
+
+        let entities = WeakEntitySet::new(NodeEpoch::allocate());
+        let state = EntityState::empty();
+        let name = PropertyId::System(ankurah_proto::SystemProperty::Name);
+        let backend = state.get_backend::<LWWBackend>()?;
+        backend.set(name, Some(Value::String("before".into())));
+        let genesis = crate::test_helpers::commit_backend(&*backend, 1)?;
+        state.set_head(Clock::singleton(&genesis));
+        let resident = Entity::from_resident(entities.publish_new(genesis.entity_id, &state)?.1);
+        let fork = RemoteTrxEntity::edit(&resident)?;
+        let snapshot = fork.snapshot();
+        fork.read().with_state(|state| state.get_backend::<LWWBackend>())??.set(name, Some(Value::String("after".into())));
+        assert_eq!(fork.read().property_value(&name)?, Some(Value::String("after".into())));
+        assert!(matches!(RemoteTrxEntity::edit(&snapshot), Err(PropertyAccessError::ReadOnlySnapshot)));
+        drop((fork, resident));
+
+        assert!(entities.get(&genesis.entity_id).is_none());
+        assert_eq!(snapshot.id(), genesis.entity_id);
+        assert_eq!(snapshot.node_epoch(), entities.node_epoch());
+        assert_eq!(snapshot.head(), Clock::singleton(&genesis));
+        assert_eq!(snapshot.property_value(&name)?, Some(Value::String("before".into())));
+        Ok(())
+    }
+
+    #[test]
     fn forks_retain_their_resident_and_nodes_keep_independent_instances() -> anyhow::Result<()> {
         let original = WeakEntitySet::new(NodeEpoch::allocate());
         let replacement = WeakEntitySet::new(NodeEpoch::allocate());

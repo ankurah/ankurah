@@ -212,7 +212,7 @@ impl Transaction {
 
     /// All edits require the same node and write permission. Component edits also require membership.
     fn authorize_edit<M: Model>(&self, entity: &Entity) -> Result<(), RetrievalError> {
-        self.dyncontext.schema_resolver().check_edit_model(M::component(), entity)?;
+        self.dyncontext.schema_resolver().check_same_node(M::component(), entity)?;
         self.dyncontext.check_write(entity)?;
         Ok(())
     }
