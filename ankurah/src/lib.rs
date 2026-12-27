@@ -202,7 +202,7 @@ pub use ankurah_core::{
     entity::{Entity, EntityMutable, EntitySnapshot, EntityView},
     error,
     livequery::LiveQuery,
-    node::{CachePolicy, MatchArgs, Node, NodeState},
+    node::{CachePolicy, HistoryConfig, MatchArgs, Node, NodeState},
     policy::{self, PermissiveAgent},
     property::{self, ActiveValueRegistry, ActiveValues, BuiltinActiveValue, LWWValue},
     query_value::QueryValue,

@@ -173,7 +173,7 @@ impl NodeApplier {
         let missing: std::collections::BTreeSet<_> =
             events.iter().flat_map(|event| event.payload.parent.ids()).filter(|id| !generations.contains_key(*id)).cloned().collect();
         if !missing.is_empty() {
-            for event in node.storage.get_events(missing.into_iter().collect()).await? {
+            for event in node.storage.get_attested_events(missing.into_iter().collect()).await? {
                 generations.insert(event.payload.id(), event.payload.generation());
                 // Publication or a retry can reuse these local reads.
                 event_getter.stage_event(event.payload);

@@ -1,7 +1,10 @@
 use super::{EntityHistoryView, HistoryLayer};
 use crate::{
     component::{Projection, Views},
-    entity::{state::EntityState, Entity},
+    entity::{
+        state::{EntityInnerState, EntityState},
+        Entity,
+    },
     error::RetrievalError,
     event_dag::EventLayer,
     value::Value,
@@ -69,22 +72,34 @@ impl HistoryLayer {
 
     async fn snapshot(&self) -> Result<&Entity, RetrievalError> { self.0.snapshot.get_or_try_init(|| self.replay()).await }
 
-    // A checkpoint must represent this whole frontier. A snapshot from just
-    // one parent of a merge would omit edits on its siblings. A future durable
-    // lookup can use the same key. At saturation, replay all equal-rank events
-    // together so the backends can still compare their ancestry.
-    fn checkpoint(&self) -> Result<Option<EntityState>, RetrievalError> {
+    // Cached layers cover their entire frontier. Durable snapshots are keyed
+    // by one event, so never use a single parent's state for a concurrent layer.
+    async fn checkpoint(&self) -> Result<Option<EntityState>, RetrievalError> {
         if self.0.saturated.is_some() {
             return Ok(None);
         }
-        self.0.snapshot.get().map(|entity| entity.with_state(EntityState::fork)).transpose().map_err(Into::into)
+        if let Some(entity) = self.0.snapshot.get() {
+            return Ok(Some(entity.with_state(EntityState::fork)?));
+        }
+        let Some((event, metadata)) = self.singleton() else { return Ok(None) };
+        if !metadata.has_snapshot {
+            return Ok(None);
+        }
+        let Some(snapshot) = self.0.reader.context.0.get_snapshot(&event.id()).await? else {
+            // The snapshot was evicted after the layer was read.
+            return Ok(None);
+        };
+        if snapshot.entity_id != self.0.reader.id || snapshot.state.head != self.0.frontier {
+            return Err(RetrievalError::InvalidState("history snapshot does not match its event".into()));
+        }
+        Ok(Some(EntityState::new(EntityInnerState::from_state(&snapshot.state)?)))
     }
 
     async fn replay(&self) -> Result<Entity, RetrievalError> {
         let mut layers = Vec::new();
         let mut current = self.clone();
         let state = loop {
-            if let Some(state) = current.checkpoint()? {
+            if let Some(state) = current.checkpoint().await? {
                 break state;
             }
             let previous = current.previous().await?;

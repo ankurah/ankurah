@@ -47,7 +47,7 @@ pub(super) async fn get_events<SE: StorageEngine + Send + Sync + 'static, PA: Po
     event_ids: Vec<EventId>,
 ) -> Result<NodeResponseBody, RetrievalError> {
     let policy = ContextPolicy::from_credentials(&node.policy_agent, credentials);
-    let events = node.storage.get_events(event_ids).await?;
+    let events = node.storage.get_attested_events(event_ids).await?;
     let states = entity_states(node, events.iter().map(|event| event.payload.entity_id)).await?;
 
     let mut accepted = Vec::new();

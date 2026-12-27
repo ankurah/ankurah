@@ -191,6 +191,10 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
         std::collections::HashMap::new()
     }
 
+    /// Only opt in if all historical events are unconditionally readable.
+    /// A stored snapshot or a skip link can bypass reads of individual ancestors.
+    fn unrestricted_history(&self) -> bool { false }
+
     /// Additional event restrictions after the entity passes the retrieval predicate.
     fn check_read_event<C>(&self, _data: &C, _event: &Attested<proto::Event>) -> Result<(), AccessDenied>
     where C: Iterable<Self::ContextData> {
@@ -230,6 +234,8 @@ impl PermissiveAgent {
 
 #[async_trait]
 impl PolicyAgent for PermissiveAgent {
+    fn unrestricted_history(&self) -> bool { true }
+
     type ContextData = &'static DefaultContext;
 
     /// Create relevant auth data for a given request

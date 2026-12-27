@@ -7,6 +7,7 @@ use crate::{
     test_utils::TestStorage,
 };
 use ankurah_proto::{AuthorId, Clock, EntityState as StoredEntity, EventStructureError, State};
+use futures::TryStreamExt;
 use std::sync::Arc;
 
 type TestNode = Node<TestStorage, PermissiveAgent>;
@@ -168,7 +169,7 @@ async fn context_reads_event_ids_across_entities_and_generations() -> anyhow::Re
     let context = node.privileged_context();
     let events = context.0.get_events(BTreeSet::from([first.id(), edit.id()])).await?;
     assert_eq!(events.len(), 2);
-    assert_eq!(Clock::from_events(events.iter().map(AsRef::as_ref)), Clock::from_events([&first, &edit]));
+    assert_eq!(Clock::from_events(events.iter().map(|record| &record.event.payload)), Clock::from_events([&first, &edit]));
     Ok(())
 }
 

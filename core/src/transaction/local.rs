@@ -299,6 +299,7 @@ impl Transaction {
         let mut relayed = false;
         retry_on!(MutationError::WriteConflict, {
             let mut storage_trx = node.storage.transaction();
+            let mut history = node.history_writes();
             let mut attested_events = Vec::new();
             let mut reactor_trx = node.reactor.transaction();
             let mut forks = Vec::new();
@@ -317,7 +318,9 @@ impl Transaction {
                 storage_trx.add_events(&events).await?;
                 let state = EntityState { entity_id: entity.id(), state: entity_after.to_state()? };
                 let attestation = policy.attest_state(node, &state);
-                storage_trx.set_state(&expected_head, &Attested::opt(state, attestation)).await?;
+                let state = Attested::opt(state, attestation);
+                storage_trx.set_state(&expected_head, &state).await?;
+                history.record(&expected_head, state.payload, &events);
                 attested_events.extend(events);
                 forks.push((entity, entity_after));
             }
@@ -329,6 +332,7 @@ impl Transaction {
                 relayed = true;
             }
             let publication = node.commit_publication_lock.lock().await;
+            history.write(&mut storage_trx).await?;
             storage_trx.commit().await?.committed()?;
             // Tests widen the window between the storage commit and the publication, in which a read
             // may load what was committed (tests/tests/publication_window.rs).

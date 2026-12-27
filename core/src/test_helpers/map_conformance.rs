@@ -44,6 +44,7 @@ macro_rules! __map_conformance_every_case {
             a_transactions_reads_see_its_own_writes,
             a_put_a_clear_and_a_put_to_one_map_leave_the_last,
             map_writes_land_with_the_transactions_entity_records_or_not_at_all,
+            history_snapshots_commit_and_evict_with_their_markers,
             a_state_set_after_a_map_call_is_refused,
             a_dropped_transaction_lands_none_of_its_map_writes,
             a_poisoned_transaction_fails_every_later_call_and_its_commit,

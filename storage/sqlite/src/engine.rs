@@ -383,7 +383,7 @@ impl StorageEngine for SqliteStorageEngine {
         query::Query::prepare(self, selection).await?.states(self).await
     }
 
-    async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
+    async fn get_attested_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
         if event_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -1117,7 +1117,7 @@ mod tests {
             transaction.set_state(expected_head, state).await?;
         }
         assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
-        let mut stored = engine.get_events(events.iter().map(|event| event.payload.id()).collect()).await?;
+        let mut stored = engine.get_attested_events(events.iter().map(|event| event.payload.id()).collect()).await?;
         stored.sort_by_key(|event| event.payload.id());
         events.sort_by_key(|event| event.payload.id());
         assert_eq!(stored, events, "the stored events read back unchanged, generation included");

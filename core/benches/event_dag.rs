@@ -30,6 +30,8 @@ use ankurah_proto::{Attested, AuthorId, Clock, EntityId, Event, EventBody, Event
 use async_trait::async_trait;
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 
+mod skip_links;
+
 // ============================================================================
 // In-memory event source and deterministic DAG generators
 // ============================================================================
@@ -355,5 +357,5 @@ fn bench_toposort(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_compare, bench_layers, bench_clock, bench_toposort);
+criterion_group!(benches, bench_compare, bench_layers, bench_clock, bench_toposort, skip_links::bench);
 criterion_main!(benches);

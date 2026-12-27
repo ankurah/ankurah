@@ -436,6 +436,37 @@ async fn test_event_bridge_respects_read_policy_on_send() -> Result<()> {
 }
 
 #[tokio::test]
+async fn history_snapshots_and_links_cannot_skip_a_denied_ancestor() -> Result<()> {
+    use ankurah::{error::RetrievalError, HistoryConfig};
+    use std::num::NonZeroU32;
+
+    let agent = BridgePolicyAgent::new();
+    let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
+    let ctx = node.context_async(DEFAULT_CONTEXT).await?;
+    node.set_history_config(HistoryConfig { snapshot_interval: NonZeroU32::new(2), skip_intervals: vec![NonZeroU32::new(2).unwrap()] });
+    let trx = ctx.begin();
+    let id = trx.create(&Pet { name: "history".into(), age: "1".into() }).await?.id();
+    trx.commit().await?;
+    let pet = ctx.get::<Pet>(id).await?;
+    for age in ["2", "3", "4"] {
+        let trx = ctx.begin();
+        pet.edit(&trx)?.age()?.replace(age)?;
+        let event = trx.commit_and_return_events().await?.remove(0);
+        if age == "3" {
+            agent.deny_read_events.lock().unwrap().insert(event.id());
+        } else if age == "4" {
+            let metadata = node.storage.get_events(vec![event.id()]).await?.remove(0).metadata;
+            assert!(metadata.has_snapshot);
+            assert_eq!(metadata.skip_links[0].generation, 2);
+        }
+    }
+    let history = pet.history();
+    assert!(matches!(history.current().await?.unwrap().get::<Pet>().await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(history.genesis().await, Err(RetrievalError::AccessDenied(_))));
+    Ok(())
+}
+
+#[tokio::test]
 async fn history_checks_event_access_on_the_peer_and_in_the_local_cache() -> Result<()> {
     use ankurah::error::RetrievalError;
 

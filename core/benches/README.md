@@ -47,6 +47,9 @@ cargo bench -p ankurah-core --features bench-internals --bench event_dag -- comp
 
 criterion writes HTML reports and raw estimates under `target/criterion/`.
 
+For the opt-in comparison experiment, see [Skip links on divergent histories](SKIP_LINKS.md).
+The experiment runs only with `ANKURAH_SKIP_LINKS=1` so the normal suite keeps its original workload.
+
 ### The `bench-internals` feature
 
 `event_dag` (and the specific compare / relation / accumulator / ordering items

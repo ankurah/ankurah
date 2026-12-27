@@ -536,7 +536,7 @@ async fn snapshot_retry_does_not_notify_for_events_a_concurrent_commit_already_a
     assert!(matches!(observed.try_recv(), Err(mpsc::TryRecvError::Empty)));
     assert_eq!(fixture.entity.to_state()?, snapshot);
     assert_eq!(fixture.storage.get_state(fixture.entity.id()).await?.payload.state, snapshot);
-    assert_eq!(fixture.storage.get_events(vec![incoming.id()]).await?, vec![Attested::from(incoming)]);
+    assert_eq!(fixture.storage.get_attested_events(vec![incoming.id()]).await?, vec![Attested::from(incoming)]);
     Ok(())
 }
 
@@ -643,7 +643,7 @@ async fn state_and_event_persists_payloads_for_an_already_adopted_snapshot() -> 
     let (notifications, observed) = mpsc::channel();
     let _listener = fixture.entity.broadcast().reference().listen(notifications);
     fixture.deliver(EventIngress::StateAndEvent, vec![incoming.clone()]).await?;
-    assert_eq!(fixture.storage.get_events(vec![incoming.id()]).await?, vec![Attested::from(incoming)]);
+    assert_eq!(fixture.storage.get_attested_events(vec![incoming.id()]).await?, vec![Attested::from(incoming)]);
     assert_eq!(fixture.entity.to_state()?, snapshot);
     assert_eq!(fixture.storage.get_state(fixture.entity.id()).await?.payload.state, snapshot);
     assert!(matches!(observed.try_recv(), Err(mpsc::TryRecvError::Empty)));
