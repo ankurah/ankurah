@@ -155,13 +155,9 @@ fn offline(c: &mut Criterion) {
     ];
     if std::env::var_os("ANKURAH_OFFLINE_TRAFFIC").is_some() {
         for (name, w) in workloads {
-            let traffic = traffic::Traffic::default();
             runtime.block_on(async {
-                tokio::time::timeout(Duration::from_secs(60), scenario(w, async |a, b| traffic.connect(a, b).await))
-                    .await
-                    .expect("traffic probe stalled");
+                tokio::time::timeout(Duration::from_secs(60), traffic::measure(name, w)).await.expect("traffic probe stalled");
             });
-            traffic.report(name);
         }
         return;
     }

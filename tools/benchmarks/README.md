@@ -61,7 +61,7 @@ and assertions about heads and each writer's field are outside the timer.
 | `weekend_same_note` | Desktop makes 100 edits and laptop makes 10 on the same note |
 | `weekend_shared_prefix` | Same edits after 100 additional edits before the laptop's first fetch |
 | `weekend_separate_notes` | The same 100 and 10 edits on different notes |
-| `intermittent` | Five disconnects with three desktop edits and one mobile edit each, reporting total recovery time |
+| `intermittent` | Five disconnects with three desktop edits and one laptop edit each, reporting total recovery time |
 | `three_writers` | Desktop, laptop and phone each make 10 edits on one note |
 
 ```sh
@@ -72,8 +72,10 @@ ANKURAH_OFFLINE_TRAFFIC=1 cargo bench --locked -p ankurah-tests --bench offline_
 The second command runs an untimed diagnostic sender. It counts requests,
 responses and serialized `NodeMessage` bytes in both directions during reconnect,
 including background requests. Presence exchange and transport framing are
-excluded. A repeat is an event previously sent to the same recipient in a
-fetch bridge during that run. Requests may overlap. These cases measure the
+excluded. Bridge and state counts cover fetch responses only. A repeat is an
+event previously sent to the same recipient in a fetch bridge during that run.
+The probe uses the same bounded queues and concurrent handling as the local
+connector. Requests may overlap. These cases measure the
 current app-managed outbox on loopback, with no simulated network latency or
 automatic durable replication.
 
