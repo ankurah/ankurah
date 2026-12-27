@@ -133,6 +133,9 @@ impl EntityView {
 
     pub fn id(&self) -> EntityId { self.entity().id() }
 
+    /// Follow this entity's history through the view's context.
+    pub fn history(&self) -> super::EntityHistoryView { self.0.history() }
+
     pub fn track(&self) { CurrentObserver::track(self); }
 
     pub fn memberships(&self) -> BTreeSet<ComponentId> {

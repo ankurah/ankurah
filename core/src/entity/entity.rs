@@ -1,4 +1,4 @@
-use super::{proxy::EntityProxy, set::Registration, state::EntityState, EntityAndContext, LocalTrxEntity};
+use super::{proxy::EntityProxy, set::Registration, state::EntityState, EntityAndContext, EntityHistoryView, LocalTrxEntity};
 use crate::{
     component::Views,
     context::Context,
@@ -12,14 +12,26 @@ use ankurah_signals::broadcast::Broadcast;
 use std::{collections::BTreeSet, sync::Arc};
 
 /// A replicated object's identity, properties, and model memberships.
-/// Reads either the node's resident instance or a transaction proxy that follows commit or rollback.
+/// Reads the resident instance, a transaction proxy, or a read-only snapshot.
 #[derive(Debug, Clone)]
 pub struct Entity(Handle);
 
 #[derive(Debug, Clone)]
 enum Handle {
     Resident(Arc<EntityInner>),
-    Proxy(Arc<EntityProxy>),
+    /// Use a proxy when a transaction view must follow its entity through commit or rollback.
+    /// Commit redirects the view from the transaction's working state to the resident entity.
+    /// Rollback restores the resident for an edit or invalidates the view for a new entity.
+    TrxProxy(Arc<EntityProxy>),
+    /// A fixed version, independent of the resident registry and any transaction.
+    ReadOnlySnapshot(Arc<SnapshotInner>),
+}
+
+#[derive(Debug)]
+struct SnapshotInner {
+    id: EntityId,
+    state: EntityState,
+    node_epoch: NodeEpoch,
 }
 
 impl Entity {
@@ -27,21 +39,28 @@ impl Entity {
     /// Reads through this handle observe subsequent updates to the resident.
     pub(crate) fn from_resident(entity: Arc<EntityInner>) -> Self { Self(Handle::Resident(entity)) }
 
-    pub(super) fn from_proxy(proxy: Arc<EntityProxy>) -> Self { Self(Handle::Proxy(proxy)) }
+    pub(super) fn from_proxy(proxy: Arc<EntityProxy>) -> Self { Self(Handle::TrxProxy(proxy)) }
+
+    /// Take ownership of an isolated state that will never be published or edited.
+    pub(super) fn from_snapshot(id: EntityId, state: EntityState, node_epoch: NodeEpoch) -> Self {
+        Self(Handle::ReadOnlySnapshot(Arc::new(SnapshotInner { id, state, node_epoch })))
+    }
 
     /// Freezes a pending creation's genesis on first demand.
     pub fn id(&self) -> EntityId {
         // FIXME: A rolled-back creation still reports an id, though no entity with that id exists.
         match &self.0 {
             Handle::Resident(entity) => entity.id,
-            Handle::Proxy(proxy) => proxy.id(),
+            Handle::TrxProxy(proxy) => proxy.id(),
+            Handle::ReadOnlySnapshot(snapshot) => snapshot.id,
         }
     }
 
     pub fn node_epoch(&self) -> NodeEpoch {
         match &self.0 {
             Handle::Resident(entity) => entity.node_epoch(),
-            Handle::Proxy(proxy) => proxy.node_epoch,
+            Handle::TrxProxy(proxy) => proxy.node_epoch,
+            Handle::ReadOnlySnapshot(snapshot) => snapshot.node_epoch,
         }
     }
 
@@ -54,6 +73,10 @@ impl Entity {
 
     /// A rolled-back creation has no history, so its head is empty.
     pub fn head(&self) -> Clock { self.with_state(EntityState::head).unwrap_or_default() }
+
+    /// Follow committed history through the supplied context. A new entity's
+    /// history is empty until commit, even if it already has an ID.
+    pub fn history(&self, context: &Context) -> EntityHistoryView { EntityHistoryView::new(self, context) }
 
     /// Component memberships visible through this handle, including transaction-local additions.
     /// A rolled-back creation has none.
@@ -92,7 +115,7 @@ impl Entity {
         self.with_state(|state| state.value(property))
     }
 
-    /// Read a backend's property value through the resident entity or this view's transaction proxy.
+    /// Read a backend's property value from this handle's state.
     pub fn read_property(&self, backend: &str, property: &PropertyId) -> Result<Option<Value>, PropertyAccessError> {
         self.with_state(|state| state.read_property(backend, property))
     }
@@ -110,29 +133,37 @@ impl Entity {
     pub fn broadcast(&self) -> &Broadcast {
         match &self.0 {
             Handle::Resident(entity) => &entity.state.broadcast,
-            Handle::Proxy(proxy) => &proxy.broadcast,
+            Handle::TrxProxy(proxy) => &proxy.broadcast,
+            Handle::ReadOnlySnapshot(snapshot) => &snapshot.state.broadcast,
         }
     }
 
     pub(super) fn with_state<T>(&self, read: impl FnOnce(&EntityState) -> T) -> Result<T, PropertyAccessError> {
         match &self.0 {
             Handle::Resident(entity) => Ok(read(&entity.state)),
-            Handle::Proxy(proxy) => proxy.with_state(read),
+            Handle::TrxProxy(proxy) => proxy.with_state(read),
+            Handle::ReadOnlySnapshot(snapshot) => Ok(read(&snapshot.state)),
         }
     }
 
     pub(crate) fn local_trx_entity(&self) -> Option<LocalTrxEntity> {
         match &self.0 {
-            Handle::Proxy(proxy) => proxy.local_trx_entity(),
-            Handle::Resident(_) => None,
+            Handle::TrxProxy(proxy) => proxy.local_trx_entity(),
+            Handle::Resident(_) | Handle::ReadOnlySnapshot(_) => None,
         }
     }
 
-    /// The committed entity this handle reads; fails while it reads uncommitted state or after its creation rolled back.
+    pub(super) fn trx_proxy(&self) -> Option<&Arc<EntityProxy>> {
+        let Handle::TrxProxy(proxy) = &self.0 else { return None };
+        Some(proxy)
+    }
+
+    /// Only a resident or a proxy redirected to one can supply a committed entity for editing.
     pub(crate) fn resident(&self) -> Result<Arc<EntityInner>, PropertyAccessError> {
         match &self.0 {
             Handle::Resident(entity) => Ok(entity.clone()),
-            Handle::Proxy(proxy) => proxy.resident(),
+            Handle::TrxProxy(proxy) => proxy.resident(),
+            Handle::ReadOnlySnapshot(_) => Err(PropertyAccessError::ReadOnlySnapshot),
         }
     }
 }
@@ -141,7 +172,8 @@ impl PartialEq for Entity {
     fn eq(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (Handle::Resident(a), Handle::Resident(b)) => Arc::ptr_eq(a, b),
-            (Handle::Proxy(a), Handle::Proxy(b)) => Arc::ptr_eq(a, b),
+            (Handle::TrxProxy(a), Handle::TrxProxy(b)) => Arc::ptr_eq(a, b),
+            (Handle::ReadOnlySnapshot(a), Handle::ReadOnlySnapshot(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -152,7 +184,8 @@ impl std::fmt::Display for Entity {
         // Formatting must neither freeze a pending genesis nor panic for a creation rolled back before it had an ID.
         let id = match &self.0 {
             Handle::Resident(entity) => Some(entity.id),
-            Handle::Proxy(proxy) => proxy.assigned_id(),
+            Handle::TrxProxy(proxy) => proxy.assigned_id(),
+            Handle::ReadOnlySnapshot(snapshot) => Some(snapshot.id),
         };
         match id {
             Some(id) => write!(f, "Entity({} {:#})", id.to_base64_short(), self.head()),

@@ -30,8 +30,9 @@ pub(crate) trait SchemaResolver: Send + Sync {
         Ok(())
     }
 
-    /// Check node ownership and any required component membership without registration or network access.
-    fn check_edit_model(&self, schema: Option<&'static ComponentStructDescriptor>, entity: &Entity) -> Result<(), RetrievalError>;
+    /// Check that the entity and context come from the same node instance.
+    /// If a schema is supplied, also check component membership against the local catalog.
+    fn check_same_node(&self, schema: Option<&'static ComponentStructDescriptor>, entity: &Entity) -> Result<(), RetrievalError>;
 
     /// Register a query's components, resolve its selection, and preflight policy for each additional
     /// component the selection names. Read-policy filtering is applied separately.
@@ -136,11 +137,11 @@ where
         ensure_registered(node.as_ref(), &self.auth, schema).await
     }
 
-    fn check_edit_model(&self, schema: Option<&'static ComponentStructDescriptor>, entity: &Entity) -> Result<(), RetrievalError> {
-        let node = self.node.upgrade()?;
-        let epoch = node.entities.node_epoch();
+    fn check_same_node(&self, schema: Option<&'static ComponentStructDescriptor>, entity: &Entity) -> Result<(), RetrievalError> {
+        let epoch = self.node.epoch();
         entity.check_epoch(epoch)?;
         let Some(schema) = schema else { return Ok(()) };
+        let node = self.node.upgrade()?;
         let model = schema.bind_local(&node.catalog, epoch)?;
         if !entity.has_membership(&model) {
             return Err(RetrievalError::MissingComponent { entity_id: entity.id(), model_id: model });

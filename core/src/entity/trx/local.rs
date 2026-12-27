@@ -189,7 +189,7 @@ impl LocalTrxEntityInner {
         }
     }
 
-    fn upstream(&self) -> Option<&Arc<EntityInner>> {
+    pub(in crate::entity) fn upstream(&self) -> Option<&Arc<EntityInner>> {
         match &self.origin {
             Origin::Pending { .. } => None,
             Origin::Mut { upstream } => Some(upstream),

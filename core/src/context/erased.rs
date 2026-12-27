@@ -2,9 +2,9 @@ use crate::internal::prelude::*;
 use crate::reactor::LocalEntitySource;
 use crate::{error::NodeDropped, node::NodeErased};
 use ankql::ast::{Parsed, Resolved, Selection};
-use ankurah_proto::Event;
+use ankurah_proto::{Attested, Event, EventId};
 use async_trait::async_trait;
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use super::SchemaResolver;
 
@@ -30,6 +30,9 @@ pub(crate) trait DynContextInner: LocalEntitySource {
 
     /// Retrieve an entity and enforce this context's read policy.
     async fn get_entity(&self, id: proto::EntityId, cached: bool) -> Result<Entity, RetrievalError>;
+
+    /// Read the requested events under this context's policy, fetching only missing IDs from a peer.
+    async fn get_events(&self, ids: BTreeSet<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError>;
 
     /// Fetch a resolved selection with this context's read restrictions.
     /// Shared by `Context::fetch` and livequery gap filling.
