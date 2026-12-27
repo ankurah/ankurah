@@ -1,8 +1,10 @@
 use super::{proxy::EntityProxy, Entity};
+use crate::storage::{EventMetadata, StoredEvent};
 use crate::{context::Context, error::RetrievalError, event_dag::ordering::topo_sort_events, schema::NodeEpoch};
 use ankurah_proto::{Attested, Clock, EntityId, Event, EventId, EventStructureError};
 use ankurah_signals::{broadcast::Broadcast, CurrentObserver, Get, Listener, ListenerGuard, Peek, Signal, Subscribe, SubscriptionGuard};
-use futures::{stream, stream::BoxStream, StreamExt, TryStreamExt};
+use futures::{stream, stream::BoxStream, StreamExt};
+use smallvec::SmallVec;
 use std::{
     collections::{BTreeMap, BTreeSet},
     future::Future,
@@ -51,8 +53,7 @@ mod replay;
 ///
 /// ```
 /// # use ankurah_core::entity::EntityView;
-/// use ankurah_core::{entity::HistoryLayer, error::RetrievalError, signals::CallbackObserver, task};
-/// use std::sync::Arc;
+/// use ankurah_core::{entity::HistoryLayer, error::RetrievalError};
 ///
 /// async fn visit(layer: HistoryLayer) -> Result<(), RetrievalError> {
 ///     for branch in layer.branches().await? {
@@ -119,6 +120,7 @@ struct Layer {
     // Includes shallower tips, even when this step only visits a deeper branch.
     frontier: Clock,
     events: Vec<Attested<Event>>,
+    metadata: SmallVec<[EventMetadata; 1]>,
     // Reuse a predecessor the caller still holds without retaining the whole walk.
     previous: Mutex<Weak<Layer>>,
     snapshot: OnceCell<Entity>,
@@ -177,11 +179,12 @@ impl EntityHistoryView {
 
     /// Find the original creation event with its stored attestations, which may be empty.
     pub async fn genesis(&self) -> Result<Attested<Event>, RetrievalError> {
-        let mut layers = self.layers();
-        while let Some(layer) = layers.try_next().await? {
+        let mut current = self.current().await?;
+        while let Some(layer) = current {
             if let Some(genesis) = layer.events().iter().find(|event| event.payload.is_entity_create()) {
                 return Ok(genesis.clone());
             }
+            current = layer.toward_genesis().await?;
         }
         Err(RetrievalError::InvalidState("entity history has no genesis".into()))
     }
@@ -193,9 +196,9 @@ impl HistoryReader {
         Ok(Self { context: context.clone(), id: entity.id(), epoch: entity.node_epoch() })
     }
 
-    async fn read(&self, generation: u32, ids: BTreeSet<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
+    async fn read(&self, generation: u32, ids: BTreeSet<EventId>) -> Result<Vec<StoredEvent>, RetrievalError> {
         let events = self.context.0.get_events(ids).await?;
-        for event in &events {
+        for StoredEvent { event, .. } in &events {
             if event.payload.entity_id != self.id {
                 return Err(RetrievalError::InvalidState("unexpected entity in event history".into()));
             }
@@ -215,14 +218,14 @@ impl HistoryReader {
         let mut events = Vec::new();
         while !pending.is_empty() {
             let batch = self.read(u32::MAX, std::mem::take(&mut pending)).await?;
-            for event in &batch {
+            for StoredEvent { event, .. } in &batch {
                 for (generation, id) in &event.payload.parent {
                     if *generation == u32::MAX && seen.insert(id.clone()) {
                         pending.insert(id.clone());
                     }
                 }
             }
-            events.extend(batch);
+            events.extend(batch.into_iter().map(|record| record.event));
         }
         let mut depths = BTreeMap::new();
         for event in topo_sort_events(events)? {
@@ -265,6 +268,34 @@ impl HistoryLayer {
     /// Stable across walks. The complete frontier distinguishes layers that display
     /// the same events but include different changes on a shorter branch.
     pub fn key(&self) -> &[(u32, EventId)] { self.0.frontier.entries() }
+
+    // A single displayed event can still have a concurrent, shallower tip.
+    // Only a singleton frontier has a complete state under one event ID.
+    fn singleton(&self) -> Option<(&Event, &EventMetadata)> {
+        if self.0.frontier.len() != 1 || self.0.saturated.is_some() {
+            return None;
+        }
+        Some((&self.0.events[0].payload, &self.0.metadata[0]))
+    }
+
+    // Ordinary iteration and forward replay need the intervening events.
+    // Only a search for genesis can jump straight past them.
+    async fn toward_genesis(&self) -> Result<Option<Self>, RetrievalError> {
+        let Some((event, metadata)) = self.singleton() else { return self.previous().await };
+        let link = metadata
+            .skip_links
+            .iter()
+            .filter(|link| link.generation > 0 && link.generation < event.generation())
+            .min_by_key(|link| link.generation);
+        if let Some(link) = link {
+            let target = Clock::new(vec![(link.generation, link.event_id.clone())])?;
+            match Self::load(&self.0.reader, target, None).await {
+                Err(RetrievalError::EventNotFound(_)) => {}
+                result => return result,
+            }
+        }
+        self.previous().await
+    }
 
     /// Step back one generation together, preserving tips on shorter branches.
     /// At genesis there is no predecessor.
@@ -314,7 +345,7 @@ impl HistoryLayer {
             }
         }
         while let Some(((generation, _), ids)) = pending.pop_last() {
-            for event in self.0.reader.read(generation, ids).await? {
+            for StoredEvent { event, .. } in self.0.reader.read(generation, ids).await? {
                 for parent in &event.payload.parent {
                     let (claimed, id) = parent;
                     if let Some(known) = frontier.generation_of(id) {
@@ -339,8 +370,14 @@ impl HistoryLayer {
             return Ok(vec![self.clone()]);
         }
         // The deepest events are already here. Batch only the missing shorter tips.
-        let mut events = self.events().to_vec();
-        let present: BTreeSet<_> = events.iter().map(|event| event.payload.id()).collect();
+        let mut events: Vec<_> = self
+            .events()
+            .iter()
+            .cloned()
+            .zip(self.0.metadata.iter().cloned())
+            .map(|(event, metadata)| StoredEvent { event, metadata })
+            .collect();
+        let present: BTreeSet<_> = self.events().iter().map(|event| event.payload.id()).collect();
         let mut missing = BTreeMap::<u32, BTreeSet<_>>::new();
         for (generation, id) in &self.0.frontier {
             if !present.contains(id) {
@@ -352,7 +389,11 @@ impl HistoryLayer {
         }
         Ok(events
             .into_iter()
-            .map(|event| Self::new(&self.0.reader, Clock::singleton(&event.payload), vec![event], self.0.saturated.clone()))
+            .map(|record| {
+                let frontier = Clock::singleton(&record.event.payload);
+                let saturated = if record.event.payload.generation() == u32::MAX { self.0.saturated.clone() } else { None };
+                Self::new(&self.0.reader, frontier, vec![record], saturated)
+            })
             .collect())
     }
 
@@ -378,13 +419,17 @@ impl HistoryLayer {
         Ok(Some(Self::new(reader, frontier, events, saturated)))
     }
 
-    fn new(
-        reader: &HistoryReader,
-        frontier: Clock,
-        events: Vec<Attested<Event>>,
-        saturated: Option<Arc<BTreeMap<EventId, usize>>>,
-    ) -> Self {
-        Self(Arc::new(Layer { reader: reader.clone(), frontier, events, previous: Mutex::default(), snapshot: OnceCell::new(), saturated }))
+    fn new(reader: &HistoryReader, frontier: Clock, records: Vec<StoredEvent>, saturated: Option<Arc<BTreeMap<EventId, usize>>>) -> Self {
+        let (events, metadata) = records.into_iter().map(|record| (record.event, record.metadata)).unzip();
+        Self(Arc::new(Layer {
+            reader: reader.clone(),
+            frontier,
+            events,
+            metadata,
+            previous: Mutex::default(),
+            snapshot: OnceCell::new(),
+            saturated,
+        }))
     }
 }
 

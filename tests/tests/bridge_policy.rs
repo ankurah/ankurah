@@ -113,6 +113,7 @@ struct BridgePolicyAgent {
     deny_read_events: Arc<Mutex<HashSet<EventId>>>,
     deny_reads: Arc<AtomicBool>,
     deny_read_states: Arc<Mutex<HashSet<proto::EntityId>>>,
+    allow_all_events: bool,
 }
 
 impl BridgePolicyAgent {
@@ -122,6 +123,7 @@ impl BridgePolicyAgent {
             deny_read_events: Arc::new(Mutex::new(HashSet::new())),
             deny_reads: Arc::new(AtomicBool::new(false)),
             deny_read_states: Arc::new(Mutex::new(HashSet::new())),
+            allow_all_events: false,
         }
     }
 
@@ -217,6 +219,8 @@ impl PolicyAgent for BridgePolicyAgent {
             .map(|(id, _)| (**id, AccessDenied::ByPolicy("state read denied by test agent")))
             .collect()
     }
+
+    fn unrestricted_history(&self) -> bool { self.allow_all_events }
 
     fn check_read_event<C>(&self, _data: &C, event: &Attested<proto::Event>) -> Result<(), AccessDenied>
     where C: Iterable<Self::ContextData> {
@@ -432,6 +436,66 @@ async fn test_event_bridge_respects_read_policy_on_send() -> Result<()> {
     let _ = open_id;
     assert_eq!(initial[0].age().unwrap(), "1", "the resident view remains at its last verified state");
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn deferred_snapshot_reads_recheck_entity_access_and_respect_reset() -> Result<()> {
+    use ankurah::{error::RetrievalError, HistoryConfig};
+    use std::num::NonZeroU32;
+
+    let agent = BridgePolicyAgent { allow_all_events: true, ..BridgePolicyAgent::new() };
+    let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
+    let ctx = node.context_async(DEFAULT_CONTEXT).await?;
+    node.set_history_config(HistoryConfig { snapshot_interval: NonZeroU32::new(2), skip_intervals: vec![] });
+    let trx = ctx.begin();
+    let id = trx.create(&Pet { name: "history".into(), age: "1".into() }).await?.id();
+    trx.commit().await?;
+    let pet = ctx.get::<Pet>(id).await?;
+    let trx = ctx.begin();
+    pet.edit(&trx)?.age()?.replace("2")?;
+    let event = trx.commit_and_return_events().await?.remove(0);
+    assert!(node.storage.get_snapshot(&event.id()).await?.is_some());
+    let layer = pet.history().current().await?.unwrap();
+    agent.deny_read_states.lock().unwrap().insert(id);
+    assert!(matches!(layer.get::<Pet>().await, Err(RetrievalError::AccessDenied(_))));
+    agent.deny_read_states.lock().unwrap().remove(&id);
+    assert_eq!(layer.get::<Pet>().await?.age()?, "2");
+
+    let deferred = pet.history().current().await?.unwrap();
+    node.reset().await?;
+    assert!(matches!(deferred.get::<Pet>().await, Err(RetrievalError::NodeHalted(_))));
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_snapshots_and_links_cannot_skip_a_denied_ancestor() -> Result<()> {
+    use ankurah::{error::RetrievalError, HistoryConfig};
+    use std::num::NonZeroU32;
+
+    let agent = BridgePolicyAgent::new();
+    let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), agent.clone());
+    let ctx = node.context_async(DEFAULT_CONTEXT).await?;
+    node.set_history_config(HistoryConfig { snapshot_interval: NonZeroU32::new(2), skip_intervals: vec![NonZeroU32::new(2).unwrap()] });
+    let trx = ctx.begin();
+    let id = trx.create(&Pet { name: "history".into(), age: "1".into() }).await?.id();
+    trx.commit().await?;
+    let pet = ctx.get::<Pet>(id).await?;
+    for age in ["2", "3", "4"] {
+        let trx = ctx.begin();
+        pet.edit(&trx)?.age()?.replace(age)?;
+        let event = trx.commit_and_return_events().await?.remove(0);
+        if age == "3" {
+            agent.deny_read_events.lock().unwrap().insert(event.id());
+        } else if age == "4" {
+            let metadata = node.storage.get_events(vec![event.id()]).await?.remove(0).metadata;
+            assert!(metadata.has_snapshot);
+            assert_eq!(metadata.skip_links[0].generation, 2);
+        }
+    }
+    let history = pet.history();
+    assert!(matches!(history.current().await?.unwrap().get::<Pet>().await, Err(RetrievalError::AccessDenied(_))));
+    assert!(matches!(history.genesis().await, Err(RetrievalError::AccessDenied(_))));
     Ok(())
 }
 

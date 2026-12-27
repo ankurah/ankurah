@@ -14,6 +14,7 @@ pub(crate) struct RemoteTransaction<'a, SE: StorageEngine + 'static, PA: PolicyA
     node: &'a Node<SE, PA>,
     policy: &'a ContextPolicy<'a, PA, C>,
     storage: SE::Transaction<'a>,
+    history: crate::node::HistoryWrites,
     reactor_trx: ReactorTransaction<'a>,
     entities: TransactionEntities,
     state_getter: LocalStateGetter<SE>,
@@ -37,6 +38,7 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
             node,
             policy,
             storage: node.storage.transaction(),
+            history: node.history_writes(),
             reactor_trx: node.reactor.transaction(),
             entities: TransactionEntities { entries: IndexMap::new() },
             state_getter: LocalStateGetter::new(node.storage.clone()),
@@ -84,7 +86,9 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
         self.storage.add_events(std::slice::from_ref(&event)).await?;
         let state = EntityState { entity_id: entity.id(), state: entity.to_state()? };
         let attestation = self.policy.attest_state(self.node, &state);
-        self.storage.set_state(&expected_head, &Attested::opt(state, attestation)).await?;
+        let state = Attested::opt(state, attestation);
+        self.storage.set_state(&expected_head, &state).await?;
+        self.history.record(&expected_head, state.payload, std::slice::from_ref(&event));
         self.failed = false;
         Ok(())
     }
@@ -104,6 +108,7 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
             return Err(MutationError::TransactionFailed);
         }
         let publication = self.node.commit_publication_lock.lock().await;
+        self.history.write(&mut self.storage).await?;
         self.storage.commit().await?.committed()?;
         // Tests widen the window between the storage commit and the publication, in which a read
         // may load what was committed (tests/tests/publication_window.rs).
@@ -132,6 +137,7 @@ impl<'a, SE: StorageEngine + 'static, PA: PolicyAgent, C: Signal + Peek<Vec<PA::
             return Err(MutationError::TransactionFailed);
         }
         let publication = self.node.commit_publication_lock.lock().await;
+        self.history.write(&mut self.storage).await?;
         self.storage.commit().await?.committed()?;
         // Tests widen the window between the storage commit and the publication, in which a read
         // may load what was committed (tests/tests/publication_window.rs).

@@ -5,6 +5,8 @@ use std::ops::Bound;
 
 /// The name of an ordered map from bytes to bytes.
 /// Maps need no explicit creation; an unwritten map is empty.
+/// Core reserves the `ankurah/history/` prefix for local history data.
+/// The sync adapter uses `t` and the binary prefixes `r` and `l` followed by an eight-byte incarnation.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MapId(Vec<u8>);
 

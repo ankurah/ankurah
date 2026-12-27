@@ -173,7 +173,7 @@ impl NodeApplier {
         let missing: std::collections::BTreeSet<_> =
             events.iter().flat_map(|event| event.payload.parent.ids()).filter(|id| !generations.contains_key(*id)).cloned().collect();
         if !missing.is_empty() {
-            for event in node.storage.get_events(missing.into_iter().collect()).await? {
+            for event in node.storage.get_attested_events(missing.into_iter().collect()).await? {
                 generations.insert(event.payload.id(), event.payload.generation());
                 // Publication or a retry can reuse these local reads.
                 event_getter.stage_event(event.payload);
@@ -304,10 +304,16 @@ impl NodeApplier {
             candidate.apply_events(event_getter, &mut events, |_| Ok(None)).await?;
             let state = proto::EntityState { entity_id, state: candidate.to_state()? };
             let attestation = node.policy_agent.attest_state(node, &state);
+            let state = Attested::opt(state, attestation);
             let mut storage_trx = node.storage.transaction();
-            storage_trx.set_state(&expected_head, &Attested::opt(state, attestation)).await?;
+            storage_trx.set_state(&expected_head, &state).await?;
             storage_trx.add_events(&events).await?;
+            // Only the final state of the replayed batch is available here.
+            // A state supplied directly by a peer never seeds local history.
+            let mut history = node.history_writes();
+            history.record(&expected_head, state.payload, &events);
             let _publication = node.commit_publication_lock.lock().await;
+            history.write(&mut storage_trx).await?;
             storage_trx.commit().await?.committed()?;
             let change = candidate.commit(&node.entities, event_getter, false).await?;
             if !change.events().is_empty() {

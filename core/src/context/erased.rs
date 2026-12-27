@@ -1,8 +1,9 @@
 use crate::internal::prelude::*;
 use crate::reactor::LocalEntitySource;
+use crate::storage::StoredEvent;
 use crate::{error::NodeDropped, node::NodeErased};
 use ankql::ast::{Parsed, Resolved, Selection};
-use ankurah_proto::{Attested, Event, EventId};
+use ankurah_proto::{Event, EventId};
 use async_trait::async_trait;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -32,7 +33,10 @@ pub(crate) trait DynContextInner: LocalEntitySource {
     async fn get_entity(&self, id: proto::EntityId, cached: bool) -> Result<Entity, RetrievalError>;
 
     /// Read the requested events under this context's policy, fetching only missing IDs from a peer.
-    async fn get_events(&self, ids: BTreeSet<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError>;
+    async fn get_events(&self, ids: BTreeSet<EventId>) -> Result<Vec<StoredEvent>, RetrievalError>;
+
+    /// Only available when this context can read all the events represented by the snapshot.
+    async fn get_snapshot(&self, id: &EventId) -> Result<Option<proto::EntityState>, RetrievalError>;
 
     /// Fetch a resolved selection with this context's read restrictions.
     /// Shared by `Context::fetch` and livequery gap filling.

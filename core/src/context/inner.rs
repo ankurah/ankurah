@@ -2,7 +2,7 @@ use crate::internal::prelude::*;
 use crate::policy::ContextPolicy;
 use crate::reactor::LocalEntitySource;
 use crate::retrieval::CachedEventGetter;
-use crate::storage::StorageTransaction;
+use crate::storage::{StorageTransaction, StoredEvent};
 use crate::{error::NodeDropped, node::NodeErased};
 use ankql::ast::{Parsed, Resolved};
 use ankurah_derive::cancel_on_halt;
@@ -75,15 +75,37 @@ where
         Ok(entity)
     }
 
+    // A permissive local policy says nothing about an ephemeral node's peer.
+    // Agents with event-specific restrictions must check every ancestor.
+    fn can_skip_ancestors(&self, node: &Node<SE, PA>) -> bool {
+        node.durable && (matches!(self.auth, ContextAuth::Privileged) || node.policy_agent.unrestricted_history())
+    }
+
     #[cancel_on_halt(node)]
-    async fn get_events_with_node(
-        &self,
-        node: NodeRef<'_, SE, PA>,
-        ids: BTreeSet<EventId>,
-    ) -> Result<Vec<Attested<Event>>, RetrievalError> {
-        let mut events = node.storage.get_events(ids.iter().cloned().collect()).await?;
+    async fn get_snapshot_with_node(&self, node: NodeRef<'_, SE, PA>, id: &EventId) -> Result<Option<proto::EntityState>, RetrievalError> {
+        if !self.can_skip_ancestors(&node) {
+            return Ok(None);
+        }
+        let Some(snapshot) = node.storage.get_snapshot(id).await? else { return Ok(None) };
+        // A layer can outlive the permission that let us fetch its event.
+        let entity_id = snapshot.entity_id;
+        let states = crate::node::handler::entity_states(node.as_ref(), [entity_id]).await?;
+        let current = states.get(&entity_id).ok_or(RetrievalError::EntityNotFound(entity_id))?;
+        ContextPolicy::new(&node.policy_agent, self.auth.clone()).check_read(&entity_id, current)?;
+        Ok(Some(snapshot))
+    }
+
+    #[cancel_on_halt(node)]
+    async fn get_events_with_node(&self, node: NodeRef<'_, SE, PA>, ids: BTreeSet<EventId>) -> Result<Vec<StoredEvent>, RetrievalError> {
+        let requested = ids.iter().cloned().collect();
+        let mut events = if self.can_skip_ancestors(&node) {
+            node.storage.get_events(requested).await?
+        } else {
+            // Retain the per-event read checks for every ancestor, including on replay.
+            node.storage.get_attested_events(requested).await?.into_iter().map(StoredEvent::from).collect()
+        };
         let mut missing = ids;
-        let cached = events.len();
+        let mut fetched = Vec::new();
         let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
         let validate = |event: &Attested<Event>, missing: &mut BTreeSet<EventId>| -> Result<(), RetrievalError> {
             event.payload.validate_structure()?;
@@ -92,14 +114,14 @@ where
             }
             Ok(())
         };
-        for event in &events {
-            validate(event, &mut missing)?;
+        for record in &events {
+            validate(&record.event, &mut missing)?;
         }
         if let Some(first) = missing.first() {
             // TODO: Revisit which peer to fetch missing events from once we have configured peer relationships (local first).
             let peer = node.get_durable_peer_random().ok_or_else(|| RetrievalError::EventNotFound(first.clone()))?;
             let request = proto::NodeRequestBody::GetEvents { event_ids: missing.iter().cloned().collect() };
-            let fetched = match node.request(peer, &policy.credentials(), request).await? {
+            fetched = match node.request(peer, &policy.credentials(), request).await? {
                 proto::NodeResponseBody::GetEvents(events) => events,
                 proto::NodeResponseBody::Error(error) => return Err(RetrievalError::Other(error)),
                 _ => return Err(RetrievalError::Other("unexpected response to GetEvents".into())),
@@ -112,19 +134,20 @@ where
             if let Some(id) = missing.pop_first() {
                 return Err(RetrievalError::EventNotFound(id));
             }
-            events.extend(fetched);
         }
 
-        let states = crate::node::handler::entity_states(node.as_ref(), events.iter().map(|event| event.payload.entity_id)).await?;
-        for event in &events {
+        let all = events.iter().map(|record| &record.event).chain(&fetched);
+        let states = crate::node::handler::entity_states(node.as_ref(), all.clone().map(|event| event.payload.entity_id)).await?;
+        for event in all {
             let id = event.payload.entity_id;
             policy.check_read_event(event, states.get(&id).ok_or(RetrievalError::EntityNotFound(id))?)?;
         }
-        if events.len() > cached {
+        if !fetched.is_empty() {
             let _guard = node.lifecycle.guard()?;
             let mut transaction = node.storage.transaction();
-            transaction.add_events(&events[cached..]).await?;
+            transaction.add_events(&fetched).await?;
             transaction.commit().await?.committed()?;
+            events.extend(fetched.into_iter().map(StoredEvent::from));
         }
         Ok(events)
     }
@@ -202,8 +225,12 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
         self.get_entity_with_node(node, id, cached).await
     }
 
-    async fn get_events(&self, ids: BTreeSet<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
+    async fn get_events(&self, ids: BTreeSet<EventId>) -> Result<Vec<StoredEvent>, RetrievalError> {
         self.get_events_with_node(self.node.upgrade()?, ids).await
+    }
+
+    async fn get_snapshot(&self, id: &EventId) -> Result<Option<proto::EntityState>, RetrievalError> {
+        self.get_snapshot_with_node(self.node.upgrade()?, id).await
     }
 
     /// Fetch a resolved selection with this context's read restrictions.

@@ -290,7 +290,7 @@ impl StorageEngine for TestStorage {
         Ok(matching)
     }
 
-    async fn get_events(&self, ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
+    async fn get_attested_events(&self, ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
         let data = self.data.lock().unwrap();
         Ok(ids.into_iter().filter_map(|id| data.events.get(&id).cloned()).collect())
     }

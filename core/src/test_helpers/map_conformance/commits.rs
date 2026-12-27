@@ -46,6 +46,97 @@ pub async fn map_writes_land_with_the_transactions_entity_records_or_not_at_all<
     Ok(())
 }
 
+/// An interval due twice within a batch must see its own advancement.
+/// Other intervals can still refer to a head in an earlier transaction.
+pub async fn history_links_use_prior_commits_and_earlier_heads_in_the_same_batch<E: StorageEngine>(engine: &E) -> anyhow::Result<()> {
+    use crate::storage::{HistoryAnchor, SkipLink};
+    use ankurah_proto::{AuthorId, Event};
+    use std::num::NonZeroU32;
+
+    let (mut state, genesis) = entity!(1);
+    let entity_id = state.payload.entity_id;
+    let mut head = Clock::default();
+    let mut events = vec![genesis];
+    for generation in 2..=8 {
+        let parent = Clock::singleton(&events.last().unwrap().payload);
+        let event = Event::update(entity_id, parent, AuthorId::Unknown, Default::default());
+        assert_eq!(event.generation(), generation);
+        events.push(event.into());
+    }
+    let tip = |i: usize| SkipLink { event_id: events[i - 1].payload.id(), generation: i as u32 };
+    for batch in events.chunks(4) {
+        let mut tx = engine.transaction();
+        tx.add_events(batch).await?;
+        let mut anchors = Vec::new();
+        for event in batch {
+            state.payload.state.head = Clock::singleton(&event.payload);
+            tx.set_state(&head, &state).await?;
+            head = state.payload.state.head.clone();
+            let generation = event.payload.generation();
+            if generation % 2 == 0 {
+                let intervals = [2, 4].into_iter().filter(|n| generation % n == 0).filter_map(NonZeroU32::new).collect();
+                anchors.push(HistoryAnchor { entity_id, tip: tip(generation as usize), intervals });
+            }
+        }
+        tx.record_skip_links(&anchors).await?;
+        tx.commit().await?.committed()?;
+    }
+    for (i, expected) in [(2, vec![]), (4, vec![tip(2)]), (6, vec![tip(4)]), (8, vec![tip(6), tip(4)])] {
+        let record = engine.get_events(vec![tip(i).event_id]).await?.remove(0);
+        assert_eq!(record.metadata.skip_links, expected);
+        assert!(!record.metadata.has_snapshot);
+    }
+    engine.delete_all().await?;
+    let mut tx = engine.transaction();
+    tx.add_events(&events).await?;
+    tx.commit().await?.committed()?;
+    assert!(engine.get_events(vec![tip(8).event_id]).await?[0].metadata.skip_links.is_empty());
+    Ok(())
+}
+
+/// A snapshot, its marker, and unrelated values at the same key live in
+/// distinct maps. A failed commit can never leave just half a snapshot.
+pub async fn history_snapshots_commit_and_evict_with_their_markers<E: StorageEngine>(engine: &E) -> anyhow::Result<()> {
+    use crate::storage::{MapId, MapRead, MapRows, MapWrite};
+
+    let (state, event) = entity!(1);
+    let id = event.payload.id();
+    let key = id.as_bytes().to_vec();
+    let map = MapId::new("application/history/snapshots");
+    let mut trx = engine.transaction();
+    trx.add_events(std::slice::from_ref(&event)).await?;
+    trx.set_state(&Clock::default(), &state).await?;
+    trx.map_write(vec![MapWrite::Put { map: map.clone(), key: key.clone(), value: vec![42] }]).await?;
+    trx.set_snapshot(&event.payload, Some(&state.payload)).await?;
+    trx.commit().await?.committed()?;
+
+    let mut conflict = engine.transaction();
+    conflict.set_state(&Clock::default(), &state).await?;
+    conflict.set_snapshot(&event.payload, None).await?;
+    assert!(matches!(conflict.commit().await?, StorageCommitOutcome::Conflict { .. }));
+    let record = engine.get_events(vec![id.clone()]).await?.remove(0);
+    assert_eq!(record.event, event);
+    assert!(record.metadata.has_snapshot);
+    assert!(record.metadata.skip_links.is_empty());
+    assert_eq!(engine.get_snapshot(&id).await?.as_ref(), Some(&state.payload));
+
+    engine.set_snapshot(&event.payload, None).await?;
+    let record = engine.get_events(vec![id.clone()]).await?.remove(0);
+    assert_eq!(record.event, event);
+    assert!(!record.metadata.has_snapshot);
+    assert!(engine.get_snapshot(&id).await?.is_none());
+    assert_eq!(committed(engine, MapRead::Get { map, keys: vec![key] }).await?, MapRows::Got(vec![Some(vec![42])]));
+
+    let (other, _) = entity!(2);
+    assert!(engine.transaction().set_snapshot(&event.payload, Some(&other.payload)).await.is_err());
+    engine.set_snapshot(&event.payload, Some(&state.payload)).await?;
+    assert!(engine.get_events(vec![id.clone()]).await?[0].metadata.has_snapshot);
+    assert_eq!(engine.get_snapshot(&id).await?, Some(state.payload));
+    engine.delete_all().await?;
+    assert!(engine.get_snapshot(&id).await?.is_none());
+    Ok(())
+}
+
 /// A transaction sets its entity states before its first map call: one set
 /// after it is refused at once.
 pub async fn a_state_set_after_a_map_call_is_refused<E: StorageEngine>(engine: &E) -> anyhow::Result<()> {
@@ -148,7 +239,7 @@ pub async fn a_transaction_that_touches_no_map_commits_as_without_maps<E: Storag
     assert_eq!(result.entities, [CommittedEntityWrite { entity_id: id, canonical_changed: true }]);
     assert_eq!(engine.get_state(id).await?.payload, state.payload);
     assert_eq!(
-        engine.get_events(vec![event.payload.id()]).await?.into_iter().map(|event| event.payload).collect::<Vec<_>>(),
+        engine.get_attested_events(vec![event.payload.id()]).await?.into_iter().map(|event| event.payload).collect::<Vec<_>>(),
         [event.payload]
     );
 

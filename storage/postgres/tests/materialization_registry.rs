@@ -374,7 +374,7 @@ async fn events_and_states_rollback_together_on_write_failure() -> anyhow::Resul
         transaction.set_state(expected_head, state).await?;
     }
     assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
-    let mut stored = engine.get_events(events.iter().map(|event| event.payload.id()).collect()).await?;
+    let mut stored = engine.get_attested_events(events.iter().map(|event| event.payload.id()).collect()).await?;
     stored.sort_by_key(|event| event.payload.id());
     events.sort_by_key(|event| event.payload.id());
     assert_eq!(stored, events, "the stored events read back unchanged, generation included");

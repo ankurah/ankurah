@@ -254,7 +254,7 @@ async fn a_stored_update_event_reads_back_unchanged() -> anyhow::Result<()> {
     let mut transaction = engine.transaction();
     transaction.add_events(std::slice::from_ref(&event)).await?;
     assert!(matches!(transaction.commit().await?, StorageCommitOutcome::Committed(_)));
-    assert_eq!(engine.get_events(vec![event.payload.id()]).await?, vec![event]);
+    assert_eq!(engine.get_attested_events(vec![event.payload.id()]).await?, vec![event]);
 
     engine.db.close().await;
     IndexedDBStorageEngine::cleanup(&db_name).await?;

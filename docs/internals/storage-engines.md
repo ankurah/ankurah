@@ -1,10 +1,11 @@
 # Storage Engines
 
-Ankurah's storage boundary persists three different kinds of truth:
+Ankurah stores four kinds of records.
 
-1. immutable, model-independent events;
-2. one canonical state and causal head per entity; and
-3. model-specific materializations used for querying and indexing.
+1. Immutable, model-independent events
+2. One canonical state and causal head per entity
+3. Model-specific materializations used for querying and indexing
+4. Optional local history metadata and historical snapshots
 
 The boundary is the single `StorageEngine` trait in `core/src/storage.rs`.
 Physical tables, object stores, trees, index structures, name registries, and
@@ -39,7 +40,9 @@ The trait groups operations by semantic responsibility:
 | `transaction` | Return an engine-owned handle for one atomic storage transaction |
 | `get_state` / `get_states` | Read canonical state by `EntityId`, independent of model |
 | `fetch_states` | Query one model's materialized view and return the corresponding canonical states |
-| `get_events` / `dump_entity_events` | Read model-independent event history |
+| `get_attested_events` / `dump_entity_events` | Read attested events for replication, causal comparison or export |
+| `get_events` | Return `StoredEvent` records with local `EventMetadata` for historical reads |
+| `get_snapshot` / `set_snapshot` | Read, backfill or evict the historical state at one event |
 | `list_materializations` | List already-created model materializations without creating new ones |
 | `delete_all` | Delete only engine-owned data while retaining compatibility metadata |
 | `set_catalog_resolver` | Inject the catalog name source once the node has constructed its catalog |
@@ -60,6 +63,44 @@ separate association instruction. `add_events` writes events in the same transac
 The observed states are part of the concurrency protocol, not diagnostics.
 Core uses them to rebuild a monotonic candidate and retry from the exact head
 the engine saw.
+
+## Historical reads
+
+Engines migrating to this contract rename their existing event reader to
+`get_attested_events`. The default `get_events` joins those events with a
+`has_snapshot` flag and a list of `SkipLink` values. Each link holds an ancestor
+event ID and generation. These additions stay local. Peers still exchange
+attested events and a logical dump can be restored without an index.
+
+The default engine layout uses distinct byte maps under `ankurah/history/` for
+snapshot bodies, markers, links and interval anchors. Engines own that namespace
+and can replace the layout by overriding the readers and corresponding transaction
+writes. Older stores have empty metadata until an eligible write occurs.
+Use `StorageEngine::set_snapshot(event, Some(state))` to backfill a trusted,
+fully reconstructed state and `None` to evict it. The adapter checks the entity and
+singleton head. The caller is responsible for the accuracy of the state contents.
+The marker and body change atomically. Eviction after a marker read falls back to
+replay. Conflicted map reads retry from a fresh map snapshot up to three times.
+
+Durable nodes use the generation in the committed head to schedule this work.
+By default, each multiple of 10, 100, 1,000 or 10,000 links to the previous
+eligible singleton at that interval. Intervals can miss generations during a
+batch or a fork. Use the recorded target generation when following a link.
+A link may cross a merge. It can shorten a search for genesis, but cannot
+rule out other ancestry or substitute for intervening operations during replay.
+
+Automatic snapshots are opt-in through `Node::set_history_config`. Retention is
+manual. A transaction can queue up to 8 MiB of serialized event and state data
+for snapshots. Later candidates that do not fit are skipped. Imports can record
+intermediate states. Replaying a peer bridge provides only its final state.
+Concurrent heads and saturated generations are ineligible. A peer-supplied
+state alone never creates a historical snapshot.
+
+The transaction finishes all `set_state` calls before writing snapshots or
+recording anchors under the publication lock. A failed commit publishes none
+of these changes. Reconstruction starts at a checkpoint only when it covers
+the whole layer. Ephemeral contexts and policies with event restrictions walk
+each required ancestor. Loading a stored snapshot rechecks current entity access.
 
 ## Write and retry flow
 

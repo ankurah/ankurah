@@ -196,8 +196,8 @@ impl<E: StorageEngine + CrashFlushable + 'static> StorageEngine for CrashStorage
         self.inner.fetch_states(selection).await
     }
 
-    async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
-        self.inner.get_events(event_ids).await
+    async fn get_attested_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
+        self.inner.get_attested_events(event_ids).await
     }
 
     async fn dump_entity_events(&self, id: EntityId) -> Result<Vec<Attested<Event>>, RetrievalError> {
@@ -441,7 +441,7 @@ pub async fn assert_state_heads_resolvable<E: StorageEngine + ?Sized>(engine: &E
         if head_ids.is_empty() {
             continue;
         }
-        let found = engine.get_events(head_ids.clone()).await?;
+        let found = engine.get_attested_events(head_ids.clone()).await?;
         let found_set: std::collections::HashSet<EventId> = found.iter().map(|e| e.payload.id()).collect();
         for hid in &head_ids {
             assert!(
@@ -466,7 +466,7 @@ pub async fn has_persisted_state<E: StorageEngine + ?Sized>(engine: &E, id: Enti
 
 /// Whether a given event id is present in storage after reopen.
 pub async fn event_present<E: StorageEngine + ?Sized>(engine: &E, id: EventId) -> Result<bool> {
-    let found = engine.get_events(vec![id.clone()]).await?;
+    let found = engine.get_attested_events(vec![id.clone()]).await?;
     Ok(found.into_iter().any(|e| e.payload.id() == id))
 }
 

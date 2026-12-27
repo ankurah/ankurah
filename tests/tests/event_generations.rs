@@ -2,12 +2,13 @@
 
 mod common;
 
-use ankurah::{policy::DEFAULT_CONTEXT as c, proto, View};
+use ankurah::{policy::DEFAULT_CONTEXT as c, proto, HistoryConfig, View};
 use anyhow::Result;
 use common::{
     durable_sled_setup, ephemeral_sled_setup, GatedConnection, MessageGate, Node, PermissiveAgent, Record, SledStorageEngine, StorageEngine,
 };
 use futures_util::TryStreamExt;
+use std::num::NonZeroU32;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
@@ -39,7 +40,7 @@ async fn connect_recording_event_requests(
 /// and reload without event reads, and the next commit counts from their maximum.
 #[tokio::test]
 async fn commits_stamp_from_the_head_including_after_multitip_rehydration() -> Result<()> {
-    let storage = Arc::new(CountEventReads { inner: SledStorageEngine::new_test()?, reads: AtomicUsize::new(0) });
+    let storage = CountEventReads::new()?;
     let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
     node.wait_ready().await?;
     let ctx = node.context_async(c).await?;
@@ -93,7 +94,7 @@ async fn a_stamped_update_reads_back_from_sled_unchanged() -> Result<()> {
     let update = trx.commit_and_return_events().await?.into_iter().find(|event| !event.is_entity_create()).expect("an update");
     assert_eq!(update.entity_id, id);
     assert_eq!(update.generation(), 2);
-    let stored = node.storage.get_events(vec![update.id()]).await?;
+    let stored = node.storage.get_attested_events(vec![update.id()]).await?;
     assert_eq!(stored.into_iter().map(|event| event.payload).collect::<Vec<_>>(), vec![update]);
     Ok(())
 }
@@ -139,6 +140,7 @@ async fn an_ephemeral_node_stamps_an_edit_of_a_snapshot_without_fetching_its_hea
     client.wait_ready().await?;
     let server_ctx = server.context_async(c).await?;
     let client_ctx = client.context_async(c).await?;
+    client.set_history_config(HistoryConfig { snapshot_interval: NonZeroU32::new(2), skip_intervals: vec![] });
 
     let trx = server_ctx.begin();
     let id = trx.create(&Record { title: "t0".to_owned(), artist: "a0".to_owned() }).await?.id();
@@ -153,6 +155,7 @@ async fn an_ephemeral_node_stamps_an_edit_of_a_snapshot_without_fetching_its_hea
     record.edit(&trx)?.title()?.set(&"edited".to_owned())?;
     let update = trx.commit_and_return_events().await?.remove(0);
     assert_eq!(update.generation(), 2);
+    assert!(client.storage.get_snapshot(&update.id()).await?.is_none(), "the peer still controls ancestor reads");
     assert_eq!(record.entity().head(), proto::Clock::singleton(&update));
     assert!(!requested.lock().unwrap().contains(&genesis), "nothing asked the server for the head event");
     Ok(())
@@ -200,6 +203,21 @@ async fn an_ephemeral_node_admits_an_honest_update_over_parents_it_does_not_hold
 struct CountEventReads {
     inner: SledStorageEngine,
     reads: AtomicUsize,
+    metadata_reads: AtomicUsize,
+    snapshot_reads: AtomicUsize,
+    block_snapshot: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+}
+
+impl CountEventReads {
+    fn new() -> Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            inner: SledStorageEngine::new_test()?,
+            reads: AtomicUsize::new(0),
+            metadata_reads: AtomicUsize::new(0),
+            snapshot_reads: AtomicUsize::new(0),
+            block_snapshot: Mutex::new(None),
+        }))
+    }
 }
 
 #[async_trait::async_trait]
@@ -211,7 +229,18 @@ impl StorageEngine for CountEventReads {
     fn transaction(&self) -> Self::Transaction<'_> { self.inner.transaction() }
 
     async fn map_snapshot(&self, locks: &[ankurah::core::storage::LockName]) -> Result<Self::Snapshot, ankurah::error::RetrievalError> {
+        self.metadata_reads.fetch_add(1, Ordering::SeqCst);
         self.inner.map_snapshot(locks).await
+    }
+
+    async fn get_snapshot(&self, id: &proto::EventId) -> Result<Option<proto::EntityState>, ankurah::error::RetrievalError> {
+        self.snapshot_reads.fetch_add(1, Ordering::SeqCst);
+        let blocked = self.block_snapshot.lock().unwrap().take();
+        if let Some(entered) = blocked {
+            entered.send(()).unwrap();
+            return std::future::pending().await;
+        }
+        self.inner.get_snapshot(id).await
     }
 
     async fn get_state(&self, id: proto::EntityId) -> Result<proto::Attested<proto::EntityState>, ankurah::error::RetrievalError> {
@@ -225,9 +254,12 @@ impl StorageEngine for CountEventReads {
         self.inner.fetch_states(selection).await
     }
 
-    async fn get_events(&self, ids: Vec<proto::EventId>) -> Result<Vec<proto::Attested<proto::Event>>, ankurah::error::RetrievalError> {
+    async fn get_attested_events(
+        &self,
+        ids: Vec<proto::EventId>,
+    ) -> Result<Vec<proto::Attested<proto::Event>>, ankurah::error::RetrievalError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.get_events(ids).await
+        self.inner.get_attested_events(ids).await
     }
 
     async fn dump_entity_events(&self, id: proto::EntityId) -> Result<Vec<proto::Attested<proto::Event>>, ankurah::error::RetrievalError> {
@@ -247,10 +279,97 @@ impl StorageEngine for CountEventReads {
 }
 
 #[tokio::test]
+async fn reset_cancels_an_in_flight_snapshot_read() -> Result<()> {
+    use ankurah::error::RetrievalError;
+    use tokio::time::{timeout, Duration};
+
+    let storage = CountEventReads::new()?;
+    let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
+    node.set_history_config(HistoryConfig { snapshot_interval: NonZeroU32::new(1), skip_intervals: vec![] });
+    let ctx = node.context_async(c).await?;
+    let tx = ctx.begin();
+    let id = tx.create(&Record { title: "1".into(), artist: "artist".into() }).await?.id();
+    tx.commit().await?;
+    let layer = ctx.get::<Record>(id).await?.history().current().await?.unwrap();
+    let (entered, started) = tokio::sync::oneshot::channel();
+    *storage.block_snapshot.lock().unwrap() = Some(entered);
+    let read = tokio::spawn(async move { layer.get::<Record>().await });
+    timeout(Duration::from_secs(5), started).await??;
+    timeout(Duration::from_secs(5), node.reset()).await??;
+    assert!(matches!(read.await?, Err(RetrievalError::NodeHalted(_))));
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_uses_persisted_snapshots_and_links_after_restart() -> Result<()> {
+    let storage = CountEventReads::new()?;
+    let config =
+        HistoryConfig { snapshot_interval: NonZeroU32::new(4), skip_intervals: [4, 2, 4].map(|n| NonZeroU32::new(n).unwrap()).into() };
+    let (id, mut events) = {
+        let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
+        node.wait_ready().await?;
+        node.set_history_config(config.clone());
+        let ctx = node.context_async(c).await?;
+        let trx = ctx.begin();
+        let id = trx.create(&Record { title: "1".into(), artist: "artist".into() }).await?.id();
+        let mut events = trx.commit_and_return_events().await?;
+        let record = ctx.get::<Record>(id).await?;
+        for i in 2..=6 {
+            let trx = ctx.begin();
+            record.edit(&trx)?.title()?.set(&i.to_string())?;
+            events.extend(trx.commit_and_return_events().await?);
+        }
+        (id, events)
+    };
+    let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
+    node.wait_ready().await?;
+    node.set_history_config(config);
+    let ctx = node.context_async(c).await?;
+    let record = ctx.get::<Record>(id).await?;
+    for i in 7..=9 {
+        let trx = ctx.begin();
+        record.edit(&trx)?.title()?.set(&i.to_string())?;
+        events.extend(trx.commit_and_return_events().await?);
+    }
+    let checkpoint = storage.get_events(vec![events[7].id()]).await?.remove(0);
+    assert!(checkpoint.metadata.has_snapshot);
+    let links = &checkpoint.metadata.skip_links;
+    assert_eq!(links.len(), 2);
+    for (link, generation) in links.iter().zip([6, 4]) {
+        assert_eq!(link.generation, generation);
+        assert_eq!(link.event_id, events[generation as usize - 1].id());
+    }
+    let history = record.history();
+    let reads = storage.reads.load(Ordering::SeqCst);
+    let metadata = storage.metadata_reads.load(Ordering::SeqCst);
+    let current = history.current().await?.unwrap();
+    assert_eq!(storage.snapshot_reads.load(Ordering::SeqCst), 0);
+    assert_eq!(current.get::<Record>().await?.title()?, "9");
+    assert_eq!(storage.reads.load(Ordering::SeqCst) - reads, 2, "replay reads only 9 and 8");
+    assert_eq!(storage.metadata_reads.load(Ordering::SeqCst) - metadata, 2);
+    assert_eq!(storage.snapshot_reads.load(Ordering::SeqCst), 1);
+
+    let reads = storage.reads.load(Ordering::SeqCst);
+    assert_eq!(history.genesis().await?.payload, events[0]);
+    assert_eq!(storage.reads.load(Ordering::SeqCst) - reads, 5, "9 → 8 → 4 → 2 → 1");
+    assert_eq!(history.layers().try_collect::<Vec<_>>().await?.len(), 9);
+    assert_eq!(storage.snapshot_reads.load(Ordering::SeqCst), 1, "browsing needs no snapshot bodies");
+
+    let stale = current.previous().await?.unwrap();
+    storage.set_snapshot(&events[7], None).await?;
+    assert_eq!(stale.get::<Record>().await?.title()?, "8", "a stale marker falls back to replay");
+    assert_eq!(storage.snapshot_reads.load(Ordering::SeqCst), 3, "miss at 8, hit at 4");
+    let record = storage.get_events(vec![events[7].id()]).await?.remove(0);
+    assert!(!record.metadata.has_snapshot);
+    assert_eq!(record.metadata.skip_links, *links);
+    Ok(())
+}
+
+#[tokio::test]
 async fn snapshot_batch_reads_a_chain_once_and_returns_newest_first() -> Result<()> {
     use ankurah::Entity;
 
-    let storage = Arc::new(CountEventReads { inner: SledStorageEngine::new_test()?, reads: AtomicUsize::new(0) });
+    let storage = CountEventReads::new()?;
     let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
     node.wait_ready().await?;
     let ctx = node.context_async(c).await?;
@@ -476,6 +595,7 @@ async fn history_replays_an_uneven_merge_and_its_parents_independently() -> Resu
     use ankurah::Entity;
 
     let node = durable_sled_setup().await?;
+    node.set_history_config(HistoryConfig { snapshot_interval: NonZeroU32::new(1), skip_intervals: vec![NonZeroU32::new(2).unwrap()] });
     let ctx = node.context_async(c).await?;
     let trx = ctx.begin();
     let id = trx.create(&Record { title: "initial".into(), artist: "original".into() }).await?.id();
@@ -491,6 +611,8 @@ async fn history_replays_an_uneven_merge_and_its_parents_independently() -> Resu
     record.edit(&trx)?.title()?.set(&"tip".to_owned())?;
     let tip = trx.commit_and_return_events().await?.remove(0);
     let right = right.commit_and_return_events().await?.remove(0);
+    assert!(node.storage.get_snapshot(&tip.id()).await?.is_some());
+    assert!(node.storage.get_snapshot(&right.id()).await?.is_none(), "the combined state cannot be saved under one sibling");
     let live = record.history();
     let before_merge = live.current().await?.unwrap();
     let trx = ctx.begin();
@@ -498,6 +620,11 @@ async fn history_replays_an_uneven_merge_and_its_parents_independently() -> Resu
     trx.commit().await?;
 
     let merge = live.current().await?.unwrap();
+    let stored = node.storage.get_events(vec![merge.events()[0].payload.id()]).await?.remove(0);
+    // A valid jump for genesis can cross a merge. The branch walk must still
+    // expose both parents, including the one outside this jump.
+    assert_eq!(stored.metadata.skip_links[0].event_id, left.id());
+    assert_eq!(live.genesis().await?.payload.id(), left.parent.ids().next().unwrap().clone());
     let previous = merge.previous().await?.unwrap();
     assert_eq!(previous.key(), before_merge.key());
     assert_eq!(previous.events().len(), 1);
@@ -536,6 +663,7 @@ async fn history_replays_collaborative_text_from_genesis_or_a_retained_snapshot(
     use common::Pet;
 
     let node = durable_sled_setup().await?;
+    node.set_history_config(HistoryConfig { snapshot_interval: NonZeroU32::new(2), skip_intervals: vec![] });
     let ctx = node.context_async(c).await?;
     let trx = ctx.begin();
     let id = trx.create(&Pet { name: "one".into(), age: "1".into() }).await?.id();

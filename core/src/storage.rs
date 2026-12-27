@@ -27,6 +27,9 @@ pub trait StorageDump: StorageEngine {
     async fn dump(&self) -> Result<Self::DumpStream, RetrievalError>;
 }
 
+mod history;
+pub use history::{EventMetadata, HistoryAnchor, SkipLink, StoredEvent};
+
 mod catalog;
 pub use catalog::CatalogResolver;
 
@@ -65,6 +68,18 @@ pub mod pending_writes;
 pub trait StorageTransaction: Send {
     /// Write validated events with this transaction's states.
     async fn add_events(&mut self, events: &[Attested<Event>]) -> Result<(), MutationError>;
+
+    /// Store a complete historical state, or evict it with `None`. The event marker
+    /// and body change atomically. Like map writes, this follows all state writes.
+    async fn set_snapshot(&mut self, event: &Event, state: Option<&EntityState>) -> Result<(), MutationError> {
+        self.map_write(history::snapshot_writes(event, state)?).await
+    }
+
+    /// Record singleton heads in commit order. Each links to the previous eligible
+    /// head at each due interval, including earlier heads in this transaction.
+    async fn record_skip_links(&mut self, anchors: &[HistoryAnchor]) -> Result<(), MutationError> {
+        history::record_skip_links(self, anchors).await
+    }
 
     /// Replace an entity's state, including its memberships and materializations.
     /// `expected_head` is the state this update was derived from, including prior writes in this transaction.
@@ -182,8 +197,12 @@ impl StorageCommitOutcome {
 }
 
 #[async_trait]
-/// Semantic persistence boundary for canonical entity data, events,
+/// Persistence boundary for canonical entity data, events, historical snapshots,
 /// and model-specific query materializations.
+///
+/// The default history methods use reserved byte maps. An engine can override
+/// the history reads and corresponding transaction writes to choose its own
+/// layout. Replication reads only the immutable attested events.
 ///
 /// Physical tables, object stores, trees, naming registries, and
 /// entity-to-model association layouts remain private to each implementation.
@@ -231,8 +250,31 @@ pub trait StorageEngine: Send + Sync {
         Ok(states)
     }
 
-    /// Retrieve the stored events among `event_ids`, omitting missing ones.
-    async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError>;
+    /// Retrieve only the attested events, omitting missing IDs. Used for replication and admission.
+    async fn get_attested_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError>;
+
+    /// Load events with their local history metadata. Snapshot bodies stay in separate storage.
+    /// Engines control namespacing. The default implementation reserves `ankurah/history/`
+    /// in the engine's byte maps. Alternate layouts must keep this reader consistent with
+    /// [`Self::get_snapshot`], [`StorageTransaction::set_snapshot`] and [`StorageTransaction::record_skip_links`].
+    async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<StoredEvent>, RetrievalError> {
+        history::records(self, event_ids).await
+    }
+
+    /// Backfill a historical state, or evict it with `None`. The marker returned
+    /// by [`Self::get_events`] changes atomically with the snapshot. While committing
+    /// an event, use [`StorageTransaction::set_snapshot`] in that same transaction.
+    async fn set_snapshot(&self, event: &Event, state: Option<&EntityState>) -> Result<(), MutationError> {
+        let mut transaction = self.transaction();
+        transaction.set_snapshot(event, state).await?;
+        transaction.commit().await?.committed()?;
+        Ok(())
+    }
+
+    /// Load the state at this event. A snapshot may have been evicted since reading its marker.
+    async fn get_snapshot(&self, event_id: &EventId) -> Result<Option<EntityState>, RetrievalError> {
+        history::snapshot(self, event_id).await
+    }
 
     /// Retrieve all events for an entity.
     async fn dump_entity_events(&self, id: EntityId) -> Result<Vec<Attested<Event>>, RetrievalError>;

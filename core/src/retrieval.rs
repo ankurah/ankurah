@@ -99,13 +99,13 @@ impl<SE: StorageEngine> GetEvents for LocalEventGetter<SE> {
             }
         }
         // Fall back to permanent storage
-        let events = self.storage.get_events(vec![event_id.clone()]).await?;
+        let events = self.storage.get_attested_events(vec![event_id.clone()]).await?;
         events.into_iter().next().map(|e| e.payload).ok_or_else(|| RetrievalError::EventNotFound(event_id.clone()))
     }
 
     async fn event_stored(&self, event_id: &EventId) -> Result<bool, RetrievalError> {
         // Check permanent storage only (not staging)
-        let events = self.storage.get_events(vec![event_id.clone()]).await?;
+        let events = self.storage.get_attested_events(vec![event_id.clone()]).await?;
         Ok(events.into_iter().next().is_some())
     }
 
@@ -175,7 +175,7 @@ where
         }
 
         // Try local storage
-        let events = self.node.storage.get_events(vec![event_id.clone()]).await?;
+        let events = self.node.storage.get_attested_events(vec![event_id.clone()]).await?;
         if let Some(event) = events.into_iter().next() {
             return Ok(event.payload);
         }
@@ -207,7 +207,7 @@ where
 
     async fn event_stored(&self, event_id: &EventId) -> Result<bool, RetrievalError> {
         // Check permanent storage only (not staging)
-        let events = self.node.storage.get_events(vec![event_id.clone()]).await?;
+        let events = self.node.storage.get_attested_events(vec![event_id.clone()]).await?;
         Ok(events.into_iter().next().is_some())
     }
 }

@@ -39,6 +39,7 @@ mod erased;
 pub(crate) mod event_admissibility;
 pub(crate) mod handler;
 pub mod handles;
+mod history;
 mod lifecycle;
 mod match_args;
 mod peer_state;
@@ -49,6 +50,8 @@ mod tests;
 
 pub(crate) use erased::NodeErased;
 pub use handles::{NodeHandle, NodeRef};
+pub use history::HistoryConfig;
+pub(crate) use history::HistoryWrites;
 pub use match_args::{nocache, CachePolicy, MatchArgs};
 pub use peer_state::PeerState;
 use schema_registration::WireRegistrant;
@@ -100,6 +103,7 @@ where PA: PolicyAgent
     pub id: proto::EntityId,
     pub durable: bool,
     pub storage: Arc<SE>,
+    history_config: std::sync::RwLock<Arc<HistoryConfig>>,
 
     pub(crate) entities: WeakEntitySet,
     /// Hold across storage commit and WeakEntitySet publication: register a new resident entity
@@ -163,6 +167,18 @@ where
 {
     pub fn new(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, false, SmallRng::from_entropy()) }
     pub fn new_durable(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, true, SmallRng::from_entropy()) }
+
+    /// Set the local snapshot and skip-link intervals for new transactions on a durable node.
+    /// Ephemeral nodes may hold only part of an entity's history and still need peer authorization.
+    pub fn set_history_config(&self, mut config: HistoryConfig) {
+        config.skip_intervals.sort_unstable();
+        config.skip_intervals.dedup();
+        *self.history_config.write().unwrap() = Arc::new(config);
+    }
+
+    pub(crate) fn history_writes(&self) -> HistoryWrites {
+        HistoryWrites::new(self.durable.then(|| self.history_config.read().unwrap().clone()))
+    }
 
     /// The epoch for this node's entities and catalog bindings.
     pub fn epoch(&self) -> NodeEpoch { self.entities.node_epoch() }
@@ -250,6 +266,7 @@ where
         let node = Node(Arc::new(NodeInner {
             id,
             storage: engine,
+            history_config: Default::default(),
             entities: entityset,
             commit_publication_lock: tokio::sync::Mutex::new(()),
             peer_connections: SafeMap::new(),
@@ -697,7 +714,7 @@ where
 
                 while !frontier.is_empty() {
                     let batch = std::mem::take(&mut frontier);
-                    let fetched = self.storage.get_events(batch).await?;
+                    let fetched = self.storage.get_attested_events(batch).await?;
 
                     for event in fetched {
                         let id = event.payload.id();

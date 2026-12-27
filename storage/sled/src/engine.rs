@@ -161,7 +161,7 @@ impl StorageEngine for SledStorageEngine {
         query::fetch(database, selection.clone(), reset).await
     }
 
-    async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
+    async fn get_attested_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
         let database = self.database.lock().unwrap().clone();
         tokio::task::spawn_blocking(move || {
             let mut events = Vec::new();

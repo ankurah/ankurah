@@ -312,7 +312,7 @@ impl StorageEngine for IndexedDBStorageEngine {
         query::fetch(&self.db, selection).await
     }
 
-    async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
+    async fn get_attested_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
         let db_connection = self.db.get_connection().await;
         SendWrapper::new(async move {
             let transaction = db_connection.transaction_with_str("events").require("create event read transaction")?;

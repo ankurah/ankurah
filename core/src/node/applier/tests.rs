@@ -536,7 +536,7 @@ async fn snapshot_retry_does_not_notify_for_events_a_concurrent_commit_already_a
     assert!(matches!(observed.try_recv(), Err(mpsc::TryRecvError::Empty)));
     assert_eq!(fixture.entity.to_state()?, snapshot);
     assert_eq!(fixture.storage.get_state(fixture.entity.id()).await?.payload.state, snapshot);
-    assert_eq!(fixture.storage.get_events(vec![incoming.id()]).await?, vec![Attested::from(incoming)]);
+    assert_eq!(fixture.storage.get_attested_events(vec![incoming.id()]).await?, vec![Attested::from(incoming)]);
     Ok(())
 }
 
@@ -643,10 +643,43 @@ async fn state_and_event_persists_payloads_for_an_already_adopted_snapshot() -> 
     let (notifications, observed) = mpsc::channel();
     let _listener = fixture.entity.broadcast().reference().listen(notifications);
     fixture.deliver(EventIngress::StateAndEvent, vec![incoming.clone()]).await?;
-    assert_eq!(fixture.storage.get_events(vec![incoming.id()]).await?, vec![Attested::from(incoming)]);
+    assert_eq!(fixture.storage.get_attested_events(vec![incoming.id()]).await?, vec![Attested::from(incoming)]);
     assert_eq!(fixture.entity.to_state()?, snapshot);
     assert_eq!(fixture.storage.get_state(fixture.entity.id()).await?.payload.state, snapshot);
     assert!(matches!(observed.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn durable_bridge_commits_only_the_replayed_tip_with_its_history() -> anyhow::Result<()> {
+    use crate::node::HistoryConfig;
+    use std::num::NonZeroU32;
+
+    let storage = Arc::new(TestStorage::default());
+    let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
+    node.set_history_config(HistoryConfig { snapshot_interval: NonZeroU32::new(1), skip_intervals: vec![] });
+    let first = Event::genesis(AuthorId::Unknown, OperationSet(vec![Operation::Membership(Membership::Add(model_a()))]));
+    let entity_id = first.entity_id;
+    let last = Event::update(entity_id, Clock::singleton(&first), AuthorId::Unknown, OperationSet(vec![value_operation("final")?]));
+    let delta = proto::EntityDelta {
+        entity_id,
+        content: proto::DeltaContent::EventBridge {
+            events: vec![Attested::from(first.clone()).into(), Attested::from(last.clone()).into()],
+        },
+    };
+    let peer = EntityId::from_bytes([5; 32]);
+    let states = LocalStateGetter::new(storage.clone());
+    let events = LocalEventGetter::new(storage.clone(), true);
+    storage.fail_next_map_write();
+    let mut failed = node.reactor.transaction();
+    assert!(NodeApplier::apply_delta(&node, &mut failed, &peer, delta.clone(), &events, &states).await.is_err());
+    assert!(storage.get_events(vec![first.id(), last.id()]).await?.is_empty());
+    assert!(storage.get_snapshot(&last.id()).await?.is_none());
+    assert!(node.entities.get(&entity_id).is_none());
+    let mut retry = node.reactor.transaction();
+    NodeApplier::apply_delta(&node, &mut retry, &peer, delta, &events, &states).await?;
+    assert!(storage.get_snapshot(&first.id()).await?.is_none());
+    assert_eq!(storage.get_snapshot(&last.id()).await?, Some(storage.get_state(entity_id).await?.payload));
     Ok(())
 }
 

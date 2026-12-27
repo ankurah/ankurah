@@ -497,7 +497,7 @@ impl StorageEngine for Postgres {
         query::Query::prepare(self, selection).await?.states(self).await
     }
 
-    async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
+    async fn get_attested_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
         if event_ids.is_empty() {
             return Ok(Vec::new());
         }
