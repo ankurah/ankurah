@@ -5,6 +5,7 @@ mod views;
 pub mod wasm;
 
 pub use components::Components;
+pub(crate) use views::{requested_components, RequestedComponent};
 pub use views::{Projection, Views};
 
 use std::sync::Arc;

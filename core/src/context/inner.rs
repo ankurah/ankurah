@@ -1,3 +1,4 @@
+use crate::component::RequestedComponent;
 use crate::internal::prelude::*;
 use crate::policy::ContextPolicy;
 use crate::reactor::LocalEntitySource;
@@ -162,11 +163,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
     }
 
     /// Construct a livequery, resolving its selection now or scheduling asynchronous resolution.
-    fn query(
-        self: Arc<Self>,
-        components: Vec<&'static ComponentStructDescriptor>,
-        args: MatchArgs<Parsed>,
-    ) -> Result<EntityLiveQuery, RetrievalError> {
+    fn query(self: Arc<Self>, components: Vec<RequestedComponent>, args: MatchArgs<Parsed>) -> Result<EntityLiveQuery, RetrievalError> {
         let resolution = self.resolve_query_selection(components, args.selection)?;
         EntityLiveQuery::new(self, args.cache_policy, resolution)
     }

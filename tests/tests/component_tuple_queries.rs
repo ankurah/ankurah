@@ -1,11 +1,15 @@
 //! A typed query over a tuple of views, `ctx.fetch::<(Task, Assignment)>(..)`: its matches belong to
-//! every component in the tuple, it filters and sorts by their properties, and a live query follows both.
+//! every required component in the tuple, it filters and sorts by their properties, and a live query follows both.
+//! Optional views reflect membership without restricting the matches.
 
 mod component_fixture;
 use component_fixture::*;
 
-use ankurah::signals::Peek;
-use ankurah::View;
+use ankurah::changes::{ChangeKind, ChangeSet};
+use ankurah::error::RetrievalError;
+use ankurah::signals::{Peek, Subscribe};
+use ankurah::{EntityId, View};
+use std::sync::{Arc, Mutex};
 
 /// `status` is Task's and `assignee` is Assignment's; neither needs a qualifier in a tuple holding both.
 #[tokio::test]
@@ -68,5 +72,80 @@ async fn a_live_tuple_query_follows_both_components() -> anyhow::Result<()> {
     let pairs = open_to_ada.peek();
     let [(task, assignment)] = pairs.as_slice() else { panic!("expected one match, got {}", pairs.len()) };
     assert_eq!((f.name(task.id()), task.title()?, assignment.assignee()?), ("unassigned", "triaged".into(), "ada".into()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_required_components_restrict_the_matches() -> anyhow::Result<()> {
+    let f = Fixture::new().await?;
+    let rows: Vec<(TaskView, AssignmentView, Option<ClosureView>)> =
+        f.ctx.fetch::<(Task, Assignment, Option<Closure>)>(("assignee = ? ORDER BY title", "ada")).await?;
+    // The stray Assignment lacks Task. Only the done Task has a Closure.
+    let [(done, _, Some(closure)), (ada, _, None)] = rows.as_slice() else { panic!("unexpected matches: {rows:?}") };
+    assert_eq!((f.name(done.id()), f.name(ada.id()), closure.closed_at()?), ("done", "ada", 5));
+    assert_eq!(closure.entity(), done.entity());
+
+    // Moving the optional component to the front leaves the required memberships unchanged.
+    let nested = f.ctx.fetch::<(Option<Closure>, (Task, Assignment))>("true").await?;
+    assert_eq!(f.names(nested.iter().map(|(_, (task, _))| task.id())), ["ada", "bob", "done"]);
+    let unassigned = f.ctx.fetch::<(Task, Option<Assignment>)>("assignee IS NULL").await?;
+    assert!(matches!(unassigned.as_slice(), [(task, None)] if task.id() == f.id("unassigned")));
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_missing_membership_yields_none() -> anyhow::Result<()> {
+    let f = Fixture::new().await?;
+    let id = f.id("unassigned");
+    let (task, assigned) = f.ctx.get::<(Task, Option<Assignment>)>(id).await?;
+    assert!(assigned.is_none());
+    assert!(matches!(f.ctx.get::<(Task, Assignment)>(id).await, Err(RetrievalError::MissingComponent { .. })));
+    let absent = f.ctx.get::<Option<Task>>(EntityId::random()).await;
+    assert!(matches!(absent, Err(RetrievalError::EntityNotFound(_))));
+
+    // A cast cannot bind a new component. A query binds it even when every result will lack it.
+    let unbound = task.cast::<Option<PinView>>();
+    assert!(matches!(&unbound, Err(RetrievalError::UnboundDeclaration { label }) if label == "pin"), "{unbound:?}");
+    let pins = f.ctx.query_wait::<(Task, Option<Pin>)>("status = 'done' AND owner IS NULL").await?;
+    assert!(matches!(pins.peek().as_slice(), [(task, None)] if task.id() == f.id("done")));
+    Ok(())
+}
+
+#[tokio::test]
+async fn gaining_an_optional_component_updates_the_existing_match() -> anyhow::Result<()> {
+    let f = Fixture::new().await?;
+    let live = f.ctx.query_wait::<(Task, Option<Assignment>)>("status = 'open' ORDER BY title").await?;
+    let id = f.id("unassigned");
+    assert!(matches!(live.resultset().by_id(&id), Some((_, None))));
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let _subscription = live.subscribe({
+        let heard = heard.clone();
+        move |changes: ChangeSet<(TaskView, Option<AssignmentView>)>| {
+            for change in &changes.changes {
+                let (task, assignment) = change.entity();
+                heard.lock().unwrap().push((task.id(), change.kind(), assignment.is_some()));
+            }
+        }
+    });
+    f.add("unassigned", &assignment("cy")).await?;
+    assert_eq!(*heard.lock().unwrap(), [(id, ChangeKind::Update, true)]);
+    assert_eq!(f.ordered(live.ids()), ["bob", "ada", "unassigned"]);
+    let (_, Some(assigned)) = live.resultset().by_id(&id).unwrap() else { panic!("missing Assignment") };
+    assert_eq!(assigned.assignee()?, "cy");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_all_optional_projection_needs_no_implicit_membership() -> anyhow::Result<()> {
+    let f = Fixture::new().await?;
+    let selection = "task::status = 'open'";
+    let rows = f.ctx.fetch::<Option<Assignment>>(selection).await?;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(f.names(rows.iter().flatten().map(View::id)), ["ada", "bob"]);
+    let live = f.ctx.query_wait::<(Option<Assignment>, Option<Closure>)>(selection).await?;
+    assert_eq!(f.names(live.ids()), ["ada", "bob", "unassigned"]);
+    assert!(matches!(live.resultset().by_id(&f.id("unassigned")), Some((None, None))));
+    f.add("unassigned", &assignment("cy")).await?;
+    assert!(matches!(live.resultset().by_id(&f.id("unassigned")), Some((Some(_), None))));
     Ok(())
 }
