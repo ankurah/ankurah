@@ -46,6 +46,37 @@ async fn typed_queries_resolve_missing_names_on_required_components() -> anyhow:
     Ok(())
 }
 
+#[tokio::test]
+async fn optional_components_supply_names_but_only_required_components_supply_sort_keys() -> anyhow::Result<()> {
+    let f = Fixture::new().await?;
+    let rows = f.ctx.fetch::<(Task, Option<Assignment>)>("Assignment::note = 'assignment note bob'").await?;
+    assert!(matches!(rows.as_slice(), [(task, Some(_))] if task.id() == f.id("bob")));
+
+    // Task and Assignment share one project property. Only Task is required.
+    let live = f.ctx.query_wait::<(Option<Assignment>, Task)>("status = 'open' AND title != 'ship' ORDER BY project DESC").await?;
+    assert_eq!(f.ordered(live.ids()), ["unassigned", "bob"]);
+    let unanchored = f.ctx.query::<Option<Assignment>>("true ORDER BY assignee").map(|_| ());
+    assert!(matches!(unanchored, Err(RetrievalError::ComponentScope(ComponentScopeError::UnanchoredSortKey { .. }))));
+    for (selection, name) in [
+        ("true ORDER BY assignee", "assignee"),
+        ("true ORDER BY Assignment::project", "project"),
+        ("MEMBEROF('assignment') OR TRUE ORDER BY Assignment::assignee", "assignee"),
+    ] {
+        let expected = ComponentScopeError::SortKeyOutsideQuery { component: "Assignment".into(), name: name.into() };
+        let refused = f.ctx.fetch::<(Task, Option<Assignment>)>(selection).await.map(|_| ());
+        assert!(matches!(&refused, Err(RetrievalError::ComponentScope(error)) if *error == expected), "{selection}: {refused:?}");
+    }
+
+    // An explicit membership makes the sort key available, whether given by label or ID.
+    let by_label = "MEMBEROF('assignment') AND status = 'open' ORDER BY Assignment::assignee";
+    let rows = f.ctx.fetch::<(Task, Option<Assignment>)>(by_label).await?;
+    assert_eq!(f.ordered(rows.iter().map(|(task, _)| task.id())), ["ada", "bob"]);
+    let assignment = f.ctx.resolve_model_id::<Assignment>().await?;
+    live.update_selection_wait(format!("status = 'open' AND MEMBEROF('{assignment}') ORDER BY assignee")).await?;
+    assert_eq!(f.ordered(live.ids()), ["ada", "bob"]);
+    Ok(())
+}
+
 /// `Component::name` names the component a property belongs to, in a predicate and in ORDER BY: a component
 /// of the tuple by display name or label. A qualifier naming no such component and no label, a property its
 /// component does not declare, or an ORDER BY key on a component outside the tuple, is refused.
@@ -191,6 +222,11 @@ async fn a_tuple_live_query_made_before_its_node_is_ready_checks_its_names_at_on
         ),
     ] {
         let refused = ctx.query::<(Task, Assignment)>(selection).map(|_| ());
+        assert!(matches!(&refused, Err(RetrievalError::ComponentScope(error)) if *error == expected), "{selection}: {refused:?}");
+    }
+    for selection in ["true ORDER BY assignee", "true ORDER BY Assignment::assignee"] {
+        let expected = ComponentScopeError::SortKeyOutsideQuery { component: "Assignment".into(), name: "assignee".into() };
+        let refused = ctx.query::<(Task, Option<Assignment>)>(selection).map(|_| ());
         assert!(matches!(&refused, Err(RetrievalError::ComponentScope(error)) if *error == expected), "{selection}: {refused:?}");
     }
 

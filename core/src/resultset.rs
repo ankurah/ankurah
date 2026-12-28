@@ -65,9 +65,9 @@ impl<R: Views> ResultSet<R> {
 
 /// View an entity from a typed result set or its change notifications.
 pub(crate) fn member_view<R: Views>(entity: Entity, context: &Context) -> R {
-    // Core builds typed result sets from queries on R's own components:
-    // resolving that query bound them, its predicate admits only members of each, and memberships are never removed.
-    R::views_of(EntityAndContext::new(entity, context.clone())).expect("typed result sets hold only members of their bound components")
+    // Query resolution bound every component and required membership for each non-optional view.
+    // Memberships are never removed, and absent optional views yield None.
+    R::views_of(EntityAndContext::new(entity, context.clone())).expect("typed result sets hold only members of their required components")
 }
 
 #[derive(Debug)]

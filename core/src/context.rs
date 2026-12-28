@@ -1,4 +1,4 @@
-use crate::component::{Component, Projection, Views};
+use crate::component::{requested_components, Component, Projection, Views};
 use crate::entity::{EntityAndContext, EntityView};
 use crate::internal::prelude::*;
 use ankql::ast::Parsed;
@@ -80,6 +80,7 @@ impl Context {
     pub fn node_id(&self) -> proto::EntityId { self.0.node_id() }
 
     /// Request a component, the whole `Entity`, or a tuple and receive the corresponding views.
+    /// An existing entity without component `C` yields `None` for `Option<C>`. A missing entity is an error.
     pub async fn get<P: Projection>(&self, id: proto::EntityId) -> Result<P::Views, RetrievalError> { self.get_views(id, false).await }
 
     /// Get an entity, allowing a local result when no durable peer is connected.
@@ -92,7 +93,8 @@ impl Context {
         R::views_of(EntityAndContext::new(self.0.get_entity(id, cached).await?, self.clone()))
     }
 
-    /// Fetch a view or tuple of views for each entity with the requested components.
+    /// Fetch views for each match. An optional component contributes a view only when present
+    /// and adds no membership predicate.
     pub async fn fetch<P: Projection>(
         &self,
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
@@ -108,7 +110,7 @@ impl Context {
     ) -> Result<Vec<R>, RetrievalError> {
         let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
         let args = MatchArgs {
-            selection: self.0.schema_resolver().register_and_resolve(&R::components(), args.selection).await?,
+            selection: self.0.schema_resolver().register_and_resolve(&requested_components::<R>(), args.selection).await?,
             cache_policy: args.cache_policy,
         };
 
@@ -125,11 +127,12 @@ impl Context {
         Ok(views.into_iter().next())
     }
 
-    /// Subscribe to a typed selection. A name its components do not declare, or an ORDER BY qualifier that names
-    /// no component of the query, is refused at once, unless the selection requires a component given by id or one
+    /// Subscribe to a typed selection. Optional views follow membership changes.
+    /// A named ORDER BY key must come from a component every match has. An invalid sort key or
+    /// undeclared name is refused at once, unless the selection requires a component given by id or one
     /// the query does not return. Names that need the components' bound identities or the catalog (a bare name two
-    /// components declare, a predicate's qualifier that names no component of the query, a name only a required
-    /// component declares) are checked when the components are bound. A query with no component of its own
+    /// components declare, a predicate's qualifier that names no component of the query, a name supplied only by
+    /// MEMBEROF) are checked when the components are bound. A query with no component of its own
     /// binds nothing, so its names are checked as it resolves. Property IDs need no catalog entry.
     /// When registration is needed, initialization failures appear in the query's
     /// error signal and are returned by `wait_initialized`.
@@ -138,7 +141,7 @@ impl Context {
         args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<LiveQuery<P::Views>, RetrievalError> {
         let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
-        Ok(self.0.clone().query(P::Views::components(), args)?.map())
+        Ok(self.0.clone().query(requested_components::<P::Views>(), args)?.map())
     }
 
     /// Subscribe to changes in entities matching a selection and wait for initialization

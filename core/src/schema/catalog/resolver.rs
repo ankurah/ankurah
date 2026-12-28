@@ -6,13 +6,14 @@ use ankurah_proto::{ComponentId, EntityId, PropertyId, SystemComponent, SystemPr
 use thiserror::Error;
 
 use super::SysPropertyRow;
+use crate::component::RequestedComponent;
 use crate::internal::prelude::*;
 use crate::value::ValueType;
 
 mod component_scope;
 pub(crate) use component_scope::validate_selection_names;
 pub use component_scope::ComponentScopeError;
-use component_scope::{locate_property, locate_sort_key, ComponentNames, ComponentScope, QueryComponent};
+use component_scope::{locate_property, locate_sort_key, ComponentNames, ComponentRef, ComponentScope, QueryComponent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolvedProperty {
@@ -143,15 +144,15 @@ impl ModelResolver for CatalogManager {
 /// Resolves names through the fixed or epoch-bound IDs of a query's components, falling back to
 /// the catalog for any other component and while those bindings have not yet been populated.
 pub(crate) struct DescriptorResolver<'a> {
-    pub schemas: &'a [&'static ComponentStructDescriptor],
+    pub components: &'a [RequestedComponent],
     pub epoch: NodeEpoch,
     pub catalog: &'a CatalogManager,
 }
 
 impl ModelResolver for DescriptorResolver<'_> {
     fn resolve_model(&self, name: &str) -> Result<Option<ComponentId>, ModelResolutionError> {
-        if let Some(schema) = self.schemas.iter().find(|schema| schema.label == name) {
-            if let Ok(model) = schema.component_id(self.epoch) {
+        if let Some(component) = self.components.iter().find(|component| component.schema.label == name) {
+            if let Ok(model) = component.schema.component_id(self.epoch) {
                 return Ok(Some(model));
             }
         }
@@ -160,7 +161,8 @@ impl ModelResolver for DescriptorResolver<'_> {
 
     fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         // Several of the query's descriptors may declare one model, and any of them may declare the property.
-        let mut of_model = self.schemas.iter().filter(|schema| schema.component_id(self.epoch).ok().as_ref() == Some(model)).peekable();
+        let schemas = self.components.iter().map(|component| component.schema);
+        let mut of_model = schemas.filter(|schema| schema.component_id(self.epoch).ok().as_ref() == Some(model)).peekable();
         if of_model.peek().is_none() {
             return self.catalog.resolve_property(model, name);
         }
@@ -182,23 +184,28 @@ impl ModelResolver for DescriptorResolver<'_> {
 }
 
 /// Resolve names and literal types against a query's components, restricting the selection to entities
-/// that are members of every one of them.
+/// that are members of every required one of them.
 pub(crate) fn resolve_component_selection(
-    schemas: &[&'static ComponentStructDescriptor],
+    requested: &[RequestedComponent],
     catalog: &CatalogManager,
     epoch: NodeEpoch,
     selection: &Selection<Parsed>,
 ) -> Result<Selection<Resolved>, RetrievalError> {
-    let components = schemas
+    let components = requested
         .iter()
-        .map(|schema| Ok(QueryComponent { model: schema.bind_local(catalog, epoch)?, names: Some(ComponentNames::from(*schema)) }))
+        .map(|component| {
+            let model = component.schema.bind_local(catalog, epoch)?;
+            let resolved = ComponentRef { model, names: Some(ComponentNames::from(component.schema)) };
+            Ok(QueryComponent { component: resolved, required: component.required })
+        })
         .collect::<Result<Vec<_>, RetrievalError>>()?;
-    let resolver = DescriptorResolver { schemas, epoch, catalog };
+    let resolver = DescriptorResolver { components: requested, epoch, catalog };
     let scope = ComponentScope::new(&components, &resolver, &selection.predicate)?;
     let selection = resolve_names_across(&scope, &resolver, selection)?;
-    // The first component's `MemberOf` ends up outermost: the reactor watches the query under that membership,
+    // The first required component's `MemberOf` ends up outermost: the reactor watches the query under that membership,
     // and sled and IndexedDB scan that component's materialization.
-    Ok(components.iter().rev().fold(selection, |selection, component| selection.and_member_of(component.model)))
+    let required = components.iter().filter(|request| request.required);
+    Ok(required.rev().fold(selection, |selection, request| selection.and_member_of(request.component.model)))
 }
 
 fn check_predicate_names(
@@ -243,7 +250,8 @@ pub fn resolve_selection<R: ModelResolver + ?Sized>(
     resolver: &R,
     selection: Selection<Parsed>,
 ) -> Result<Selection<Resolved>, ModelResolutionError> {
-    resolve_names_across(&ComponentScope::own_only(&[QueryComponent { model: *model, names: None }]), resolver, &selection)
+    let component = QueryComponent { component: ComponentRef { model: *model, names: None }, required: true };
+    resolve_names_across(&ComponentScope::requested_only(&[component]), resolver, &selection)
 }
 
 /// Resolve model labels and property paths across `scope`, and canonicalize comparison literals.
