@@ -1,3 +1,4 @@
+use crate::component::RequestedComponent;
 use crate::internal::prelude::*;
 use crate::livequery::QueryResolution;
 use crate::schema::catalog::register::RegistrationAuth;
@@ -37,7 +38,7 @@ pub(crate) trait SchemaResolver: Send + Sync {
     /// component the selection names. Read-policy filtering is applied separately.
     async fn register_and_resolve(
         &self,
-        components: &[&'static ComponentStructDescriptor],
+        components: &[RequestedComponent],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError>;
 
@@ -45,7 +46,7 @@ pub(crate) trait SchemaResolver: Send + Sync {
     /// or policy for a component only its selection names. The live query owns and cancels any pending work.
     fn resolve_query_selection(
         &self,
-        components: Vec<&'static ComponentStructDescriptor>,
+        components: Vec<RequestedComponent>,
         selection: Selection<Parsed>,
     ) -> Result<QueryResolution, RetrievalError>;
 }
@@ -88,7 +89,7 @@ where
 async fn preflight_selected_components<SE, PA>(
     node: &Node<SE, PA>,
     auth: &ContextAuth<SessionSet<PA::ContextData>>,
-    components: &[&'static ComponentStructDescriptor],
+    components: &[RequestedComponent],
     selection: &Selection<Resolved>,
 ) -> Result<(), RetrievalError>
 where
@@ -106,7 +107,7 @@ where
 fn components_to_preflight<C>(
     epoch: NodeEpoch,
     auth: &ContextAuth<C>,
-    components: &[&'static ComponentStructDescriptor],
+    components: &[RequestedComponent],
     selection: &Selection<Resolved>,
 ) -> Result<BTreeSet<ComponentId>, RetrievalError> {
     if matches!(auth, ContextAuth::Privileged) {
@@ -114,8 +115,8 @@ fn components_to_preflight<C>(
     }
     let mut selected = selection.predicate.referenced_models();
     selected.retain(|component| !matches!(component, ComponentId::System(_)));
-    for schema in components {
-        selected.remove(&schema.component_id(epoch)?);
+    for component in components {
+        selected.remove(&component.schema.component_id(epoch)?);
     }
     Ok(selected)
 }
@@ -150,10 +151,12 @@ where
 
     async fn register_and_resolve(
         &self,
-        components: &[&'static ComponentStructDescriptor],
+        components: &[RequestedComponent],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError> {
-        self.ensure_components_registered(components).await?;
+        for component in components {
+            self.ensure_registered(component.schema).await?;
+        }
 
         let selection = self.resolve_selection_with_descriptors(components, &selection)?;
 
@@ -165,7 +168,7 @@ where
 
     fn resolve_query_selection(
         &self,
-        components: Vec<&'static ComponentStructDescriptor>,
+        components: Vec<RequestedComponent>,
         selection: Selection<Parsed>,
     ) -> Result<QueryResolution, RetrievalError> {
         let ContextAuth::Sessions(sessions) = &self.auth else {
@@ -177,7 +180,7 @@ where
 
         let epoch = node.epoch();
         let catalog_wait =
-            (!node.catalog.is_ready() && components.iter().any(|schema| schema.needs_resolution(epoch))).then(|| node.catalog.wait_ready());
+            (!node.catalog.is_ready() && components.iter().any(|c| c.schema.needs_resolution(epoch))).then(|| node.catalog.wait_ready());
 
         if catalog_wait.is_none() {
             match self.resolve_selection_with_descriptors(&components, &selection) {
@@ -222,7 +225,7 @@ where
     /// Resolve names and known literal types. Read-policy filtering is applied separately.
     fn resolve_selection_with_descriptors(
         &self,
-        components: &[&'static ComponentStructDescriptor],
+        components: &[RequestedComponent],
         selection: &Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError> {
         let node = self.node.upgrade()?;

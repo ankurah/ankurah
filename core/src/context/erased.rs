@@ -1,3 +1,4 @@
+use crate::component::RequestedComponent;
 use crate::internal::prelude::*;
 use crate::reactor::LocalEntitySource;
 use crate::{error::NodeDropped, node::NodeErased};
@@ -40,9 +41,5 @@ pub(crate) trait DynContextInner: LocalEntitySource {
     async fn commit_local_trx(&self, trx: &Transaction) -> Result<Vec<Event>, MutationError>;
 
     /// Construct a livequery, resolving its selection now or scheduling asynchronous resolution.
-    fn query(
-        self: Arc<Self>,
-        components: Vec<&'static ComponentStructDescriptor>,
-        args: MatchArgs<Parsed>,
-    ) -> Result<EntityLiveQuery, RetrievalError>;
+    fn query(self: Arc<Self>, components: Vec<RequestedComponent>, args: MatchArgs<Parsed>) -> Result<EntityLiveQuery, RetrievalError>;
 }

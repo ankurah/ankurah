@@ -1,5 +1,5 @@
 use super::EntityLiveQuery;
-use crate::component::Views;
+use crate::component::{requested_components, Views};
 use crate::internal::prelude::*;
 use crate::reactor::ReactorUpdate;
 use crate::resultset::ResultSet;
@@ -30,7 +30,7 @@ impl<R: Views> LiveQuery<R> {
         selection: impl TryInto<ankql::ast::Selection<ankql::ast::Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<(), RetrievalError> {
         let resolver = self.0 .0.context.schema_resolver();
-        let resolution = resolver.resolve_query_selection(R::components(), selection.try_into().map_err(Into::into)?)?;
+        let resolution = resolver.resolve_query_selection(requested_components::<R>(), selection.try_into().map_err(Into::into)?)?;
         self.0.update_resolution(resolution)
     }
 
