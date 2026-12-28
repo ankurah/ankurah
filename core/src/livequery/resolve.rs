@@ -4,7 +4,7 @@ use futures::future::BoxFuture;
 
 /// A livequery's selection, resolved now or as soon as the node can resolve it.
 ///
-/// Resolution turns field names into property IDs, adds `MemberOf` for each component, and applies the
+/// Resolution turns field names into property IDs, adds `MemberOf` for each required component, and applies the
 /// context's read policy. A livequery subscribes only once it holds a resolved selection.
 ///
 /// ```text
