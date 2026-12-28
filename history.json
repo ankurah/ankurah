@@ -71539,8 +71539,7 @@
     {
       "id": "ankurah-core/event_dag",
       "package": "ankurah-core",
-      "reason": "Cannot compile event_dag with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "discovered",
       "target": "event_dag",
       "workloads": [
         {
@@ -71678,8 +71677,7 @@
     {
       "id": "ankurah-tests/lane_perf",
       "package": "ankurah-tests",
-      "reason": "Cannot compile lane_perf with this instrument/compiler; inspect durable diagnostics",
-      "status": "failed",
+      "status": "discovered",
       "target": "lane_perf",
       "workloads": [
         {
@@ -356556,6 +356554,1041 @@
           "id": "ankurah-tests/lane_perf",
           "reason": "Cannot compile lane_perf with this instrument/compiler; inspect durable diagnostics",
           "status": "failed"
+        }
+      ]
+    },
+    {
+      "build_sha256": "ae4498045bb2b9397f5a42afa0e3d46544d12d3feea32aef8e68f606ab370312",
+      "comparison_key": "8f5eda11e2f0797382e788554960658efa2993ee1abcce14711dc26c2e3e37f1",
+      "compiler": {
+        "target": "x86_64-unknown-linux-gnu",
+        "version": "rustc 1.97.0-nightly (ca9a134e0 2026-04-26)"
+      },
+      "harness": {
+        "description": "Borrowed in-memory DAG comparison and layer preparation; real Sled/local transport lanes.",
+        "id": "dag-borrowed-prepare-and-lanes-v1",
+        "series_generation": "1",
+        "sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
+        "source_url": "https://github.com/ankurah/ankurah/tree/1c8b5fc04115fcd0388fc3ec5e4ae4a53414c50e/core/benches",
+        "workload_semantics": {
+          "compare/diamond_chain/16": "dag-borrowed-compare-assert-v1",
+          "compare/diamond_chain/4": "dag-borrowed-compare-assert-v1",
+          "compare/diamond_chain/64": "dag-borrowed-compare-assert-v1",
+          "compare/disjoint/10": "dag-borrowed-compare-assert-v1",
+          "compare/disjoint/100": "dag-borrowed-compare-assert-v1",
+          "compare/linear_deep/10": "dag-borrowed-compare-assert-v1",
+          "compare/linear_deep/100": "dag-borrowed-compare-assert-v1",
+          "compare/linear_deep/1000": "dag-borrowed-compare-assert-v1",
+          "compare/wide_antichain/16": "dag-borrowed-compare-assert-v1",
+          "compare/wide_antichain/4": "dag-borrowed-compare-assert-v1",
+          "compare/wide_antichain/64": "dag-borrowed-compare-assert-v1",
+          "layers/diamond_chain_prepare/16": "dag-borrowed-diamond-prepare-assert-v1",
+          "layers/diamond_chain_prepare/4": "dag-borrowed-diamond-prepare-assert-v1",
+          "layers/diamond_chain_prepare/64": "dag-borrowed-diamond-prepare-assert-v1"
+        }
+      },
+      "id": "52409370661-1",
+      "kind": "hosted",
+      "lockfile_sha256": "14e448f6113e6675ec64729283557cba4362cb9bf50ff31c3e8584c5d4f36891",
+      "markers": [
+        {
+          "kind": "main",
+          "label": "1c8b5fc0",
+          "url": "https://github.com/ankurah/ankurah/commit/1c8b5fc04115fcd0388fc3ec5e4ae4a53414c50e"
+        },
+        {
+          "kind": "pr",
+          "label": "#561",
+          "url": "https://github.com/ankurah/ankurah/pull/561"
+        }
+      ],
+      "measurements": [
+        {
+          "confidence_level": 0.95,
+          "lower": 24.69524923806788,
+          "median": 24.749532868315367,
+          "original_workload": "clock/contains/512",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/contains/512:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 24.92510927557781,
+          "workload": "ankurah-core/event_dag/clock/contains/512"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 15.344620713773434,
+          "median": 15.425461176081324,
+          "original_workload": "clock/contains/64",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/contains/64:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 15.563643122132216,
+          "workload": "ankurah-core/event_dag/clock/contains/64"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 6.100394365705377,
+          "median": 6.126033273353997,
+          "original_workload": "clock/contains/8",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/contains/8:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 6.164423274128048,
+          "workload": "ankurah-core/event_dag/clock/contains/8"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 742.0989033906499,
+          "median": 743.0661520424883,
+          "original_workload": "clock/join/512",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/join/512:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 744.5044994070837,
+          "workload": "ankurah-core/event_dag/clock/join/512"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 301.2421816072353,
+          "median": 305.6838419850608,
+          "original_workload": "clock/join/64",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/join/64:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 306.7568117000231,
+          "workload": "ankurah-core/event_dag/clock/join/64"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 214.58629283489097,
+          "median": 218.34274958053112,
+          "original_workload": "clock/join/8",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/join/8:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 220.35635082225423,
+          "workload": "ankurah-core/event_dag/clock/join/8"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 14490.042257385896,
+          "median": 14638.130564677978,
+          "original_workload": "clock/normalize_from/512",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/normalize_from/512:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 14758.586422413793,
+          "workload": "ankurah-core/event_dag/clock/normalize_from/512"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 1736.6767799788267,
+          "median": 1748.984743465849,
+          "original_workload": "clock/normalize_from/64",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/normalize_from/64:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 1764.4110345843615,
+          "workload": "ankurah-core/event_dag/clock/normalize_from/64"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 78.30538786532514,
+          "median": 83.04796203968411,
+          "original_workload": "clock/normalize_from/8",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/clock/normalize_from/8:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 83.71599707840397,
+          "workload": "ankurah-core/event_dag/clock/normalize_from/8"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 3924.8748549474676,
+          "median": 3952.713487656314,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/diamond_chain/16:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 4036.792288693743,
+          "workload": "compare/diamond_chain/16"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 3990.73762685402,
+          "median": 4021.9210564663026,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/diamond_chain/4:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 4060.216534194403,
+          "workload": "compare/diamond_chain/4"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 3907.9304543645303,
+          "median": 3911.0908433389513,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/diamond_chain/64:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 3916.8285375211344,
+          "workload": "compare/diamond_chain/64"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 15390.571832579186,
+          "median": 15399.36883650519,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/disjoint/10:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 15414.681722689074,
+          "workload": "compare/disjoint/10"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 169435.19919786096,
+          "median": 172683.01893939392,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/disjoint/100:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 174016.52479338844,
+          "workload": "compare/disjoint/100"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 4778.303201048095,
+          "median": 4807.218828746684,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/linear_deep/10:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 4832.600195254937,
+          "workload": "compare/linear_deep/10"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 61608.75699619143,
+          "median": 62308.736885245904,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/linear_deep/100:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 63349.351525413,
+          "workload": "compare/linear_deep/100"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 671576.7767857143,
+          "median": 676139.5731481481,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/linear_deep/1000:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 680672.5992822966,
+          "workload": "compare/linear_deep/1000"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 10197.44524812734,
+          "median": 10214.615256320223,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/wide_antichain/16:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 10419.961895456767,
+          "workload": "compare/wide_antichain/16"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 2787.7831204767986,
+          "median": 2788.783473818646,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/wide_antichain/4:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 2790.2930832829197,
+          "workload": "compare/wide_antichain/4"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 40618.2028784219,
+          "median": 40666.029660493834,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-compare-assert-v1:compare/wide_antichain/64:2836f117d03a538ef102c92c54b7d72846b9e09f540e68a367fb4e6e347b3b76",
+          "unit": "ns",
+          "upper": 40734.21957671958,
+          "workload": "compare/wide_antichain/64"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 5721.048621352093,
+          "median": 5759.029637297754,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-diamond-prepare-assert-v1:layers/diamond_chain_prepare/16:b29e0295d8dee9bda2a2674412d54686ae57815d64d55f561bdb67344e188566",
+          "unit": "ns",
+          "upper": 5791.781065485775,
+          "workload": "layers/diamond_chain_prepare/16"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 5794.361145366218,
+          "median": 5848.672306793396,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-diamond-prepare-assert-v1:layers/diamond_chain_prepare/4:b29e0295d8dee9bda2a2674412d54686ae57815d64d55f561bdb67344e188566",
+          "unit": "ns",
+          "upper": 5880.865654139085,
+          "workload": "layers/diamond_chain_prepare/4"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 5479.995781618225,
+          "median": 5523.501099435931,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-diamond-prepare-assert-v1:layers/diamond_chain_prepare/64:b29e0295d8dee9bda2a2674412d54686ae57815d64d55f561bdb67344e188566",
+          "unit": "ns",
+          "upper": 5568.26220818982,
+          "workload": "layers/diamond_chain_prepare/64"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 835261.0642857142,
+          "median": 840299.4355555556,
+          "original_workload": "toposort/shuffled_chain/1024",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/toposort/shuffled_chain/1024:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 857744.1777777778,
+          "workload": "ankurah-core/event_dag/toposort/shuffled_chain/1024"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 67082.78056318683,
+          "median": 67192.06438042804,
+          "original_workload": "toposort/shuffled_chain/128",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/toposort/shuffled_chain/128:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 67393.04615384615,
+          "workload": "ankurah-core/event_dag/toposort/shuffled_chain/128"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 6490.259257024882,
+          "median": 6494.556513702347,
+          "original_workload": "toposort/shuffled_chain/16",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-core/event_dag/toposort/shuffled_chain/16:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 6503.727647447868,
+          "workload": "ankurah-core/event_dag/toposort/shuffled_chain/16"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 440.0489414816905,
+          "median": 443.47490455090156,
+          "original_workload": "lthash16: a member's digest (its key made, its leaf hashed)",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a member's digest (its key made, its leaf hashed):628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 446.50308816152494,
+          "workload": "ankurah-digest-tree/digest/lthash16: a member's digest (its key made, its leaf hashed)"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 155.13362950809952,
+          "median": 155.91560150272727,
+          "original_workload": "lthash16: a member's digest added to a node's, in memory",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a member's digest added to a node's, in memory:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 156.85384394430764,
+          "workload": "ankurah-digest-tree/digest/lthash16: a member's digest added to a node's, in memory"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 72.027230147886,
+          "median": 72.22487031279681,
+          "original_workload": "lthash16: a node row encoded",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a node row encoded:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 72.41003299655253,
+          "workload": "ankurah-digest-tree/digest/lthash16: a node row encoded"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 173.85969271373938,
+          "median": 176.68273945321016,
+          "original_workload": "lthash16: a node updated through its stored row (decoded, added to, encoded)",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a node updated through its stored row (decoded, added to, encoded):628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 188.42286402215547,
+          "workload": "ankurah-digest-tree/digest/lthash16: a node updated through its stored row (decoded, added to, encoded)"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 43.130498322716534,
+          "median": 43.216066888638,
+          "original_workload": "lthash16: a stored node row decoded",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/lthash16: a stored node row decoded:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 43.25458671282361,
+          "workload": "ankurah-digest-tree/digest/lthash16: a stored node row decoded"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 6573.258824709186,
+          "median": 6590.808329035585,
+          "original_workload": "ristretto255: a member's digest (its key made, its leaf hashed)",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a member's digest (its key made, its leaf hashed):628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 6631.245811212571,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a member's digest (its key made, its leaf hashed)"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 135.98789554166973,
+          "median": 136.05093931068717,
+          "original_workload": "ristretto255: a member's digest added to a node's, in memory",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a member's digest added to a node's, in memory:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 136.15239329422127,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a member's digest added to a node's, in memory"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 3153.1827752578333,
+          "median": 3157.1826663582387,
+          "original_workload": "ristretto255: a node row encoded",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a node row encoded:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 3158.9081928541136,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a node row encoded"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 6264.653534967706,
+          "median": 6354.70628429625,
+          "original_workload": "ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a node updated through its stored row (decoded, added to, encoded):628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 6417.015329768271,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a node updated through its stored row (decoded, added to, encoded)"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 3038.934276991396,
+          "median": 3040.751736165808,
+          "original_workload": "ristretto255: a stored node row decoded",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/digest/ristretto255: a stored node row decoded:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 3045.3546557522413,
+          "workload": "ankurah-digest-tree/digest/ristretto255: a stored node row decoded"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 4472338.1,
+          "median": 4487480.6,
+          "original_workload": "commit, to a tree of 1,024 members/a transaction of 512 changes",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/commit, to a tree of 1,024 members/a transaction of 512 changes:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 4543738.35,
+          "workload": "ankurah-digest-tree/tree/commit, to a tree of 1,024 members/a transaction of 512 changes"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 32507.08625,
+          "median": 33145.16818181818,
+          "original_workload": "commit, to a tree of 16,384 members/a member moved to another key",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a member moved to another key:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 33930.244061302685,
+          "workload": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a member moved to another key"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 17901.302776015225,
+          "median": 18037.766147185153,
+          "original_workload": "commit, to a tree of 16,384 members/a payload replaced under its key",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a payload replaced under its key:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 18212.821065989847,
+          "workload": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a payload replaced under its key"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 1415600.2661764706,
+          "median": 1423197.1666666667,
+          "original_workload": "commit, to a tree of 16,384 members/a transaction of 100 changes",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a transaction of 100 changes:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 1432810.0271825397,
+          "workload": "ankurah-digest-tree/tree/commit, to a tree of 16,384 members/a transaction of 100 changes"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 3303422.8295717593,
+          "median": 3333784.5938697318,
+          "original_workload": "create/1024 members",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/create/1024 members:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 3405713.6725806454,
+          "workload": "ankurah-digest-tree/tree/create/1024 members"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 54735579.25,
+          "median": 55326887.0,
+          "original_workload": "create/16384 members",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-digest-tree/tree/create/16384 members:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 55875234.25,
+          "workload": "ankurah-digest-tree/tree/create/16384 members"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 5210606.3,
+          "median": 5288415.573214286,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 10,
+            "warm_up_seconds": 1
+          },
+          "samples": 10,
+          "series": "dag-borrowed-prepare-and-lanes-v1:bridge_catchup/100:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 5361653.34375,
+          "workload": "bridge_catchup/100"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 52226648.33333333,
+          "median": 52868968.5,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 10,
+            "warm_up_seconds": 1
+          },
+          "samples": 10,
+          "series": "dag-borrowed-prepare-and-lanes-v1:bridge_catchup/1000:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 53440560.333333336,
+          "workload": "bridge_catchup/1000"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 271281547.0,
+          "median": 276496428.5,
+          "original_workload": "bridge_catchup/5000",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 10,
+            "warm_up_seconds": 1
+          },
+          "samples": 10,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-tests/lane_perf/bridge_catchup/5000:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 280794240.0,
+          "workload": "ankurah-tests/lane_perf/bridge_catchup/5000"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 149129.4114145658,
+          "median": 152190.06781305117,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 30,
+            "warm_up_seconds": 1
+          },
+          "samples": 30,
+          "series": "dag-borrowed-prepare-and-lanes-v1:commit_to_subscriber_latency/server_edit_to_client_change:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 153575.52370689655,
+          "workload": "commit_to_subscriber_latency/server_edit_to_client_change"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 334847.6666666667,
+          "median": 362171.09523809527,
+          "original_workload": "fresh_fetch_snapshot/100",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 10,
+            "warm_up_seconds": 1
+          },
+          "samples": 10,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-tests/lane_perf/fresh_fetch_snapshot/100:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 375160.8857142857,
+          "workload": "ankurah-tests/lane_perf/fresh_fetch_snapshot/100"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 351493.25,
+          "median": 366367.0285714286,
+          "original_workload": "fresh_fetch_snapshot/1000",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 10,
+            "warm_up_seconds": 1
+          },
+          "samples": 10,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-tests/lane_perf/fresh_fetch_snapshot/1000:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 387904.6,
+          "workload": "ankurah-tests/lane_perf/fresh_fetch_snapshot/1000"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 414753.0,
+          "median": 428779.0,
+          "original_workload": "fresh_fetch_snapshot/5000",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 10,
+            "warm_up_seconds": 1
+          },
+          "samples": 10,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-tests/lane_perf/fresh_fetch_snapshot/5000:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 461734.5,
+          "workload": "ankurah-tests/lane_perf/fresh_fetch_snapshot/5000"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 49515.65364583333,
+          "median": 49968.07324164484,
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 40,
+            "warm_up_seconds": 1
+          },
+          "samples": 40,
+          "series": "dag-borrowed-prepare-and-lanes-v1:single_writer_commit/durable_lww_overwrite:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 50286.70046977124,
+          "workload": "single_writer_commit/durable_lww_overwrite"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 1466293.7857142857,
+          "median": 1479448.851973684,
+          "original_workload": "subscription_establishment/10",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 20,
+            "warm_up_seconds": 1
+          },
+          "samples": 20,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-tests/lane_perf/subscription_establishment/10:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 1489210.9895833335,
+          "workload": "ankurah-tests/lane_perf/subscription_establishment/10"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 14513958.669117648,
+          "median": 14634736.115384616,
+          "original_workload": "subscription_establishment/100",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 20,
+            "warm_up_seconds": 1
+          },
+          "samples": 20,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-tests/lane_perf/subscription_establishment/100:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 14893907.808080807,
+          "workload": "ankurah-tests/lane_perf/subscription_establishment/100"
+        },
+        {
+          "confidence_level": 0.95,
+          "lower": 150468810.5,
+          "median": 152321823.0,
+          "original_workload": "subscription_establishment/1000",
+          "parameters": {
+            "confidence_level": 0.95,
+            "measurement_seconds": 3,
+            "sample_size": 20,
+            "warm_up_seconds": 1
+          },
+          "samples": 20,
+          "series": "dag-borrowed-prepare-and-lanes-v1:ankurah-tests/lane_perf/subscription_establishment/1000:628221d24ad2fc6e27672fc4b0f4687efe2204ba61c2aee2790cb5f8f25c34e2",
+          "unit": "ns",
+          "upper": 154369103.0,
+          "workload": "ankurah-tests/lane_perf/subscription_establishment/1000"
+        }
+      ],
+      "parameters": {
+        "confidence_level": 0.95,
+        "measurement_seconds": 3,
+        "sample_size": 40,
+        "warm_up_seconds": 1
+      },
+      "profile": "release",
+      "profile_sha256": "37ce2f5418fe38c3a4c335ae06ef433aba8e57d322020730ce3f391d9cc351e5",
+      "raw_url": "https://raw.githubusercontent.com/ankurah/ankurah/benchmark-data/runs/52409370661-1/raw.json",
+      "recorded_at": "2026-12-28T23:35:05.348331+00:00",
+      "run_url": "https://github.com/ankurah/ankurah/actions/runs/52409370661/attempts/1",
+      "runner": {
+        "hardware": "AMD EPYC 9V45 96-Core Processor; 4 logical CPUs",
+        "id": "github-ubuntu-24.04",
+        "label": "github-ubuntu-24.04",
+        "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39"
+      },
+      "source": {
+        "committed_at": "2026-12-28T15:34:07-08:00",
+        "label": "1c8b5fc04115fcd0388fc3ec5e4ae4a53414c50e",
+        "ref": "1c8b5fc04115fcd0388fc3ec5e4ae4a53414c50e",
+        "repository": "ankurah/ankurah",
+        "sha": "1c8b5fc04115fcd0388fc3ec5e4ae4a53414c50e"
+      },
+      "status": "ok",
+      "target_results": [
+        {
+          "id": "ankurah-core/event_dag",
+          "original_workloads": [
+            "compare/linear_deep/10",
+            "compare/linear_deep/100",
+            "compare/linear_deep/1000",
+            "compare/diamond_chain/4",
+            "compare/diamond_chain/16",
+            "compare/diamond_chain/64",
+            "compare/wide_antichain/4",
+            "compare/wide_antichain/16",
+            "compare/wide_antichain/64",
+            "compare/disjoint/10",
+            "compare/disjoint/100",
+            "layers/diamond_chain_prepare/4",
+            "layers/diamond_chain_prepare/16",
+            "layers/diamond_chain_prepare/64",
+            "clock/contains/8",
+            "clock/normalize_from/8",
+            "clock/join/8",
+            "clock/contains/64",
+            "clock/normalize_from/64",
+            "clock/join/64",
+            "clock/contains/512",
+            "clock/normalize_from/512",
+            "clock/join/512",
+            "toposort/shuffled_chain/16",
+            "toposort/shuffled_chain/128",
+            "toposort/shuffled_chain/1024"
+          ],
+          "status": "ok"
+        },
+        {
+          "id": "ankurah-digest-tree/digest",
+          "original_workloads": [
+            "ristretto255: a member's digest (its key made, its leaf hashed)",
+            "ristretto255: a member's digest added to a node's, in memory",
+            "ristretto255: a stored node row decoded",
+            "ristretto255: a node row encoded",
+            "ristretto255: a node updated through its stored row (decoded, added to, encoded)",
+            "lthash16: a member's digest (its key made, its leaf hashed)",
+            "lthash16: a member's digest added to a node's, in memory",
+            "lthash16: a stored node row decoded",
+            "lthash16: a node row encoded",
+            "lthash16: a node updated through its stored row (decoded, added to, encoded)"
+          ],
+          "status": "ok"
+        },
+        {
+          "id": "ankurah-digest-tree/tree",
+          "original_workloads": [
+            "create/1024 members",
+            "create/16384 members",
+            "commit, to a tree of 16,384 members/a payload replaced under its key",
+            "commit, to a tree of 16,384 members/a member moved to another key",
+            "commit, to a tree of 16,384 members/a transaction of 100 changes",
+            "commit, to a tree of 1,024 members/a transaction of 512 changes"
+          ],
+          "status": "ok"
+        },
+        {
+          "id": "ankurah-tests/lane_perf",
+          "original_workloads": [
+            "single_writer_commit/durable_lww_overwrite",
+            "commit_to_subscriber_latency/server_edit_to_client_change",
+            "fresh_fetch_snapshot/100",
+            "fresh_fetch_snapshot/1000",
+            "fresh_fetch_snapshot/5000",
+            "bridge_catchup/100",
+            "bridge_catchup/1000",
+            "bridge_catchup/5000",
+            "subscription_establishment/10",
+            "subscription_establishment/100",
+            "subscription_establishment/1000"
+          ],
+          "status": "ok"
         }
       ]
     }
