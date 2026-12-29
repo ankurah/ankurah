@@ -1,3 +1,4 @@
+0.10.3  Support optional components in typed queries and views. Pass a component directly to `MEMBEROF` in Rust with `selection!(MEMBEROF({Playable}))` or `("MEMBEROF(?)", Playable)`. Quoted component labels are deprecated and will be removed in 0.11.
 0.10.2  Bind positional values in Rust fetch, fetch_one, query and query_wait with a flat tuple such as `("assignee = ? AND deadline < ?", alice, tomorrow)`.
 0.10.1  Context API correction. Calls to get, fetch, query, and their variants now require an explicit component, Entity, or tuple as the projection. Change `ctx.fetch::<TaskView>(...)` to `ctx.fetch::<Task>(...)`. Results are still views.
 0.10.0  Breaking changes to the wire and storage formats. Replace Model with Component, identify properties by stable IDs, and read or edit an entity through typed component views or EntityView. Add tuple queries, signed component streams, transactional storage, event generations, digest trees, and explicit node reset.
