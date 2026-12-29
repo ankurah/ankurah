@@ -8,6 +8,10 @@ homepage    = "https://github.com/ankurah/ankurah"
 repository  = "https://github.com/ankurah/ankurah"
 
 [features]
+extension-common = ["dep:ankurah-extensions", "dep:bincode", "serde/rc"]
+extension = ["extension-common", "ankurah-extensions/host"]
+extension-wasmtime = ["extension", "ankurah-extensions/wasmtime"]
+extension-guest = ["extension-common", "ankurah-core/wasm-bindgen-futures"]
 default      = []
 wasm         = []
 watcher      = ["dep:notify"]
@@ -15,6 +19,9 @@ test-helpers = []
 uniffi       = ["dep:uniffi"]
 
 [dependencies]
+ankurah-extensions = { path = "../../extension", version = "=0.11.0", optional = true, features = ["stream"] }
+bincode = { version = "1.3", optional = true }
+
 # Internal dependencies
 ankurah            = { path = "../../ankurah", features = ["derive"], version = "=0.11.0" }
 ankurah-core       = { path = "../../core", version = "=0.11.0" }
@@ -48,7 +55,12 @@ tokio = { version = "1", features = ["fs", "time", "rt"] }
 tokio        = { version = "1", default-features = false, features = ["rt"] }
 wasm-bindgen = "0.2"
 
+[[test]]
+name = "extension_conformance"
+required-features = ["extension", "test-helpers"]
+
 [dev-dependencies]
+ctor = "0.5"
 ankurah-core                    = { path = "../../core", version = "=0.11.0", features = ["test-helpers"] }
 ankurah-jwt-auth                = { path = ".", features = ["test-helpers"] }
 ankurah-storage-sled            = { path = "../../storage/sled", version = "=0.11.0" }

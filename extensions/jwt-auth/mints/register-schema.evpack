@@ -1,0 +1,7 @@
+[EKjK0M2d0yt4HL5ZKz8vb8vPYghIlhQYw9NJoiPPAGc]
+nonce: C35l_1L4qgHMSuR288RICP42vp08Jw8tH0Xs85h3Sw0, timestamp: 2026-12-29T10:14:48.892Z
+lww: {
+    label: "org.example.extensions.jwt.register-schema"
+    name: "RegisterSchema"
+}
+member: system:model

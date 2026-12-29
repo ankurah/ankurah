@@ -1,0 +1,7 @@
+[JNGh1cqKe0rTgL29B9IexoXJHjrXDfzg8sjE7Jx7oT8]
+nonce: wjjlsTDd1_sHbEYGronykq3mpShy2VSxxO-h8VVB4zY, timestamp: 2026-12-29T10:14:48.871Z
+lww: {
+    label: "org.example.extensions.jwt.read-predicate"
+    name: "ReadPredicate"
+}
+member: system:model

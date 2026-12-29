@@ -6,6 +6,7 @@ use ankurah_proto::ComponentId;
 use crate::{JwtClaims, PolicyCatalog};
 
 /// A scope's resolved property paths and the types of its remaining claim parameters.
+#[cfg_attr(feature = "extension-common", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct BoundPredicate {
     pub(crate) predicate: Predicate<Resolved>,
     pub(crate) parameters: Vec<(String, Option<ValueType>)>,

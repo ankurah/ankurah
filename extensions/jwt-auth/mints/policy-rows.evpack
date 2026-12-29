@@ -1,0 +1,23 @@
+[mrGLtrwNkc0v9rG_PGWvJT_-gHPdYHrfX-H1spw2T8w]
+nonce: vMPike4sphsKUDPL_uqKrZc_dxnkPwCiCJEGScISZ4Y, timestamp: 2026-12-29T10:14:49.056Z
+lww: { label: "org.example.extensions.jwt.policy-rows", name: "PolicyRows" }, member: system:model
+
+[uwIjg_oZ_lJryNsSAwdWzWAzbixkUB2jqfmVQ4oNZCc]
+nonce: C3-Qwtp9Aezo2zyxcMuKvhVeuZd5IxklhwWs2TEYhWE, timestamp: 2026-12-29T10:14:49.056Z
+lww: {
+    name: "records"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.extensions.jwt.policy-rows
+    target_model: none
+}
+member: system:property
+
+[EArKQz7DlvBld5gzFM4jJ54EifCwtdO47-XAEuwXYQI]
+nonce: MbtkZ7wX6BmHuHF9F0amUIuWFwVJ4C-XeRJLSABZOyc, timestamp: 2026-12-29T10:14:49.057Z
+lww: {
+    model: $org.example.extensions.jwt.policy-rows
+    property: $records
+    optional: false
+}
+member: system:model-property

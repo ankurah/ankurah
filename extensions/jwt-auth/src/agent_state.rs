@@ -7,17 +7,20 @@ use ankurah::{
 };
 use ankurah_core::{node::WeakNode, storage::StorageEngine};
 
-use crate::{
-    bound_policy::BoundPolicy,
-    graph::{self, PolicyQueries},
-    JwtAgent, JwtContext, JwtKeys, PolicyConfig,
-};
+use crate::{graph, JwtAgent, JwtContext, JwtKeys, PolicyConfig};
+
+#[cfg(not(feature = "extension"))]
+use crate::bound_policy::BoundPolicy;
+#[cfg(feature = "extension")]
+use crate::extension::{ActivePolicy as BoundPolicy, Provider};
 
 /// The locally loaded policy and verification keys. Private signing material stays local.
 #[derive(Clone)]
 pub struct AgentState {
     pub config: Arc<PolicyConfig>,
     pub keys: Option<JwtKeys>,
+    #[cfg(feature = "extension")]
+    pub(crate) provider: Provider,
     pub(crate) config_loaded: bool,
     pub(crate) policy: Option<Arc<BoundPolicy>>,
     pub(crate) policy_models: BTreeSet<ComponentId>,
@@ -25,7 +28,15 @@ pub struct AgentState {
 
 impl AgentState {
     pub(crate) fn new(config: PolicyConfig, keys: Option<JwtKeys>, config_loaded: bool) -> Self {
-        Self { config: Arc::new(config), keys, config_loaded, policy: None, policy_models: BTreeSet::new() }
+        Self {
+            #[cfg(feature = "extension")]
+            provider: Provider::for_agent(),
+            config: Arc::new(config),
+            keys,
+            config_loaded,
+            policy: None,
+            policy_models: BTreeSet::new(),
+        }
     }
 
     pub(crate) fn ready(&self) -> bool { self.config_loaded && self.keys.is_some() }
@@ -52,9 +63,18 @@ pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>
         state.update(|state| state.policy_models = models);
 
         let owner = node.upgrade().ok_or(ankurah_core::error::NodeDropped)?;
-        let queries = Arc::new(PolicyQueries::new(&Context::new_weak(&owner, JwtContext::NoUser))?);
+        let context = Context::new_weak(&owner, JwtContext::NoUser);
         drop(owner);
-        queries.wait_durable_answered().await?;
+        #[cfg(not(feature = "extension"))]
+        let queries = {
+            let queries = Arc::new(graph::PolicyQueries::new(&context)?);
+            queries.wait_durable_answered().await?;
+            queries
+        };
+        #[cfg(feature = "extension")]
+        let provider = state.with(|state| state.provider.clone());
+        #[cfg(feature = "extension")]
+        let queries = provider.watch(context).await?;
         let refresh = {
             let queries = Arc::downgrade(&queries);
             let state = state.clone();
@@ -66,6 +86,9 @@ pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>
                 let guard = refresh_lock.lock().unwrap_or_else(|error| error.into_inner());
                 let policy_models = state.with(|state| state.policy_models.clone());
                 let loaded = queries.snapshot().and_then(|graph| {
+                    #[cfg(feature = "extension")]
+                    let policy = provider.compile(&graph, policy_models)?;
+                    #[cfg(not(feature = "extension"))]
                     let policy = BoundPolicy::from_graph(&graph, policy_models)?;
                     let mut keys = graph.keys.values();
                     let (Some(key), None) = (keys.next(), keys.next()) else {

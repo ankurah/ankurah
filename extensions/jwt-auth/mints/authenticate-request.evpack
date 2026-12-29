@@ -1,0 +1,7 @@
+[SAZ5yNa1B-JSN6qg_CjNGpf06ogqxzTwiB1g2YZVDTc]
+nonce: gxo5dTnhEa8u3jDtfhh4S9hyD8zOfyqwLxYSkCcbXro, timestamp: 2026-12-29T10:14:48.920Z
+lww: {
+    label: "org.example.extensions.jwt.authenticate-request"
+    name: "AuthenticateRequest"
+}
+member: system:model

@@ -1,0 +1,23 @@
+[h39SOkW8Mwuup8cV20mwE9lki4WNhSj33DWLMopxu4g]
+nonce: yePWNxT0uZNnR_bAs51daGxnK1jxnciWJnABxOY62dU, timestamp: 2026-12-29T10:14:48.940Z
+lww: { label: "org.example.extensions.jwt.compiled", name: "Compiled" }, member: system:model
+
+[D6Cm3li72cVVSCYbfMk_X5YSCGeNB7g3_MSkyE6cUcc]
+nonce: 8bsplX5Z2aTHepL24AF7A_miOr0TND65K-J9FJaM_yE, timestamp: 2026-12-29T10:14:48.940Z
+lww: {
+    name: "rules"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.extensions.jwt.compiled
+    target_model: none
+}
+member: system:property
+
+[rVo2Q8JXCywCW8TgP-yAJxxCT2mOMJ5AqEX1_5AZSZg]
+nonce: vmWDsRw9nWGdxzcbcfemAgiHc01cUYVWuLNrB4GJKKU, timestamp: 2026-12-29T10:14:48.940Z
+lww: {
+    model: $org.example.extensions.jwt.compiled
+    property: $rules
+    optional: false
+}
+member: system:model-property

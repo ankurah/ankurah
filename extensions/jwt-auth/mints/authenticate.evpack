@@ -1,0 +1,7 @@
+[f7YUCd7HKQqv0OtFgYSOfPnmhAO2AbS9hk2qa65jxaY]
+nonce: KZ_tlMcynTka2rLPLlDfddgmS8dnYkyzwwik757kz8o, timestamp: 2026-12-29T10:14:48.840Z
+lww: {
+    label: "org.example.extensions.jwt.authenticate"
+    name: "Authenticate"
+}
+member: system:model

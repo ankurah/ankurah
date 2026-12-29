@@ -1,0 +1,23 @@
+[rtKlSpSFM-HsdHCZ2t4YeD9ydcnn7goA1Of7K6YsMus]
+nonce: nhjFuBqCQZHpXD2BNAZWrAYbyLk6AJTcEj_6h7Qhqcs, timestamp: 2026-12-29T10:14:48.970Z
+lww: { label: "org.example.extensions.jwt.read-filter", name: "ReadFilter" }, member: system:model
+
+[PY-b2FyFerPUdySOiVV4nFH4dJVtMFF8PtUk_7Pucmo]
+nonce: PmneoaUEdoyAAqAuXecpaSnu8vniXRbv15kwIo2R5Pk, timestamp: 2026-12-29T10:14:48.971Z
+lww: {
+    name: "predicate"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.extensions.jwt.read-filter
+    target_model: none
+}
+member: system:property
+
+[s5rPJnibtAogMwG9wsqLkoDn2Qrltiw5fYDpODkuHho]
+nonce: 2O8QxzwbWBBFgPnvHM0CAXk1-RHTbBWDptbDKHkHSIs, timestamp: 2026-12-29T10:14:48.971Z
+lww: {
+    model: $org.example.extensions.jwt.read-filter
+    property: $predicate
+    optional: false
+}
+member: system:model-property

@@ -1,6 +1,10 @@
 use crate::agent_state::start_policy_sync;
 pub use crate::agent_state::AgentState;
-use crate::bound_policy::{BoundPolicy, ReadOperation};
+#[cfg(not(feature = "extension"))]
+use crate::bound_policy::BoundPolicy;
+use crate::bound_policy::ReadOperation;
+#[cfg(feature = "extension")]
+use crate::extension::{ActivePolicy as BoundPolicy, Provider, SchemaRequest};
 use crate::{JwtContext, JwtKeys, PolicyConfig, SigningKeys};
 use ankql::ast::{Predicate, Resolved};
 use ankurah::signals::{Mut, Read};
@@ -58,6 +62,26 @@ impl JwtAgent {
             policy_sync: Arc::new(Mutex::new(None)),
         }
     }
+
+    /// Select a guest before cloning the agent or starting a node. All later
+    /// clones share the same provider and policy synchronization task.
+    #[cfg(feature = "extension")]
+    pub fn with_extension(mut self, provider: Provider) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            Arc::get_mut(&mut self.policy_sync).is_some_and(|slot| slot.get_mut().is_ok_and(|handle| handle.is_none()))
+                && self.state.with(|state| state.policy.is_none()),
+            "select a JWT provider before sharing or starting the agent"
+        );
+        self.state.update(|state| state.provider = provider);
+        Ok(self)
+    }
+
+    #[cfg(feature = "extension")]
+    fn provider(&self) -> Provider { self.state.with(|state| state.provider.clone()) }
+
+    /// The pinned Wasm release, or None for the native guest.
+    #[cfg(feature = "extension")]
+    pub fn extension_release(&self) -> Option<ankurah_extensions::package::Release> { self.provider().release() }
 
     /// Returns a clone of the signing keys if the agent has a full keypair.
     pub fn signing_keys(&self) -> Option<SigningKeys> {
@@ -122,6 +146,9 @@ impl JwtAgent {
     /// Install a local evaluator fixture without persistence or reactive rebinding.
     #[cfg(feature = "test-helpers")]
     pub fn set_catalog(&self, catalog: Arc<dyn crate::PolicyCatalog>) {
+        #[cfg(feature = "extension")]
+        let policy = Arc::new(self.provider().fixture(self.config(), catalog.as_ref()).expect("bind JWT fixture"));
+        #[cfg(not(feature = "extension"))]
         let policy = Arc::new(BoundPolicy::bind(self.config(), catalog.as_ref()));
         self.state.update(|state| state.policy = Some(policy));
     }
@@ -144,17 +171,20 @@ impl JwtAgent {
         if data.iterable().any(JwtContext::is_privileged) {
             return Ok(Predicate::True);
         }
-        self.state.with(|state| match &state.policy {
-            Some(policy) => Ok(policy.read_predicate(data, operation)),
+        // Do not hold the reactive state lock while invoking a guest.
+        let policy = self.state.with(|state| state.policy.clone().ok_or_else(|| state.policy_models.clone()));
+        match policy {
+            #[cfg(not(feature = "extension"))]
+            Ok(policy) => Ok(policy.read_predicate(data, operation)),
+            #[cfg(feature = "extension")]
+            Ok(policy) => policy.read_predicate(data, operation),
             // Policy records must be readable before their contents have loaded.
-            None => state
-                .policy_models
-                .iter()
-                .copied()
+            Err(models) => models
+                .into_iter()
                 .map(Predicate::member_of)
                 .reduce(|left, right| Predicate::Or(Box::new(left), Box::new(right)))
                 .ok_or(AccessDenied::ByPolicy("policy has not loaded")),
-        })
+        }
     }
 }
 
@@ -184,6 +214,9 @@ impl PolicyAgent for JwtAgent {
         if needs_bindings {
             let context = ankurah::Context::new_weak(node, JwtContext::NoUser);
             // Applying these answers refreshes the policy livequeries before access is checked.
+            #[cfg(feature = "extension")]
+            self.provider().fetch(context, model).await?;
+            #[cfg(not(feature = "extension"))]
             crate::graph::PolicyGraph::fetch(&context, ankurah::CachePolicy::Tracked).await?;
         }
         Ok(())
@@ -219,23 +252,32 @@ impl PolicyAgent for JwtAgent {
     where
         A: Iterable<proto::AuthData> + Send + Sync,
     {
-        self.state.with(|state| {
-            let keys =
-                state.keys.as_ref().ok_or_else(|| ValidationError::ValidationFailed("No keys configured for JWT verification".into()))?;
+        let verify = || {
+            self.state.with(|state| {
+                let keys = state
+                    .keys
+                    .as_ref()
+                    .ok_or_else(|| ValidationError::ValidationFailed("No keys configured for JWT verification".into()))?;
 
-            let mut contexts = Vec::new();
-            for auth_data in auth.iterable() {
-                if auth_data.0.is_empty() {
-                    contexts.push(JwtContext::NoUser);
-                    continue;
+                let mut contexts = Vec::new();
+                for auth_data in auth.iterable() {
+                    if auth_data.0.is_empty() {
+                        contexts.push(JwtContext::NoUser);
+                        continue;
+                    }
+                    let token = std::str::from_utf8(&auth_data.0)
+                        .map_err(|e| ValidationError::ValidationFailed(format!("Invalid UTF-8 in token: {e}")))?;
+                    let claims =
+                        keys.verify(token).map_err(|e| ValidationError::ValidationFailed(format!("JWT verification failed: {e}")))?;
+                    contexts.push(JwtContext::from_claims(claims, token.to_string()));
                 }
-                let token = std::str::from_utf8(&auth_data.0)
-                    .map_err(|e| ValidationError::ValidationFailed(format!("Invalid UTF-8 in token: {e}")))?;
-                let claims = keys.verify(token).map_err(|e| ValidationError::ValidationFailed(format!("JWT verification failed: {e}")))?;
-                contexts.push(JwtContext::from_claims(claims, token.to_string()));
-            }
-            Ok(contexts)
-        })
+                Ok(contexts)
+            })
+        };
+        #[cfg(feature = "extension")]
+        return self.provider().authenticate(verify).await;
+        #[cfg(not(feature = "extension"))]
+        verify()
     }
 
     fn check_schema_registration<SE: StorageEngine>(
@@ -247,6 +289,7 @@ impl PolicyAgent for JwtAgent {
         if cdata.is_privileged() {
             return Ok(());
         }
+        #[cfg(not(feature = "extension"))]
         if matches!(cdata, JwtContext::NoUser) && !plan.is_noop() {
             return Err(AccessDenied::ByPolicy("Anonymous contexts cannot change the catalog"));
         }
@@ -265,10 +308,18 @@ impl PolicyAgent for JwtAgent {
                         || node.catalog.property_by_id(&update.entity).ok().flatten().and_then(|row| row.minted_for).is_some_and(protects)
                 }
             });
+        #[cfg(feature = "extension")]
+        return self.provider().check_schema(SchemaRequest {
+            anonymous: matches!(cdata, JwtContext::NoUser),
+            noop: plan.is_noop(),
+            protected: modifies_policy,
+        });
+        #[cfg(not(feature = "extension"))]
         if modifies_policy {
-            return Err(AccessDenied::ByPolicy("Only privileged contexts may change JWT policy schema"));
+            Err(AccessDenied::ByPolicy("Only privileged contexts may change JWT policy schema"))
+        } else {
+            Ok(())
         }
-        Ok(())
     }
 
     async fn schema_registered<SE: StorageEngine + Send + Sync + 'static>(

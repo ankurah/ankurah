@@ -22,12 +22,14 @@ use crate::{
 };
 
 /// Stored policy bindings. Unresolved scopes remain errors, never unrestricted grants.
+#[cfg_attr(feature = "extension-common", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct BoundPolicy {
     config: Arc<PolicyConfig>,
     models: BTreeMap<ComponentId, ModelRules>,
     policy_models: BTreeSet<ComponentId>,
 }
 
+#[cfg_attr(feature = "extension-common", derive(serde::Serialize, serde::Deserialize))]
 struct ModelRules {
     read: Option<String>,
     retrieve: Option<String>,
@@ -35,7 +37,9 @@ struct ModelRules {
     scopes: Vec<Scope>,
 }
 
+#[cfg_attr(feature = "extension-common", derive(serde::Serialize, serde::Deserialize))]
 struct Scope {
+    #[cfg_attr(feature = "extension-common", serde(with = "crate::extension::scope"))]
     predicate: Result<BoundPredicate, AccessDenied>,
     unless_privilege: Option<String>,
     applies_to: ScopeRuleOp,
@@ -47,7 +51,29 @@ pub(crate) enum ReadOperation {
     Retrieve,
 }
 
+pub(crate) trait WriteTarget: Filterable {
+    fn memberships(&self) -> BTreeSet<ComponentId>;
+    fn has_membership(&self, model: &ComponentId) -> bool;
+}
+
+impl WriteTarget for Entity {
+    fn memberships(&self) -> BTreeSet<ComponentId> { self.memberships() }
+    fn has_membership(&self, model: &ComponentId) -> bool { self.has_membership(model) }
+}
+
 impl BoundPolicy {
+    #[cfg(feature = "extension")]
+    pub(crate) fn write_fields(&self, memberships: &BTreeSet<ComponentId>) -> BTreeSet<ankurah_core_types::PropertyId> {
+        memberships
+            .iter()
+            .filter_map(|id| self.models.get(id))
+            .flat_map(|rules| &rules.scopes)
+            .filter(|scope| scope.applies_to.applies_to_writes())
+            .filter_map(|scope| scope.predicate.as_ref().ok())
+            .flat_map(|bound| bound.predicate.referenced_properties())
+            .collect()
+    }
+
     /// Build the synchronous evaluator from stored bindings; missing restrictions remain denials.
     pub(crate) fn from_graph(graph: &PolicyGraph, policy_models: BTreeSet<ComponentId>) -> anyhow::Result<Self> {
         let mut config = PolicyConfig::default();
@@ -194,7 +220,7 @@ impl BoundPolicy {
     }
 
     /// An existing membership must permit both states; a proposed membership cannot authorize itself.
-    pub(crate) fn check_write(&self, context: &JwtContext, before: Option<&Entity>, after: &Entity) -> Result<(), AccessDenied> {
+    pub(crate) fn check_write<E: WriteTarget>(&self, context: &JwtContext, before: Option<&E>, after: &E) -> Result<(), AccessDenied> {
         if context.is_privileged() {
             return Ok(());
         }

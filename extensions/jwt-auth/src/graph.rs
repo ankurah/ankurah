@@ -12,6 +12,7 @@ use crate::model::*;
 
 /// Every stored policy record, keyed by entity ID.
 #[derive(Default)]
+#[cfg_attr(feature = "extension-common", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct PolicyGraph {
     pub roles: BTreeMap<EntityId, Role>,
     pub privileges: BTreeMap<EntityId, Privilege>,

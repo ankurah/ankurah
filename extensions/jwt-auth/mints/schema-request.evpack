@@ -1,0 +1,67 @@
+[D_pGTV8jH0crX66r59Qr9kSz-efuqaZCUXc_djC2_FQ]
+nonce: vjFPVbihkjcMJRA35WzImS8RiqOaCpo9sL3pOhNi-9U, timestamp: 2026-12-29T10:14:48.990Z
+lww: {
+    label: "org.example.extensions.jwt.schema-request"
+    name: "SchemaRequest"
+}
+member: system:model
+
+[EuNJAVSbOL-JXM_9wbyL9WZPTrpSxLtJhSbIx_Yw7HA]
+nonce: -IJLDMFMG4Xi56TJatE1yyxFqulhytIFXSdkH9hE47M, timestamp: 2026-12-29T10:14:48.990Z
+lww: {
+    name: "anonymous"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.jwt.schema-request
+    target_model: none
+}
+member: system:property
+
+[bSilN_gw1hhi1Px-C4-CaI5Vpq-nkMnMwN9JWsaN_pQ]
+nonce: P56tM4uwqoGYFWW1NHG3L-fwHYAM-F5gK_-ejjUV5Fo, timestamp: 2026-12-29T10:14:48.990Z
+lww: {
+    model: $org.example.extensions.jwt.schema-request
+    property: $anonymous
+    optional: false
+}
+member: system:model-property
+
+[SL_1pFuvnNEaV2MnOYC1e9yoJI49zzxXhHXN6hp-UjU]
+nonce: 13Gpuz_YJU-az6lfkGk6KfWUI834SyCHrkdK3ofJwgs, timestamp: 2026-12-29T10:14:48.990Z
+lww: {
+    name: "noop"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.jwt.schema-request
+    target_model: none
+}
+member: system:property
+
+[NgIVJUOfeYow_GSNUt59517xIJlo6FQQeYJ6hYfJJEM]
+nonce: HI6l9W3F44IJvck8qx0Hu_TwrktFgvDIQ2RnKfTyI8c, timestamp: 2026-12-29T10:14:48.990Z
+lww: {
+    model: $org.example.extensions.jwt.schema-request
+    property: $noop
+    optional: false
+}
+member: system:model-property
+
+[EZV-KlQcZDBlIkoViPjFLE9R4YLxqTFxatWhIRhrosU]
+nonce: 9ujvwmzAXvw_1sL7N10kS2NpPXv-tbyZ4KsWnm8reZ0, timestamp: 2026-12-29T10:14:48.990Z
+lww: {
+    name: "protected"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.jwt.schema-request
+    target_model: none
+}
+member: system:property
+
+[hHHJGMTqrId6yqNFnJ1WcUInODOyR_HM5A_P4p40l4E]
+nonce: csvKmFkrMlnRh7wWMoQ0si7DPBT0zBtnPQnvWEJy1XQ, timestamp: 2026-12-29T10:14:48.990Z
+lww: {
+    model: $org.example.extensions.jwt.schema-request
+    property: $protected
+    optional: false
+}
+member: system:model-property

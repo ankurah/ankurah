@@ -12,6 +12,8 @@ mod claims;
 mod config;
 mod context;
 mod error;
+#[cfg(feature = "extension-common")]
+pub mod extension;
 mod graph;
 mod keys;
 mod model;

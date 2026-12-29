@@ -1,0 +1,27 @@
+[JPf0yc1bb-PRaCYrmsLE48yEmZBgpXhkVyVLCCOW6D4]
+nonce: 8b-a_L95vkOXGW-KwI3o2BSRmxw9jM5DuSiN4bf4YyI, timestamp: 2026-12-29T10:14:48.911Z
+lww: {
+    label: "org.example.extensions.jwt.preflight-request"
+    name: "PreflightRequest"
+}
+member: system:model
+
+[vpR-4hBx-YwGQXZUBE5XkPNbtSIYrX1xewlRsPXERvE]
+nonce: OfnmTKWwISk2Hze2XqEX6nDOSoxovruZ6xkr2RQ0aZA, timestamp: 2026-12-29T10:14:48.911Z
+lww: {
+    name: "model"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.extensions.jwt.preflight-request
+    target_model: none
+}
+member: system:property
+
+[WoYrg4srk4jD6q_xO3iCp2PQFVTU_V9MW3pfxUyPuM0]
+nonce: 83lu-GHypQ11zl7q3yzwHkVWZAree7TCizipF5sx6iE, timestamp: 2026-12-29T10:14:48.911Z
+lww: {
+    model: $org.example.extensions.jwt.preflight-request
+    property: $model
+    optional: false
+}
+member: system:model-property

@@ -1,0 +1,27 @@
+[QT7Y4u7HdB8bPZMvfkiHg-TDTcdNM_jfL7H_qdY4CYM]
+nonce: BQWPPpATRKIE9jDHFiRarAAaTX9yc3BYazevKgem8Ak, timestamp: 2026-12-29T10:14:49.048Z
+lww: {
+    label: "org.example.extensions.jwt.verified-principals"
+    name: "VerifiedPrincipals"
+}
+member: system:model
+
+[xobVs39r6OFvnEuaGHgnbPtDyhTCT02l7bAlwskK31w]
+nonce: oaEIhLJV__hXEr_kpLDZscA6nyCuUWeWwa_zHYzUdd8, timestamp: 2026-12-29T10:14:49.048Z
+lww: {
+    name: "principals"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.extensions.jwt.verified-principals
+    target_model: none
+}
+member: system:property
+
+[fB2hImSl0DjAehde9h_kWPc-4vDuGJileEbOyRkPGiU]
+nonce: ASrZBNQ_bNas6fmjsodwpxQnuVN1yCosWF6XpnAOmvU, timestamp: 2026-12-29T10:14:49.048Z
+lww: {
+    model: $org.example.extensions.jwt.verified-principals
+    property: $principals
+    optional: false
+}
+member: system:model-property
