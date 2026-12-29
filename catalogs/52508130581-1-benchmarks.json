@@ -1,0 +1,21 @@
+{
+  "observed": [
+    {
+      "id": "ankurah-core/event_dag",
+      "package": "ankurah-core",
+      "reason": "Cannot compile event_dag with this instrument/compiler; inspect durable diagnostics",
+      "status": "failed",
+      "target": "event_dag",
+      "workloads": []
+    }
+  ],
+  "registered": [
+    {
+      "id": "ankurah-core/event_dag",
+      "package": "ankurah-core",
+      "status": "registered",
+      "target": "event_dag",
+      "workloads": []
+    }
+  ]
+}
