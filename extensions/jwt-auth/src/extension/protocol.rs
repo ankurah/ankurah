@@ -1,40 +1,16 @@
 use super::messages::*;
 use crate::{bound_policy::WriteTarget, JwtClaims, JwtContext};
-use ankurah::{stream::SigningKey, BaseComponent, EntityId};
+#[cfg(feature = "extension")]
+use ankurah::BaseComponent;
 use ankurah_core::{
     policy::AccessDenied,
     selection::filter::{self, Filterable},
 };
 use ankurah_core_types::{ComponentId, PropertyId, Value};
-use ankurah_extensions::{wire, Contract, Error, Result as ExtResult, Verb};
+use ankurah_extensions::{wire, Error, Result as ExtResult};
 use bincode::Options;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-
-pub(super) fn id<C: BaseComponent>() -> EntityId { C::descriptor().explicit_id.expect("JWT extension requires minted contracts") }
-
-pub(super) trait Method: BaseComponent {
-    type Marker: BaseComponent;
-    type Reply: BaseComponent;
-    fn verb() -> ExtResult<Verb> {
-        Ok(Verb { id: id::<Self::Marker>(), arguments: Contract::of::<Self>()?, returns: Contract::of::<Self::Reply>()? })
-    }
-}
-macro_rules! methods {
-    ($($verb:ident($args:ident) -> $reply:ident;)*) => {$(
-        impl Method for $args { type Marker=$verb; type Reply=$reply; }
-    )*};
-}
-methods! {
-    Start(StartRequest) -> Ready;
-    Preflight(PreflightRequest) -> Ready;
-    Authenticate(AuthenticateRequest) -> Decision;
-    Compile(CompileRequest) -> Compiled;
-    CanAccess(AccessRequest) -> Decision;
-    ReadPredicate(ReadRequest) -> ReadFilter;
-    CheckWrite(WriteRequest) -> Decision;
-    RegisterSchema(SchemaRequest) -> Decision;
-}
 
 // Authority is granted per invocation. These numbers are local service slots.
 use ankurah_extensions::task::Service;
@@ -42,10 +18,10 @@ pub(super) const WATCH: Service<WatchPolicy, Ready> = Service::new(1);
 pub(super) const FETCH: Service<FetchPolicy, PolicyRows> = Service::new(2);
 pub(super) const VERIFY: Service<VerifyTokens, VerifiedPrincipals> = Service::new(3);
 
-// Public integrity key for in-process Stream envelopes. The separate package
-// key is selected by the publisher. This key conveys no identity or authority.
-pub(super) fn codec() -> SigningKey { SigningKey::from_bytes(&[1; 32]) }
+pub(super) use ankurah_extension_sdk::codec_key as codec;
+#[cfg(feature = "extension")]
 pub(super) fn send<C: BaseComponent>(value: C) -> ExtResult<Vec<u8>> { wire::encode(&codec(), (value,)) }
+#[cfg(feature = "extension")]
 pub(super) fn receive<C: BaseComponent>(bytes: &[u8]) -> ExtResult<C> { Ok(wire::decode(bytes)?.entry_point()?.get::<C>()?) }
 
 // The minted Stream fields whose contents are nested Ankurah types (such

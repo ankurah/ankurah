@@ -10,31 +10,10 @@ mod host;
 mod messages;
 mod protocol;
 
-use ankurah_extensions::{Description, ExtensionType, Result as ExtResult};
+pub use guest::description;
 #[cfg(feature = "extension")]
 pub(crate) use host::ActivePolicy;
 #[cfg(feature = "extension")]
 pub use host::Provider;
 pub use messages::*;
 pub(crate) use protocol::scope;
-use protocol::*;
-
-/// Published by both the native provider and the signed Wasm package.
-pub fn description() -> ExtResult<Description> {
-    Ok(Description::new(
-        id::<JwtAgentInstance>(),
-        vec![ExtensionType {
-            id: id::<JwtPolicy>(),
-            verbs: vec![
-                StartRequest::verb()?,
-                PreflightRequest::verb()?,
-                AuthenticateRequest::verb()?,
-                CompileRequest::verb()?,
-                AccessRequest::verb()?,
-                ReadRequest::verb()?,
-                WriteRequest::verb()?,
-                SchemaRequest::verb()?,
-            ],
-        }],
-    ))
-}

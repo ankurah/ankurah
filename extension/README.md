@@ -4,6 +4,8 @@ Experimental Rust proof of concept for a shared extension description system. A 
 
 The [Rust SDK](sdk) proposes typed extension points for entity presentation, peering and peer-specific policy. Its [examples](sdk/examples) are independent guest implementations. Each builds as a core Wasm module and can run natively.
 
+The [JWT integration](../extensions/jwt-auth/EXTENSION.md) exercises a real node policy agent with both synchronous and asynchronous operations. Run `bash extensions/jwt-auth/check-extension.sh demo` for a native server and a Wasm replica that receives live policy changes.
+
 ## Run the experiment
 
 From the workspace root, with nightly Rust, the `wasm32-unknown-unknown` target and a native machine supported by Wasmtime, run

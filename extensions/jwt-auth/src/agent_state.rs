@@ -21,6 +21,9 @@ pub struct AgentState {
     pub keys: Option<JwtKeys>,
     #[cfg(feature = "extension")]
     pub(crate) provider: Provider,
+    /// Latest failure to execute or decode a policy update, cleared on recovery.
+    #[cfg(feature = "extension")]
+    pub extension_error: Option<String>,
     pub(crate) config_loaded: bool,
     pub(crate) policy: Option<Arc<BoundPolicy>>,
     pub(crate) policy_models: BTreeSet<ComponentId>,
@@ -31,6 +34,8 @@ impl AgentState {
         Self {
             #[cfg(feature = "extension")]
             provider: Provider::for_agent(),
+            #[cfg(feature = "extension")]
+            extension_error: None,
             config: Arc::new(config),
             keys,
             config_loaded,
@@ -87,7 +92,9 @@ pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>
                 let policy_models = state.with(|state| state.policy_models.clone());
                 let loaded = queries.snapshot().and_then(|graph| {
                     #[cfg(feature = "extension")]
-                    let policy = provider.compile(&graph, policy_models)?;
+                    let policy = provider
+                        .compile(&graph, policy_models)?
+                        .ok_or_else(|| anyhow::anyhow!("waiting for a complete JWT policy graph"))?;
                     #[cfg(not(feature = "extension"))]
                     let policy = BoundPolicy::from_graph(&graph, policy_models)?;
                     let mut keys = graph.keys.values();
@@ -114,11 +121,19 @@ pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>
                             }
                             state.keys = Some(verify_keys);
                         }
+                        #[cfg(feature = "extension")]
+                        {
+                            state.extension_error = None;
+                        }
                         state.config = policy.config();
                         state.policy = Some(Arc::new(policy));
                         state.config_loaded = true;
                     }
-                    Err(_) => {
+                    Err(_error) => {
+                        #[cfg(feature = "extension")]
+                        {
+                            state.extension_error = _error.downcast_ref::<ankurah_extensions::Error>().map(ToString::to_string);
+                        }
                         state.policy = None;
                         state.config_loaded = false;
                     }
@@ -130,7 +145,15 @@ pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>
             move || refresh()
         });
         refresh();
-        state.wait_for(|state| (state.ready() && state.policy.is_some()).then_some(())).await;
+        state
+            .wait_for(|state| {
+                #[cfg(feature = "extension")]
+                if let Some(error) = &state.extension_error {
+                    return Some(Err(anyhow::anyhow!("JWT policy extension failed during startup: {error}")));
+                }
+                (state.ready() && state.policy.is_some()).then_some(Ok::<_, anyhow::Error>(()))
+            })
+            .await?;
         Ok::<_, anyhow::Error>((queries, subscriptions))
     };
     match initialize.await {

@@ -74,6 +74,15 @@ impl BoundPolicy {
             .collect()
     }
 
+    #[cfg(feature = "extension")]
+    pub(crate) fn validate_projection(&self, graph: &PolicyGraph, protected: &BTreeSet<ComponentId>) -> bool {
+        let available: BTreeSet<_> = graph.resolved_scopes.values().flat_map(|row| row.predicate.0.referenced_properties()).collect();
+        self.policy_models == *protected && self.write_fields(&self.models.keys().copied().collect()).is_subset(&available)
+    }
+
+    #[cfg(feature = "extension")]
+    pub(crate) fn protects(&self, models: &BTreeSet<ComponentId>) -> bool { !self.policy_models.is_disjoint(models) }
+
     /// Build the synchronous evaluator from stored bindings; missing restrictions remain denials.
     pub(crate) fn from_graph(graph: &PolicyGraph, policy_models: BTreeSet<ComponentId>) -> anyhow::Result<Self> {
         let mut config = PolicyConfig::default();

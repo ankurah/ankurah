@@ -2,13 +2,15 @@
 //! Run with ./extensions/jwt-auth/check-extension.sh.
 #![allow(dead_code)]
 #[cfg(feature = "extension-wasmtime")]
+mod common;
+#[cfg(feature = "extension-wasmtime")]
 mod wasm {
     use ankurah::stream::SigningKey;
     use ankurah_extensions::package;
     use ankurah_jwt_auth::extension::{self, Provider};
     use std::sync::OnceLock;
 
-    fn test_provider() -> Provider {
+    pub(super) fn test_provider() -> Provider {
         static PROVIDER: OnceLock<Provider> = OnceLock::new();
         PROVIDER
             .get_or_init(|| {
@@ -72,3 +74,42 @@ mod scope_rule_ops_tests;
 mod scoped_fetch_repro;
 #[path = "scoped_live_update_tests.rs"]
 mod scoped_live_update_tests;
+
+// Opt in with JWT_TIMING=1. Measure warm calls through the public PolicyAgent
+// surface including Stream encoding, validation and decoding in both directions.
+#[cfg(feature = "extension-wasmtime")]
+#[test]
+fn warm_policy_calls() -> anyhow::Result<()> {
+    if std::env::var_os("JWT_TIMING").is_none() {
+        return Ok(());
+    }
+    use ankurah_core::policy::PolicyAgent;
+    use ankurah_jwt_auth::{extension::Provider, JwtAgent, JwtContext};
+    use std::{hint::black_box, time::Instant};
+    fn sample(label: &str, mut work: impl FnMut()) {
+        for _ in 0..16 {
+            work()
+        }
+        let mut us = Vec::new();
+        for _ in 0..512 {
+            let start = Instant::now();
+            work();
+            us.push(start.elapsed().as_secs_f64() * 1e6);
+        }
+        us.sort_by(f64::total_cmp);
+        println!("{label} n={} median={:.1}us p95={:.1}us p99={:.1}us", us.len(), us[255], us[486], us[506]);
+    }
+    let actor = JwtContext::from_claims(common::make_claims("author-42", &["Author"], "author@example.org"), String::new());
+    for (label, provider) in [("native", Provider::native()?), ("wasm", wasm::test_provider())] {
+        let agent = JwtAgent::new_ephemeral().with_extension(provider)?;
+        agent.update_config(common::load_blog_config());
+        let model = common::policy_models(&agent, &["post", "comment", "tag", "user"]).id("post");
+        sample(&format!("{label} model"), || {
+            agent.can_access_model(black_box(&actor), black_box(&model)).unwrap();
+        });
+        sample(&format!("{label} scoped query"), || {
+            black_box(agent.query_predicate(black_box(&actor)).unwrap());
+        });
+    }
+    Ok(())
+}

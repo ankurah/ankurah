@@ -15,6 +15,16 @@ Use one Rust trait per extension type. The same implementation can be registered
 
 From the workspace root run `bash extension/sdk/check.sh`. It builds the three Rust guests for `wasm32-unknown-unknown`, parses the shared WIT, checks the exported function types of each binary, and runs the same inputs through native and signed Wasm installations using Wasmtime. See [the host](tests/families.rs) for complete setup and assertions. For a fast native edit cycle run `cargo test --locked -p ankurah-extension-sdk --features host`.
 
+## Combine async work and immediate decisions
+
+The [JWT agent](../../extensions/jwt-auth/EXTENSION.md) uses a mixed interface. The [guest declaration](../../extensions/jwt-auth/src/extension/guest.rs) is the single list of supported operations. The `guest_interface!` macro generates the `Operation` implementations, the signed description's type and verb table, and dispatch for native instances and Wasm. A synchronous method receives its typed argument and the immutable binding bytes. An async function receives an `ExtensionContext` and its typed argument.
+
+- Use [Service](src/tasks.rs) to share one request and reply type across a host callback and a guest await. The slot is local to that invocation.
+- Use [Granted::call_with](src/host.rs) when success requires one specific host operation. The callback returns a guest reply and a host-only result. For example, a guest awaits readiness while the node retains the actual live query. Original host errors remain typed.
+- Use `Granted::call_async` for several successive awaits with an explicit service table and a call budget. The host owns timeouts and cancellation. External guest timers and arbitrary wakeups require another service.
+
+Run `bash extensions/jwt-auth/check-extension.sh demo` for the two-node example. Run the script without arguments for the original JWT integration cases using both providers.
+
 ## Write a guest
 
 1. Use the [SDK manifest](Cargo.toml) for the relative path dependencies. Guest code needs `ankurah-extension-sdk` and the `ankurah` facade with `default-features = false` and features `derive` and `stream`. Build as a `cdylib`. Leave the SDK's host and runtime-tests features off.

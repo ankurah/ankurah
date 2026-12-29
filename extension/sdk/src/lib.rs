@@ -131,6 +131,7 @@ pub mod peering;
 pub mod policy;
 mod records;
 pub mod render;
+pub mod tasks;
 
 /// Generate a native entry point and the core Wasm exports from the same
 /// implementation. The value expression creates a fresh handler per call.

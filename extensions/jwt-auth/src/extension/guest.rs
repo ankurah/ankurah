@@ -4,11 +4,24 @@ use crate::{
     bound_policy::{BoundPolicy, ReadOperation},
     graph::PolicyGraph,
 };
-use ankurah_extensions::{
-    guest::{Request, Step},
-    task::{ExtensionContext, GuestTask},
-    Error, Result as ExtResult,
-};
+use ankurah_extension_sdk::tasks::{ExtensionContext, GuestTask};
+use ankurah_extensions::{Error, Result as ExtResult};
+
+ankurah_extension_sdk::guest_interface! {
+    Guest implements JwtPolicy as JwtAgentInstance;
+    async (task) {
+        Start(StartRequest) -> Ready => start;
+        Preflight(PreflightRequest) -> Ready => preflight;
+        Authenticate(AuthenticateRequest) -> Decision => authenticate;
+    }
+    sync {
+        Compile(CompileRequest) -> Compiled => compile;
+        CanAccess(AccessRequest) -> Decision => access;
+        ReadPredicate(ReadRequest) -> ReadFilter => read;
+        CheckWrite(WriteRequest) -> Decision => write;
+        RegisterSchema(SchemaRequest) -> Decision => register;
+    }
+}
 
 // These functions run exclusively on the guest side of the service boundary.
 // The live query itself outlives start. The host sends each snapshot to compile.
@@ -31,13 +44,6 @@ async fn authenticate(mut ctx: ExtensionContext, _: AuthenticateRequest) -> ExtR
     Decision::from_result(Ok(()))
 }
 
-fn compile(input: CompileRequest) -> ExtResult<Compiled> {
-    let graph = unpack(&input.records)?;
-    let policy = BoundPolicy::from_graph(&graph, unpack(&input.protected_models)?)
-        .map_err(|_| Error::Message("JWT policy graph is incomplete or inconsistent"))?;
-    Ok(Compiled { rules: pack(&policy)? })
-}
-
 #[derive(Default)]
 pub(super) struct Guest {
     task: GuestTask,
@@ -46,57 +52,39 @@ pub(super) struct Guest {
 }
 
 impl Guest {
-    pub(super) fn step(&mut self, request: Request<'_>) -> ExtResult<Step> {
-        if request.kind != id::<JwtPolicy>() {
-            return Err(Error::Incompatible);
-        }
-        let verb = request.verb;
-        if verb == id::<Start>() {
-            return self.task.respond(request, codec(), start);
-        }
-        if verb == id::<Preflight>() {
-            return self.task.respond(request, codec(), preflight);
-        }
-        if verb == id::<Authenticate>() {
-            return self.task.respond(request, codec(), authenticate);
-        }
-        if request.resume.is_some() {
-            return Err(Error::Stale);
-        }
-        let input = request.input;
-        if verb == id::<Compile>() {
-            return Ok(Step::Return(send(compile(receive(input)?)?)?));
-        }
-        if verb == id::<RegisterSchema>() {
-            let args = receive::<SchemaRequest>(input)?;
-            return Ok(Step::Return(send(Decision::from_result(args.check())?)?));
-        }
+    fn compile(&mut self, input: CompileRequest, _: &[u8]) -> ExtResult<Compiled> {
+        let graph = unpack(&input.records)?;
+        // Incomplete graph data can be retried after the next live update.
+        // A broken protocol or execution failure is a separate host error.
+        let plan = BoundPolicy::from_graph(&graph, unpack(&input.protected_models)?).ok();
+        Ok(Compiled { rules: pack(&plan)? })
+    }
+    fn policy(&mut self, config: &[u8]) -> ExtResult<&BoundPolicy> {
         if self.policy.is_none() {
-            self.policy = Some(unpack(request.config)?)
+            self.policy = Some(unpack(config)?)
         }
-        let policy = self.policy.as_ref().ok_or(Error::Missing)?;
-        let answer = if verb == id::<CanAccess>() {
-            let args = receive::<AccessRequest>(input)?;
-            let contexts = Principal::contexts(&args.principals)?;
-            send(Decision::from_result(policy.can_access_model(&contexts, &unpack(&args.model)?))?)?
-        } else if verb == id::<ReadPredicate>() {
-            let args = receive::<ReadRequest>(input)?;
-            let contexts = Principal::contexts(&args.principals)?;
-            let operation = if args.retrieve { ReadOperation::Retrieve } else { ReadOperation::Query };
-            send(ReadFilter { predicate: pack(&policy.read_predicate(&contexts, operation))? })?
-        } else if verb == id::<CheckWrite>() {
-            let args = receive::<WriteRequest>(input)?;
-            let actor = Principal::context(unpack(&args.principal)?);
-            let before = args.before.as_deref().map(unpack::<Image>).transpose()?;
-            let after = unpack::<Image>(&args.after)?;
-            send(Decision::from_result(policy.check_write(&actor, before.as_ref(), &after))?)?
-        } else {
-            return Err(Error::Incompatible);
-        };
-        Ok(Step::Return(answer))
+        self.policy.as_ref().ok_or(Error::Missing)
+    }
+    fn register(&mut self, request: SchemaRequest, _: &[u8]) -> ExtResult<Decision> { Decision::from_result(request.check()) }
+    fn access(&mut self, args: AccessRequest, config: &[u8]) -> ExtResult<Decision> {
+        let contexts = Principal::contexts(&args.principals)?;
+        Decision::from_result(self.policy(config)?.can_access_model(&contexts, &unpack(&args.model)?))
+    }
+    fn read(&mut self, args: ReadRequest, config: &[u8]) -> ExtResult<ReadFilter> {
+        let contexts = Principal::contexts(&args.principals)?;
+        let operation = if args.retrieve { ReadOperation::Retrieve } else { ReadOperation::Query };
+        Ok(ReadFilter { predicate: pack(&self.policy(config)?.read_predicate(&contexts, operation))? })
+    }
+    fn write(&mut self, args: WriteRequest, config: &[u8]) -> ExtResult<Decision> {
+        let actor = Principal::context(unpack(&args.principal)?);
+        let before = args.before.as_deref().map(unpack::<Image>).transpose()?;
+        let after = unpack::<Image>(&args.after)?;
+        Decision::from_result(self.policy(config)?.check_write(&actor, before.as_ref(), &after))
     }
 }
 
+#[cfg(all(feature = "extension-guest", target_arch = "wasm32"))]
+use ankurah_extensions::guest::{Request, Step};
 #[cfg(all(feature = "extension-guest", target_arch = "wasm32"))]
 fn handle(request: Request<'_>) -> ExtResult<Step> {
     std::thread_local! {static INSTANCE:std::cell::RefCell<Guest>=std::cell::RefCell::new(Guest::default());}

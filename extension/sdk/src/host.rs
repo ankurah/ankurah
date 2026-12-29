@@ -66,3 +66,60 @@ impl<I: Operation> Granted<'_, '_, I> {
         Ok(output)
     }
 }
+
+impl<I: Operation> Granted<'_, '_, I> {
+    /// Run a fresh guest future with a host-chosen service table. Dropping
+    /// this future cancels the guest and drops the service table.
+    pub async fn call_async(
+        &self,
+        input: I,
+        services: impl crate::runtime::host::TaskServices,
+        max_calls: usize,
+    ) -> ExtensionResult<I::Output> {
+        let ep = self.endpoint;
+        input.check_input(&ep.config)?;
+        let bytes = crate::write(ep.key, input.clone())?;
+        let reply = ep.registry.invoke_task(self.slot, ep.binding, bytes, services, max_calls).await?;
+        let output = crate::read::<I::Output>(&reply)?;
+        input.check_output(&output)?;
+        Ok(output)
+    }
+
+    /// Require exactly one successful service call. The callback returns
+    /// (guest reply, retained host value). The latter may own a query or
+    /// credential. Neither it nor a typed host error crosses into the guest.
+    pub async fn call_with<A, O, T, E, F>(
+        &self,
+        input: I,
+        service: crate::tasks::Service<A, O>,
+        operation: impl FnOnce(A) -> F + Send,
+    ) -> Result<(I::Output, T), E>
+    where
+        A: ankurah::BaseComponent + Send,
+        O: ankurah::BaseComponent + Send,
+        T: Send,
+        E: From<crate::Error> + Send,
+        F: std::future::Future<Output = Result<(O, T), E>> + Send,
+    {
+        let mut retained = None;
+        let out = &mut retained;
+        let grant = service.once(self.endpoint.key, move |args| async move {
+            match operation(args).await {
+                Ok((value, local)) => {
+                    *out = Some(Ok(local));
+                    Ok(value)
+                }
+                Err(error) => {
+                    *out = Some(Err(error));
+                    Err(crate::Error::Denied)
+                }
+            }
+        });
+        let answer = self.call_async(input, grant, 1).await;
+        let local = match retained {
+            Some(result) => result?,
+            None => return Err(answer.err().unwrap_or(crate::Error::Denied).into()),
+        };
+        Ok((answer?, local))
+    }
+}

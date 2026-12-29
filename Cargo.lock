@@ -394,6 +394,7 @@ dependencies = [
  "ankurah-connector-local-process",
  "ankurah-core",
  "ankurah-core-types",
+ "ankurah-extension-sdk",
  "ankurah-extensions",
  "ankurah-jwt-auth",
  "ankurah-proto",
