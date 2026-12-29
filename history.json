@@ -107123,9 +107123,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52169353277-1",
+        "id": "52437619994-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-27T20:49:32.413625+00:00"
+        "recorded_at": "2026-12-29T03:02:09.675002+00:00"
       },
       "markers": [
         {
@@ -107134,7 +107134,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/526"
         }
       ],
-      "retry_after": "2026-12-28T20:49:32.413625+00:00",
+      "retry_after": "2026-12-30T03:02:09.675002+00:00",
       "source": {
         "committed_at": "2026-10-13T13:36:22-07:00",
         "label": "PR #526",
@@ -107148,9 +107148,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52169355602-1",
+        "id": "52437622790-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-27T20:49:30.017873+00:00"
+        "recorded_at": "2026-12-29T03:31:05.025717+00:00"
       },
       "markers": [
         {
@@ -107159,7 +107159,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/527"
         }
       ],
-      "retry_after": "2026-12-28T20:49:30.017873+00:00",
+      "retry_after": "2026-12-30T03:31:05.025717+00:00",
       "source": {
         "committed_at": "2026-10-13T17:31:27-07:00",
         "label": "PR #527",
@@ -107198,9 +107198,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52169357695-1",
+        "id": "52437625303-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-27T20:49:28.984798+00:00"
+        "recorded_at": "2026-12-29T03:02:04.906713+00:00"
       },
       "markers": [
         {
@@ -107209,7 +107209,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/530"
         }
       ],
-      "retry_after": "2026-12-28T20:49:28.984798+00:00",
+      "retry_after": "2026-12-30T03:02:04.906713+00:00",
       "source": {
         "committed_at": "2026-10-29T10:56:55-07:00",
         "label": "PR #530",
@@ -107273,9 +107273,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52200931195-1",
+        "id": "52437627600-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-28T01:16:54.153243+00:00"
+        "recorded_at": "2026-12-29T03:02:21.659861+00:00"
       },
       "markers": [
         {
@@ -107284,7 +107284,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/533"
         }
       ],
-      "retry_after": "2026-12-29T01:16:54.153243+00:00",
+      "retry_after": "2026-12-30T03:02:21.659861+00:00",
       "source": {
         "committed_at": "2026-11-06T02:03:47-08:00",
         "label": "PR #533",
@@ -107523,9 +107523,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52169359991-1",
+        "id": "52437629967-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-27T20:49:32.126308+00:00"
+        "recorded_at": "2026-12-29T03:02:23.272937+00:00"
       },
       "markers": [
         {
@@ -107534,7 +107534,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/545"
         }
       ],
-      "retry_after": "2026-12-28T20:49:32.126308+00:00",
+      "retry_after": "2026-12-30T03:02:23.272937+00:00",
       "source": {
         "committed_at": "2026-12-02T01:57:15-08:00",
         "label": "PR #545",
@@ -107548,9 +107548,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52169362088-1",
+        "id": "52437632666-1",
         "reason": "Some benchmark targets remain incomplete",
-        "recorded_at": "2026-12-27T20:49:23.489714+00:00"
+        "recorded_at": "2026-12-29T03:02:22.785214+00:00"
       },
       "markers": [
         {
@@ -107559,7 +107559,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/546"
         }
       ],
-      "retry_after": "2026-12-28T20:49:23.489714+00:00",
+      "retry_after": "2026-12-30T03:02:22.785214+00:00",
       "source": {
         "committed_at": "2026-12-02T18:17:14-08:00",
         "label": "PR #546",
@@ -107573,9 +107573,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52169364169-1",
-        "reason": "The read operation timed out",
-        "recorded_at": "2026-12-27T20:49:30.087511+00:00"
+        "id": "52437635036-1",
+        "reason": "Some benchmark targets remain incomplete",
+        "recorded_at": "2026-12-29T03:02:20.961405+00:00"
       },
       "markers": [
         {
@@ -107584,7 +107584,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/547"
         }
       ],
-      "retry_after": "2026-12-28T20:49:30.087511+00:00",
+      "retry_after": "2026-12-30T03:02:20.961405+00:00",
       "source": {
         "committed_at": "2026-12-14T10:07:23-08:00",
         "label": "PR #547",
@@ -107598,9 +107598,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52169366280-1",
+        "id": "52437637512-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-27T20:49:27.887482+00:00"
+        "recorded_at": "2026-12-29T03:02:23.670005+00:00"
       },
       "markers": [
         {
@@ -107609,7 +107609,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/548"
         }
       ],
-      "retry_after": "2026-12-28T20:49:27.887482+00:00",
+      "retry_after": "2026-12-30T03:02:23.670005+00:00",
       "source": {
         "committed_at": "2026-12-15T15:18:10-08:00",
         "label": "PR #548",
@@ -107623,9 +107623,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52169368437-1",
-        "reason": "Some benchmark targets remain incomplete",
-        "recorded_at": "2026-12-27T20:49:28.219771+00:00"
+        "id": "52437640037-1",
+        "reason": "No benchmark target completed; inspect target results and durable diagnostics",
+        "recorded_at": "2026-12-29T03:03:20.639429+00:00"
       },
       "markers": [
         {
@@ -107634,7 +107634,7 @@
           "url": "https://github.com/ankurah/ankurah/pull/549"
         }
       ],
-      "retry_after": "2026-12-28T20:49:28.219771+00:00",
+      "retry_after": "2026-12-30T03:03:20.639429+00:00",
       "source": {
         "committed_at": "2026-12-20T00:08:44-08:00",
         "label": "PR #549",
@@ -107648,9 +107648,9 @@
       "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
       "kind": "hosted",
       "last_failure": {
-        "id": "52200933854-1",
+        "id": "52437642841-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-28T01:16:45.751242+00:00"
+        "recorded_at": "2026-12-29T03:02:17.275614+00:00"
       },
       "markers": [
         {
@@ -107941,7 +107941,7 @@
           "published_at": "2026-12-20T21:26:19.052597Z"
         }
       ],
-      "retry_after": "2026-12-29T01:16:45.751242+00:00",
+      "retry_after": "2026-12-30T03:02:17.275614+00:00",
       "source": {
         "committed_at": "2026-12-20T11:20:09-08:00",
         "label": "ankql-v0.10.0",
@@ -108707,6 +108707,336 @@
         "sha": "1c8b5fc04115fcd0388fc3ec5e4ae4a53414c50e"
       },
       "status": "measured"
+    },
+    {
+      "harness_ref": null,
+      "harness_sha256": "3966beb054340d6f5db3fa3649c2f9a8d36f6bbf5b0bee59be500c7e04896730",
+      "kind": "hosted",
+      "markers": [
+        {
+          "kind": "pr",
+          "label": "#565",
+          "url": "https://github.com/ankurah/ankurah/pull/565"
+        }
+      ],
+      "source": {
+        "committed_at": "2026-12-28T22:30:27-08:00",
+        "label": "PR #565",
+        "repository": "ankurah/ankurah",
+        "sha": "a6bb4362d14e9db86b9ca686b69e657d3a7e724b"
+      },
+      "status": "pending"
+    },
+    {
+      "harness_ref": "ebdb1727254c675a4d37236ecf23c16c06c4df12",
+      "harness_sha256": "ea13615938aa150bb936d5a30c06bcf114c9e5a8ba453a37cbae744379c319e7",
+      "kind": "hosted",
+      "markers": [
+        {
+          "kind": "release",
+          "label": "ankql-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankql-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankql@0.10.3",
+          "url": "https://crates.io/crates/ankql/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-connector-local-process-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-connector-local-process-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-connector-local-process@0.10.3",
+          "url": "https://crates.io/crates/ankurah-connector-local-process/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-core-types-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-types-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-core-types@0.10.3",
+          "url": "https://crates.io/crates/ankurah-core-types/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-core-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-core-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-core@0.10.3",
+          "url": "https://crates.io/crates/ankurah-core/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-derive-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-derive-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-derive@0.10.3",
+          "url": "https://crates.io/crates/ankurah-derive/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-digest-tree-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-digest-tree-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-digest-tree@0.10.3",
+          "url": "https://crates.io/crates/ankurah-digest-tree/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-evpack-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-evpack-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-evpack@0.10.3",
+          "url": "https://crates.io/crates/ankurah-evpack/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-jwt-auth-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-jwt-auth-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-jwt-auth@0.10.3",
+          "url": "https://crates.io/crates/ankurah-jwt-auth/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-proto-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-proto-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-proto@0.10.3",
+          "url": "https://crates.io/crates/ankurah-proto/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-signals-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-signals-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-signals@0.10.3",
+          "url": "https://crates.io/crates/ankurah-signals/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-common-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-common-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-common@0.10.3",
+          "url": "https://crates.io/crates/ankurah-storage-common/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-indexeddb-wasm-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-indexeddb-wasm@0.10.3",
+          "url": "https://crates.io/crates/ankurah-storage-indexeddb-wasm/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-postgres-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-postgres@0.10.3",
+          "url": "https://crates.io/crates/ankurah-storage-postgres/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sled-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sled-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sled@0.10.3",
+          "url": "https://crates.io/crates/ankurah-storage-sled/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sqlite-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-storage-sqlite-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-storage-sqlite@0.10.3",
+          "url": "https://crates.io/crates/ankurah-storage-sqlite/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-stream-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-stream-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-stream@0.10.3",
+          "url": "https://crates.io/crates/ankurah-stream/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-client-wasm-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client-wasm@0.10.3",
+          "url": "https://crates.io/crates/ankurah-websocket-client-wasm/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-client@0.10.3",
+          "url": "https://crates.io/crates/ankurah-websocket-client/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-server-v0.10.3",
+          "url": "https://github.com/ankurah/ankurah/releases/tag/ankurah-websocket-server-v0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah-websocket-server@0.10.3",
+          "url": "https://crates.io/crates/ankurah-websocket-server/0.10.3"
+        },
+        {
+          "kind": "release",
+          "label": "ankurah@0.10.3",
+          "url": "https://crates.io/crates/ankurah/0.10.3"
+        }
+      ],
+      "publication_verification": {
+        "crate": "ankql",
+        "published_at": "2026-12-29T06:31:58.766531Z",
+        "sha": "34f30ce8ed46e6988a5b2fab0e77e51af9f83212",
+        "tag": "ankql-v0.10.3",
+        "url": "https://crates.io/crates/ankql/0.10.3",
+        "vcs": {
+          "git": {
+            "sha1": "34f30ce8ed46e6988a5b2fab0e77e51af9f83212"
+          },
+          "path_in_vcs": "ankql"
+        },
+        "version": "0.10.3"
+      },
+      "publications": [
+        {
+          "label": "ankql@0.10.3",
+          "published_at": "2026-12-29T06:31:58.766531Z"
+        },
+        {
+          "label": "ankurah@0.10.3",
+          "published_at": "2026-12-29T06:33:39.092118Z"
+        },
+        {
+          "label": "ankurah-connector-local-process@0.10.3",
+          "published_at": "2026-12-29T06:34:25.799935Z"
+        },
+        {
+          "label": "ankurah-core@0.10.3",
+          "published_at": "2026-12-29T06:33:23.184211Z"
+        },
+        {
+          "label": "ankurah-core-types@0.10.3",
+          "published_at": "2026-12-29T06:31:51.56861Z"
+        },
+        {
+          "label": "ankurah-derive@0.10.3",
+          "published_at": "2026-12-29T06:32:41.910213Z"
+        },
+        {
+          "label": "ankurah-digest-tree@0.10.3",
+          "published_at": "2026-12-29T06:32:14.908931Z"
+        },
+        {
+          "label": "ankurah-evpack@0.10.3",
+          "published_at": "2026-12-29T06:32:19.276162Z"
+        },
+        {
+          "label": "ankurah-jwt-auth@0.10.3",
+          "published_at": "2026-12-29T06:36:29.14957Z"
+        },
+        {
+          "label": "ankurah-proto@0.10.3",
+          "published_at": "2026-12-29T06:32:26.946908Z"
+        },
+        {
+          "label": "ankurah-signals@0.10.3",
+          "published_at": "2026-12-29T06:32:50.935693Z"
+        },
+        {
+          "label": "ankurah-storage-common@0.10.3",
+          "published_at": "2026-12-29T06:33:47.143115Z"
+        },
+        {
+          "label": "ankurah-storage-indexeddb-wasm@0.10.3",
+          "published_at": "2026-12-29T06:35:55.336865Z"
+        },
+        {
+          "label": "ankurah-storage-postgres@0.10.3",
+          "published_at": "2026-12-29T06:35:27.714115Z"
+        },
+        {
+          "label": "ankurah-storage-sled@0.10.3",
+          "published_at": "2026-12-29T06:34:00.65755Z"
+        },
+        {
+          "label": "ankurah-storage-sqlite@0.10.3",
+          "published_at": "2026-12-29T06:34:15.137935Z"
+        },
+        {
+          "label": "ankurah-stream@0.10.3",
+          "published_at": "2026-12-29T06:32:59.413743Z"
+        },
+        {
+          "label": "ankurah-websocket-client@0.10.3",
+          "published_at": "2026-12-29T06:35:09.346871Z"
+        },
+        {
+          "label": "ankurah-websocket-client-wasm@0.10.3",
+          "published_at": "2026-12-29T06:36:12.0989Z"
+        },
+        {
+          "label": "ankurah-websocket-server@0.10.3",
+          "published_at": "2026-12-29T06:34:43.494108Z"
+        }
+      ],
+      "requested_kind": "hosted",
+      "source": {
+        "committed_at": "2026-12-28T22:30:55-08:00",
+        "label": "ankql-v0.10.3",
+        "repository": "ankurah/ankurah",
+        "sha": "34f30ce8ed46e6988a5b2fab0e77e51af9f83212"
+      },
+      "status": "pending"
     }
   ],
   "duplicates": [
