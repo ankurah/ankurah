@@ -1,0 +1,7 @@
+[9ig55ko9MLnzNG3AMniUj9q78Trj4eecsEj7FNa14p4]
+nonce: IbnfCuCPAp5V3qxTzdTHK5Asp3Np8lfb8aF2EaNX4fQ, timestamp: 2026-12-29T08:27:45.274Z
+lww: {
+    label: "org.example.extensions.policy.predict-edit"
+    name: "PredictEdit"
+}
+member: system:model

@@ -1,0 +1,7 @@
+[IHGCl9zYvYntMqzviEOHdr6daDkYCrDNE1Wnts80N2M]
+nonce: KOYJymAjBPMeSv9XDRuePNm8BupYBUAHnfZX3rg0O_M, timestamp: 2026-12-29T08:27:45.363Z
+lww: {
+    label: "org.example.extensions.examples.workspace-policy"
+    name: "WorkspacePolicy"
+}
+member: system:model

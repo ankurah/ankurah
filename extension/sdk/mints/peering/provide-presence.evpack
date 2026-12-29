@@ -1,0 +1,7 @@
+[UcnABReq6qbSuyir8XOlD6f9i0CI58Df9H9p5JCWUgk]
+nonce: t_d1kTmOJ3KI9Xot0NdhCkOebeZ1eobdU3uPVAdeXuk, timestamp: 2026-12-29T08:27:45.208Z
+lww: {
+    label: "org.example.extensions.peering.provide-presence"
+    name: "ProvidePresence"
+}
+member: system:model

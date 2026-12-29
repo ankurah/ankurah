@@ -1,0 +1,27 @@
+[Jpigeuv0Sb5wslfj4jGuCUGgNz2muFbSIIXoqWPPXqY]
+nonce: CXq1qx0QXYelx0BypI4zC5xQerlJc39GHptALyrHdiA, timestamp: 2026-12-29T08:27:45.424Z
+lww: {
+    label: "org.example.extensions.description.verb-entry"
+    name: "VerbEntry"
+}
+member: system:model
+
+[Ou8TZF2pDKMCRkmaa7I6vexqHBriXmtgkL4XfNTVwQE]
+nonce: zzzXOssCu1gkDqQLsHEvMf_lbnbQyZi4AobfRsme7k8, timestamp: 2026-12-29T08:27:45.424Z
+lww: {
+    name: "verb"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.description.verb-entry
+    target_model: none
+}
+member: system:property
+
+[0lqt0Wc6HjctrPUwT9jGImxJBjZlU1SvQMszfE9K2nA]
+nonce: 6-oGIDQTRnvsbGuYm09jnZ2a9NpzgHfZcXuc76iNJQY, timestamp: 2026-12-29T08:27:45.424Z
+lww: {
+    model: $org.example.extensions.description.verb-entry
+    property: $verb
+    optional: false
+}
+member: system:model-property

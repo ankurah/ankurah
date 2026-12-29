@@ -1,0 +1,7 @@
+[7cmVATjgmfsOb_Lfga_qbwMarXXWL-cCMrnFmVT9YSE]
+nonce: YVHqEDhhAcr1N7_g-P_PCaHbVS3x-ocrxKKP5bjRz-4, timestamp: 2026-12-29T08:27:45.283Z
+lww: {
+    label: "org.example.extensions.policy.predict-replication"
+    name: "PredictReplication"
+}
+member: system:model

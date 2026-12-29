@@ -1,0 +1,67 @@
+[KGlKhtApXK3Z-77eO9RFywhNWI5uOeMihEZvuXVpkb0]
+nonce: 71Z5cDrqV5pzpK_zKN-5UFGL2kLM6r9-DAckAgZorck, timestamp: 2026-12-29T08:27:45.188Z
+lww: {
+    label: "org.example.extensions.render.render-target"
+    name: "RenderTarget"
+}
+member: system:model
+
+[-bSZ6KsVhCSEFPnoD6yPQYlDRrufkDPF7elhYPC0gsM]
+nonce: -1HZpXrtApjXJr1WeYUFJsxrBmqbJBTTSpfRCMuP2Mw, timestamp: 2026-12-29T08:27:45.188Z
+lww: {
+    name: "instance"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.render.render-target
+    target_model: none
+}
+member: system:property
+
+[ULZE-ERU71hPM8gP0T26rkGoXUblgB2meZfbTHGVva0]
+nonce: 1py_bt0ELmcOcmwFxU2uBvZh-myDEDPuz7aNjIQ7umc, timestamp: 2026-12-29T08:27:45.189Z
+lww: {
+    model: $org.example.extensions.render.render-target
+    property: $instance
+    optional: false
+}
+member: system:model-property
+
+[OVHSBrqxXG2jF4D1CL998Qe1wokSOrVZDoLwfg9PW98]
+nonce: 0CvRxoj8zDFC9K7GOq5jOJCS20GnJ5JhajlgQU74mRI, timestamp: 2026-12-29T08:27:45.189Z
+lww: {
+    name: "component"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.render.render-target
+    target_model: none
+}
+member: system:property
+
+[xoJ2dhGntxrBJSWk5Mec_K1c02MazDPEi6G4-kJgGyU]
+nonce: 97q6pXz6oyKvSn6nYah-MkqUcZHg_cn0cuD6xA2UPL4, timestamp: 2026-12-29T08:27:45.189Z
+lww: {
+    model: $org.example.extensions.render.render-target
+    property: $component
+    optional: false
+}
+member: system:model-property
+
+[r3v9jGn8qdo7Kz-NE4-_lavrSaaJMNzlI438o50RqDw]
+nonce: kvE1XCh8Im75ocUOtib2ipg7No3PpLODcd4Ut3JWAuA, timestamp: 2026-12-29T08:27:45.189Z
+lww: {
+    name: "label"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $org.example.extensions.render.render-target
+    target_model: none
+}
+member: system:property
+
+[E03WALFKJKAMbtOUx6TAXi1R8xoN3-43xFvOyuwhJGc]
+nonce: -8Iav0ndSxnzI-T62DsfJnMiOOVIWVwvDgakZPgqfnw, timestamp: 2026-12-29T08:27:45.189Z
+lww: {
+    model: $org.example.extensions.render.render-target
+    property: $label
+    optional: true
+}
+member: system:model-property

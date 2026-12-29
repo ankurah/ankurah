@@ -1,0 +1,23 @@
+[t5ld0eUO0Qh6hXumspaYNMLyd7jpQUIjZQf5q7twyIM]
+nonce: xFx4UBLrhHYxgv3Ii2GiYT1kgPd9EfB5IpiXXs9JV74, timestamp: 2026-12-29T01:23:47.242Z
+lww: { label: "org.example.demo.format-input", name: "FormatInput" }, member: system:model
+
+[6NtjJ6IL26A0ohB2VIhF88u9HV9P9fYaKO43-_5YjGM]
+nonce: 68ARcUiblhPv-odsKLDuwtChlGi3oymzmH4DuEIAqVc, timestamp: 2026-12-29T01:23:47.243Z
+lww: {
+    name: "text"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $org.example.demo.format-input
+    target_model: none
+}
+member: system:property
+
+[8nu-QvoSYz-9sS_acxhoSjimrPufRV6rbVP6wdlWMmY]
+nonce: X3EWGl0MKN-qygMpSIJ2zzD82cN3H_3XY9MuX1UbDYI, timestamp: 2026-12-29T01:23:47.243Z
+lww: {
+    model: $org.example.demo.format-input
+    property: $text
+    optional: false
+}
+member: system:model-property

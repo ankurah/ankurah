@@ -1,0 +1,7 @@
+[AuGCwdNjXW8zWutxlO8J5S22CaHe0j7I_e0bs2RJU8M]
+nonce: 28SJib8W4emMPvAGZ0Imq4CVTmFv-2e1DcAnHjWuqOU, timestamp: 2026-12-29T08:27:45.354Z
+lww: {
+    label: "org.example.extensions.examples.app-managed-node"
+    name: "AppManagedNode"
+}
+member: system:model

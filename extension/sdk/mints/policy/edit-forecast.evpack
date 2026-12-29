@@ -1,0 +1,47 @@
+[0ZUHj7_lbQbGWqR6MouEZxRbpPb9r9uakyL60ItiHlo]
+nonce: cHuWZHnfbcK-vZuUOZcIb4EaLxCO3JeqPr0I-pt0I-M, timestamp: 2026-12-29T08:27:45.311Z
+lww: {
+    label: "org.example.extensions.policy.edit-forecast"
+    name: "EditForecast"
+}
+member: system:model
+
+[tN30EH9RC3Z5LS25_lVydzhHOcJJJ9Y2vwoC3CLU-M0]
+nonce: Jku7juJXe6f7vR5p6vMbBk4cjqj9pDJSL6OHjgO4l9I, timestamp: 2026-12-29T08:27:45.311Z
+lww: {
+    name: "likely_accept"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.policy.edit-forecast
+    target_model: none
+}
+member: system:property
+
+[TzHgiY8ZzH_5WZ3Ce1XII68M_eMQEUALC0cob_GMPHA]
+nonce: BGd56f_zk3iSj2x7aL9V2N7ybFs7cFOK0xc9EwTsLUY, timestamp: 2026-12-29T08:27:45.311Z
+lww: {
+    model: $org.example.extensions.policy.edit-forecast
+    property: $likely_accept
+    optional: true
+}
+member: system:model-property
+
+[mhXaSU3Uj6KjZlMFmhu1yaGh6C4gkzT_tIILZKuRUe0]
+nonce: 53s_wcKGO9Fm7JJ6Yjh6mci0Y1IdQW6Q1bRfhj8GXWs, timestamp: 2026-12-29T08:27:45.311Z
+lww: {
+    name: "reason"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $org.example.extensions.policy.edit-forecast
+    target_model: none
+}
+member: system:property
+
+[4Ql-jPjulHNnOjaPsarcMVF4GQ-vL9G_ONcZA7-OlY4]
+nonce: 2D7Nzl28MV-hc29PGMPzlYMvBEHhaT16lMmXo3XMv2I, timestamp: 2026-12-29T08:27:45.311Z
+lww: {
+    model: $org.example.extensions.policy.edit-forecast
+    property: $reason
+    optional: false
+}
+member: system:model-property

@@ -1,0 +1,47 @@
+[fvnRGr7hbsPpF0LzJW0qE1wM4T2UjxsuQDKSWP_oxMY]
+nonce: Bj2trbLNgpClOrE_sE3yzxqPAxRi9oPYMsc2HWHHAdg, timestamp: 2026-12-29T08:27:45.372Z
+lww: {
+    label: "org.example.extensions.examples.workspace-rules"
+    name: "WorkspaceRules"
+}
+member: system:model
+
+[buxTp4kbhNnWFLBVCVIOvov4Mv-WByWAn3UkjF1-Zbg]
+nonce: buIXi8w9RRUBYg8zZB9fMmBC4Gir_x9-a6FZBAKXid8, timestamp: 2026-12-29T08:27:45.372Z
+lww: {
+    name: "editor"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.examples.workspace-rules
+    target_model: none
+}
+member: system:property
+
+[e0v8V2ZAri8oJ028gAgKxNOhHeTPAz5LY4BtvWJzMl8]
+nonce: m5Sk2Ir0vVo-qoPFhTC_X4nkLWA7Dd79ZxqjYiHZRjg, timestamp: 2026-12-29T08:27:45.372Z
+lww: {
+    model: $org.example.extensions.examples.workspace-rules
+    property: $editor
+    optional: false
+}
+member: system:model-property
+
+[Q4M0NUxJgzPe5bcd4Ap56_mhZQi1anCtRuVHmSVt62k]
+nonce: haL74EUcl9L-bHVFZb9dPHKF-_-s26LMKwVLs3JQFf0, timestamp: 2026-12-29T08:27:45.372Z
+lww: {
+    name: "component"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.examples.workspace-rules
+    target_model: none
+}
+member: system:property
+
+[Xw3DkWSHS8HO2X7UOAi8G7jO3IoJqxk2FVTedsq_ZhQ]
+nonce: gefM9_6YgS75UTNlfAKEmd46EMmYg3P7lmOlgm3hy_o, timestamp: 2026-12-29T08:27:45.372Z
+lww: {
+    model: $org.example.extensions.examples.workspace-rules
+    property: $component
+    optional: false
+}
+member: system:model-property

@@ -1,0 +1,87 @@
+[Z52509h8ufmgN8XAsHDmUIvM1_dxFtLhPO9EWFjKqRs]
+nonce: NzmPdftQxYL8Qr9paY5XcXhwia9LjPt92qGNnapsLfk, timestamp: 2026-12-29T08:27:45.245Z
+lww: {
+    label: "org.example.extensions.peering.peer-observation"
+    name: "PeerObservation"
+}
+member: system:model
+
+[dHIA7Xj3MzFzTkUNa17oF9Tb7SbQj-sYeJBgOWZwLNI]
+nonce: F0gLZsj3KEYRyztfiQVNpFMe6ajewbjMlak5jGhkNGQ, timestamp: 2026-12-29T08:27:45.246Z
+lww: {
+    name: "peer"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.peering.peer-observation
+    target_model: none
+}
+member: system:property
+
+[Orr6-G0Cs5cSKPAoXp89q8ebvsusTi978wo-eRqLYeg]
+nonce: hnn6bbUCoOmVStdroDiV5jb9I-Uw4IMgio0qBEe-Ef8, timestamp: 2026-12-29T08:27:45.246Z
+lww: {
+    model: $org.example.extensions.peering.peer-observation
+    property: $peer
+    optional: false
+}
+member: system:model-property
+
+[KitpkLeSw9klco3JFkUJw0iJ35slQPoMU-qg-rgzqpo]
+nonce: 8uyDOEfwAM1vDJtpH3_Gu-0k73LGdBdeM6zM8O3iZzU, timestamp: 2026-12-29T08:27:45.246Z
+lww: {
+    name: "trusted"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.peering.peer-observation
+    target_model: none
+}
+member: system:property
+
+[I9jEyA9EmqV4pyPrN63Awy-uBLLfz3vLiyq_5-lcHUk]
+nonce: dVNSbQYdFJBhGbRBbRYMj7Ga3qZj4ky0QxSGkXNKJto, timestamp: 2026-12-29T08:27:45.246Z
+lww: {
+    model: $org.example.extensions.peering.peer-observation
+    property: $trusted
+    optional: false
+}
+member: system:model-property
+
+[Va1CCu7g9zTdplvY37NxunKWjPEoWXEp6WW7_el8MSA]
+nonce: uBkt3j5YEzC9-NSLEw0IDhG5HU4Oe0U4cR5r3cA6U5Q, timestamp: 2026-12-29T08:27:45.246Z
+lww: {
+    name: "local_seed"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.peering.peer-observation
+    target_model: none
+}
+member: system:property
+
+[T5rEnjfEVcvOf770PXVj9OovIeohvMWjcisgfCZhFUo]
+nonce: rPEx065vSpF953YbChMGk7SYk-WConuQoaXW-vxuXzw, timestamp: 2026-12-29T08:27:45.246Z
+lww: {
+    model: $org.example.extensions.peering.peer-observation
+    property: $local_seed
+    optional: true
+}
+member: system:model-property
+
+[EGh-eCDRHgGAsAY4QOnW1ARxH0TEcd7CtVtPv7Xp_8I]
+nonce: uJH04tLLgSMIaVxzXiK_fqP_02IjOjy9RE4nJOZRZKE, timestamp: 2026-12-29T08:27:45.246Z
+lww: {
+    name: "verified_seed"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.peering.peer-observation
+    target_model: none
+}
+member: system:property
+
+[NLZzgiCLeYTkvQrN1Y4iS5F893mG6cH_oixcXp-sEE4]
+nonce: XLqqRQSLOuOuT6j51rS3BuGUuhkZQfXAdsqB6wXr7Ds, timestamp: 2026-12-29T08:27:45.246Z
+lww: {
+    model: $org.example.extensions.peering.peer-observation
+    property: $verified_seed
+    optional: true
+}
+member: system:model-property

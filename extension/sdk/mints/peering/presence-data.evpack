@@ -1,0 +1,27 @@
+[NYu0gOe4IwpNwBUVhcM5Dm8aoA-GzNUqyo_z7dpVz2o]
+nonce: 3ye9X2QW_dWpbD1xWY2yvTpy4523aqC58U73uYyl4t4, timestamp: 2026-12-29T08:27:45.236Z
+lww: {
+    label: "org.example.extensions.peering.presence-data"
+    name: "PresenceData"
+}
+member: system:model
+
+[NnL6q_Ckcmg5Y18MVFTL9Zh5JO3vB06n6XEQt0jHvzs]
+nonce: SLVV5-K0DfuMoIPDDHfZzD4pWDTpU3R3nwALRMJDVNc, timestamp: 2026-12-29T08:27:45.236Z
+lww: {
+    name: "payload"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.extensions.peering.presence-data
+    target_model: none
+}
+member: system:property
+
+[yfKs6DTePTU2aKbNRE0dIBHOiZNa7FkdDubZuu0h7i4]
+nonce: ADuYq7fBlklXsVSHOs6r0RrVuTCL0gd-kCVz8txoV1I, timestamp: 2026-12-29T08:27:45.236Z
+lww: {
+    model: $org.example.extensions.peering.presence-data
+    property: $payload
+    optional: true
+}
+member: system:model-property

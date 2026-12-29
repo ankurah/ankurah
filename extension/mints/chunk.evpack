@@ -1,0 +1,43 @@
+[v3l6X-bJbzDryxYdGsYByrUoduvgjGMCCxePLM9Hq4w]
+nonce: dyTbXEnWzLj__B19ujReA0CaS5mzVUTwS7jqIy4K3kY, timestamp: 2026-12-29T07:06:15.078Z
+lww: { label: "org.example.experimental.module-chunk", name: "ModuleChunk" }, member: system:model
+
+[SYXVYeAtzqM0yqxjFEoQTb283qEq4UwkP5jV46o2JTI]
+nonce: mO9cGVoHRJe4ht5cBO4tSRWiQwSczV9DGDCZNc4yKuo, timestamp: 2026-12-29T07:06:15.078Z
+lww: {
+    name: "ordinal"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $org.example.experimental.module-chunk
+    target_model: none
+}
+member: system:property
+
+[_8JtKCEuMOiTJqudzTH7nj_IYRsimQYtvqnmYBaLzJc]
+nonce: vNmsJ2MvmgVNoSlov0A7VnQVMh7uMkvIHo_5q6Mtc5Q, timestamp: 2026-12-29T07:06:15.078Z
+lww: {
+    model: $org.example.experimental.module-chunk
+    property: $ordinal
+    optional: false
+}
+member: system:model-property
+
+[r7Ac01G0yCNKDEuWpPQGMalVqLagLs7jrbGibla01_0]
+nonce: veRCdTpgic_-MmmUICpKEKK-UMvp_vrU8e2Hd1FjGUA, timestamp: 2026-12-29T07:06:15.078Z
+lww: {
+    name: "bytes"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.experimental.module-chunk
+    target_model: none
+}
+member: system:property
+
+[dHo1BpS_myLYVldHKtntrO5ZyfcRb1BpcRPugUiSm1Q]
+nonce: UNZOAaOsM-h-KkHq3KN4V16CTadK1UKWGiVOsXDJmRQ, timestamp: 2026-12-29T07:06:15.078Z
+lww: {
+    model: $org.example.experimental.module-chunk
+    property: $bytes
+    optional: false
+}
+member: system:model-property

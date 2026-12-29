@@ -1,0 +1,27 @@
+[RXMBWgWoIukq1K7FvXvVB9o4nYsEMkTh5d1zuAAzRmk]
+nonce: ZP33fTEgThsKeWNLBMhBYdcgZ1dHkG_OvFanxV1IqP0, timestamp: 2026-12-29T08:27:45.415Z
+lww: {
+    label: "org.example.extensions.description.type-entry"
+    name: "TypeEntry"
+}
+member: system:model
+
+[mEFU5-M6kmME_4eMOlL7i6N6l-8xv4XI3NyruoyzfsM]
+nonce: l2iSrwMtLvyG9xiL_pAjDPwStR87CwJ6xsp4lK9BPEU, timestamp: 2026-12-29T08:27:45.416Z
+lww: {
+    name: "kind"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.description.type-entry
+    target_model: none
+}
+member: system:property
+
+[JqAxQYmwlZxYepMy5PGpvdI-I1PPxJMxDJhafM1amOo]
+nonce: dyCzVOKvuZYhvoyLFOQKP0NqfG0AGR3n1he4jFgsemc, timestamp: 2026-12-29T08:27:45.416Z
+lww: {
+    model: $org.example.extensions.description.type-entry
+    property: $kind
+    optional: false
+}
+member: system:model-property

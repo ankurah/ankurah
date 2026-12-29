@@ -1,0 +1,67 @@
+[DzIk--p-TPLmr1ZOU7bp5rlVdyeRk0avtXn5YMDdI9Y]
+nonce: oamTjlsh54aGmXtJ1hlwDsOY_7Cn_rb6W5e2HWRmxsU, timestamp: 2026-12-29T08:27:45.293Z
+lww: {
+    label: "org.example.extensions.policy.policy-context"
+    name: "PolicyContext"
+}
+member: system:model
+
+[L6u7WCrN2yXz3Dwb019XSc7NJkqmY1BnDGK2RqOQ_W4]
+nonce: G8-s1Aq8DJkG1AP5I7vzUJbRYWFEJ1SJ4APOBNtSOq8, timestamp: 2026-12-29T08:27:45.293Z
+lww: {
+    name: "peer"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.policy.policy-context
+    target_model: none
+}
+member: system:property
+
+[uU5gJbJRqlVLI_80-j_6ajgx19npI4hxHc4k8zf4w08]
+nonce: 6pjj_cYPmr5who8_mBLMrI80iRcsFvUb10Cy5lfTa6Q, timestamp: 2026-12-29T08:27:45.293Z
+lww: {
+    model: $org.example.extensions.policy.policy-context
+    property: $peer
+    optional: false
+}
+member: system:model-property
+
+[Yt04-BRAW1V2K-P2C9vnyol_F75Xcxyp9NTZUXFZUBE]
+nonce: G3-8FjszKqlcHpYkpIyXEOr8EXuE7GS21UezhOVK-3c, timestamp: 2026-12-29T08:27:45.293Z
+lww: {
+    name: "revision"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $org.example.extensions.policy.policy-context
+    target_model: none
+}
+member: system:property
+
+[_3BRvPlQUwidhe9hwZ51K7ktRtsvsa4m25AO8B4UIDg]
+nonce: SCdPuPjVx_NDhVXmFk_e1dPFmoq1gJ52cBNsgxgBKrM, timestamp: 2026-12-29T08:27:45.293Z
+lww: {
+    model: $org.example.extensions.policy.policy-context
+    property: $revision
+    optional: false
+}
+member: system:model-property
+
+[ZgRE9i7xpsDWXhkORsmGob9AY-PQMR--Y9ZH-Zbk-WY]
+nonce: 6m01Wd7pm8lJZFjQC0uiu6VUXP7z3GSVO9L_UNXwaBs, timestamp: 2026-12-29T08:27:45.293Z
+lww: {
+    name: "parameters"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.extensions.policy.policy-context
+    target_model: none
+}
+member: system:property
+
+[uRI33X8LSghmE86SQyyeXsFlXp96ezvF3W2wVR7fw5w]
+nonce: 8BcpWzcvFoJRSVZ4sDwFuykPNgMzP8XBptHdYHjuiIg, timestamp: 2026-12-29T08:27:45.293Z
+lww: {
+    model: $org.example.extensions.policy.policy-context
+    property: $parameters
+    optional: false
+}
+member: system:model-property

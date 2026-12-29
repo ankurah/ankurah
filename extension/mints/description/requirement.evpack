@@ -1,0 +1,27 @@
+[0LuFHGxxcfru2FyA4vV9G2-O5GgdUWtG9RXdhfiL71A]
+nonce: 6pyQNzadHYW7VzpqkoJxqMvmkBcbAC-uPDaqU2olQKY, timestamp: 2026-12-29T08:27:45.407Z
+lww: {
+    label: "org.example.extensions.description.requirement"
+    name: "Requirement"
+}
+member: system:model
+
+[pRcGdwuAVN-O3l9rBDELOxP4KL-o625FSzEfMWJ0WF8]
+nonce: 44Vvpu1qLOzpqGiB5alk94Bft4DWq3Y-fJioTNTTLHY, timestamp: 2026-12-29T08:27:45.407Z
+lww: {
+    name: "capability"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.description.requirement
+    target_model: none
+}
+member: system:property
+
+[9xPkRCMvzRBvRyBo_T0qZ9Bca2essLF3-nqBSSBJGDE]
+nonce: 8x61zsdCHnQA1z8AT5eXgflxGUqqz0iW0NYHOz12Xco, timestamp: 2026-12-29T08:27:45.407Z
+lww: {
+    model: $org.example.extensions.description.requirement
+    property: $capability
+    optional: false
+}
+member: system:model-property

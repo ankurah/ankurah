@@ -1,0 +1,7 @@
+[cKcqa1uMPEvd87v9ONBFkvY-yoqpw-XJ8uKlQhdTtHo]
+nonce: xziAa2e4Vv2EwzabK20jttim0ZxkXsu2dQrjvMrDN0U, timestamp: 2026-12-29T08:27:45.265Z
+lww: {
+    label: "org.example.extensions.policy.policy-agent"
+    name: "PolicyAgent"
+}
+member: system:model

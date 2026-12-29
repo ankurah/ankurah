@@ -1,0 +1,43 @@
+[sAeiJoho-KDRF46g_B6evRTItKQ0YFtxGAi0ydirSZg]
+nonce: 2eskSEH9TJpiJLAfYiAG3DzPfF2XoQI0P9uPppffJF8, timestamp: 2026-12-29T08:27:45.432Z
+lww: { label: "org.example.extensions.description.shape", name: "Shape" }, member: system:model
+
+[TyevGFLrRkVq5Fl2DfnJSe0fAD_uPhKGO-His3QEBzw]
+nonce: 7f1jNRw_UNi5GZGx_4J0nEtBQqUsKi5orIoyC7g3Ok0, timestamp: 2026-12-29T08:27:45.432Z
+lww: {
+    name: "contract"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.description.shape
+    target_model: none
+}
+member: system:property
+
+[1-L46iRdYnZzDR7uNJNwrMaChDiBAN5zTrVQp2ZZ6y0]
+nonce: 6krTrk--r0NHWmYpfAFcPomZwBJUm_RDMsy7ve0G2G0, timestamp: 2026-12-29T08:27:45.432Z
+lww: {
+    model: $org.example.extensions.description.shape
+    property: $contract
+    optional: false
+}
+member: system:model-property
+
+[7Nzof0sABjoRuvCxy8JxzzcxycUwtY0XF6HRGg7EOCI]
+nonce: BO0xP2ehGfJs7tm03QEDvG5Zsw8c0k331R7E01OOw20, timestamp: 2026-12-29T08:27:45.432Z
+lww: {
+    name: "opaque"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.description.shape
+    target_model: none
+}
+member: system:property
+
+[okiAm0oPHANvs_hHTw_9592xlNkTIcBo6UcAx8yOEIs]
+nonce: 2zJrVbWmJb50l9IyZI2aK2h7Kki3gz5OT6Y5rm7D-ek, timestamp: 2026-12-29T08:27:45.432Z
+lww: {
+    model: $org.example.extensions.description.shape
+    property: $opaque
+    optional: false
+}
+member: system:model-property

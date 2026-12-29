@@ -1,0 +1,27 @@
+[5Mx3FZNuf0vTpQPvWfevprh0-G3YDZJv2KK8du_d1Hw]
+nonce: 4cJXllXn2YvcvLn_M2s220-aily06XPl2G6TJlk4yFo, timestamp: 2026-12-29T08:27:45.389Z
+lww: {
+    label: "org.example.extensions.examples.membership-proof"
+    name: "MembershipProof"
+}
+member: system:model
+
+[b-Dd7gfp2RVGAQv5ffmpbHKglAbzCVuXYeH66NK-kTs]
+nonce: 5XAWsV0Zc6yGDHrD8yV1G7T1SeDcAXR9BJ_f0iwWY0w, timestamp: 2026-12-29T08:27:45.389Z
+lww: {
+    name: "member"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.examples.membership-proof
+    target_model: none
+}
+member: system:property
+
+[ohNfAtejRgwTxa9yEv_MfUTW4mNF1kf4FfKIFFXi-Oo]
+nonce: _FyFFYMrLYgwi6A5-Qz-NW-8tCRR6IAogDgeW5prZ18, timestamp: 2026-12-29T08:27:45.389Z
+lww: {
+    model: $org.example.extensions.examples.membership-proof
+    property: $member
+    optional: false
+}
+member: system:model-property

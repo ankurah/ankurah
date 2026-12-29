@@ -1,0 +1,27 @@
+[Kc_MH4zfHjJ8WlKoji1zqtARhS4euhOBQYp4mKHxz3s]
+nonce: yK_zrQwAxH4RfSZRLtJsLnA4tW3GShqFHpOF4CwvJjo, timestamp: 2026-12-29T08:27:45.381Z
+lww: {
+    label: "org.example.extensions.examples.workspace-edit"
+    name: "WorkspaceEdit"
+}
+member: system:model
+
+[C7bXGHo9Xu8tdEPLExCQcFCRcgYLfgkmXj_vZ82oREA]
+nonce: zCOyzMPFA85LGvRqtlyBR6BMN3oi1r9iGRl_ww__teI, timestamp: 2026-12-29T08:27:45.381Z
+lww: {
+    name: "component"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.examples.workspace-edit
+    target_model: none
+}
+member: system:property
+
+[Tbqg2xjCzojDmjK-ZIfrQ83-ZY18LTRHVOtAZ-pG_fA]
+nonce: aimGyZEvTMW6ysv-rQMlJ66dLuQXBhYsh2XNJ01iGIg, timestamp: 2026-12-29T08:27:45.381Z
+lww: {
+    model: $org.example.extensions.examples.workspace-edit
+    property: $component
+    optional: false
+}
+member: system:model-property

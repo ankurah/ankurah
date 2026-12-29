@@ -1,0 +1,7 @@
+[aoao8eN2XeCbfrEX3b8nQuk1lMlCHI7cx0zMfHpFlnw]
+nonce: JlWFinQeMb_SaKvWx3jwwnMXv3EAN3f_sYFuEZ2wgGc, timestamp: 2026-12-29T08:27:45.112Z
+lww: {
+    label: "org.example.extensions.render.entity-renderer"
+    name: "EntityRenderer"
+}
+member: system:model

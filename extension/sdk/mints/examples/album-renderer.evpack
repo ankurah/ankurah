@@ -1,0 +1,7 @@
+[-Ab0IyYzaZYX8WvzOSAbPLhv1WrCrep6-tYKeFPSErM]
+nonce: mqOXaoqzJemc0k4IaX2miLt6xmltU3x0ixBnVmV4hUg, timestamp: 2026-12-29T08:27:45.337Z
+lww: {
+    label: "org.example.extensions.examples.album-renderer"
+    name: "AlbumRenderer"
+}
+member: system:model

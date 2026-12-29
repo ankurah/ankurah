@@ -1,0 +1,7 @@
+[ik-OlGUuedpNBu4ZhAJYc1ZdwZZy4Z0xQ478YDMz4ss]
+nonce: nxoCMov3IOYvFcOzpM_W2RHYSfBa-uXcdRYwV4l3ffQ, timestamp: 2026-12-29T08:27:45.217Z
+lww: {
+    label: "org.example.extensions.peering.before-registration"
+    name: "BeforeRegistration"
+}
+member: system:model

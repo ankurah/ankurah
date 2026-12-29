@@ -1,0 +1,42 @@
+package ankurah:extensions@0.1.0;
+
+/// Logical frames. The synchronous core Wasm adapter below transports them
+/// as bytes using the documented v1 layout, without canonical ABI lowering.
+interface frames {
+    /// Full 32 byte minted identity.
+    type identity = list<u8>;
+    /// A block is a little-endian u32 length and that many bytes.
+    /// One byte 0 or 1, then kind, verb, config block, state block only
+    /// for tag 1, then the input to the end. A resumed input is a child reply.
+    record request {
+        kind: identity,
+        verb: identity,
+        config: list<u8>,
+        resume: option<list<u8>>,
+        input: list<u8>,
+    }
+    /// Slots are local grants from the current binding.
+    record delegation {
+        slot: u32,
+        state: list<u8>,
+        input: list<u8>,
+    }
+    /// 0 then result bytes, or 1 then little-endian slot, state block,
+    /// and the child input to the end. Each individual buffer is <= 1 MiB.
+    variant step {
+        done(list<u8>),
+        call(delegation),
+    }
+}
+
+/// Function surface of ankurah-extension/wasm32-buffer-v1. The core
+/// module also exports linear memory named "memory". Offsets are byte
+/// offsets from its base. Only one request can be outstanding per store.
+world guest {
+    /// Reserve exactly this frame length. Zero signals failure. The host
+    /// fills the reserved range in memory before calling invoke.
+    export reserve: func(length: u32) -> u32;
+    /// Zero signals failure. High 32 bits are response length, low 32 bits
+    /// the response offset. Copy the result before the next reservation.
+    export invoke: func() -> u64;
+}

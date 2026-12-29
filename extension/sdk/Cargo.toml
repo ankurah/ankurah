@@ -1,0 +1,33 @@
+[package]
+name = "ankurah-extension-sdk"
+version = "0.11.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Experimental typed entry points for three proposed extension families"
+publish = false
+
+[features]
+default = []
+host = ["ankurah-extensions/host"]
+runtime-tests = ["host", "ankurah-extensions/wasmtime"]
+
+[dependencies]
+ankurah = { path = "../../ankurah", version = "=0.11.0", default-features = false, features = ["derive", "stream"] }
+ankurah-extensions = { path = "..", version = "=0.11.0", features = ["stream"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+wit-parser = { version = "=0.254.0", default-features = false, features = ["std"] }
+
+wasmparser = { version = "=0.254.2", default-features = false, features = ["std"] }
+
+[[example]]
+name = "album"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "app_managed_node"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "workspace_policy"
+crate-type = ["cdylib"]
