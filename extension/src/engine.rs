@@ -35,6 +35,9 @@ impl Registry {
                 ("__wbindgen_placeholder__", name) if name.starts_with("__wbg_getRandomValues_") => {
                     linker.func_wrap(import.module(), name, entropy).map_err(trap)?;
                 }
+                // Some builds retain wasm-bindgen's exception helper. It is
+                // deliberately a trap, just like the unused metadata imports.
+                ("__wbindgen_placeholder__", name) if name.starts_with("__wbg___wbindgen_throw_") => (),
                 ("__wbindgen_placeholder__", "__wbindgen_object_drop_ref" | "__wbindgen_describe")
                 | ("__wbindgen_externref_xform__", "__wbindgen_externref_table_set_null" | "__wbindgen_externref_table_grow") => (),
                 _ => return Err(Error::Unsupported),

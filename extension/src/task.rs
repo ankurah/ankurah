@@ -96,3 +96,68 @@ impl GuestTask {
         }
     }
 }
+/// A typed service that a host can grant to an individual invocation.
+/// Slots are local to the binding. They never identify a global node service.
+pub struct Service<I, O> {
+    slot: u32,
+    marker: std::marker::PhantomData<fn(I) -> O>,
+}
+impl<I: BaseComponent, O: BaseComponent> Service<I, O> {
+    pub const fn new(slot: u32) -> Self { Self { slot, marker: std::marker::PhantomData } }
+    pub async fn call(&self, ctx: &mut ExtensionContext, key: &SigningKey, input: I) -> Result<O> {
+        ctx.request(self.slot, key, input).await
+    }
+    /// Grant one asynchronous operation. The callback can borrow host data and
+    /// retain resources such as query guards after the guest has returned.
+    #[cfg(feature = "host")]
+    pub fn once<'a, F, Fut>(&self, key: &'a SigningKey, handler: F) -> impl crate::host::TaskServices + 'a
+    where
+        F: FnOnce(I) -> Fut + Send + 'a,
+        Fut: Future<Output = Result<O>> + Send + 'a,
+        I: Send + 'a,
+        O: Send + 'a,
+    {
+        struct Once<'a, F, I, O> {
+            key: &'a SigningKey,
+            slot: u32,
+            handler: Option<F>,
+            marker: std::marker::PhantomData<fn(I) -> O>,
+        }
+        impl<F, Fut, I, O> crate::host::TaskServices for Once<'_, F, I, O>
+        where
+            F: FnOnce(I) -> Fut + Send,
+            Fut: Future<Output = Result<O>> + Send,
+            I: BaseComponent + Send,
+            O: BaseComponent + Send,
+        {
+            fn call(&mut self, slot: u32, input: Vec<u8>) -> futures::future::BoxFuture<'_, Result<Vec<u8>>> {
+                Box::pin(async move {
+                    if slot != self.slot {
+                        return Err(Error::Denied);
+                    }
+                    let handler = self.handler.take().ok_or(Error::Denied)?;
+                    crate::Contract::of::<I>()?.check(&input)?;
+                    let args = wire::decode(&input)?.entry_point()?.get::<I>()?;
+                    wire::encode(self.key, (handler(args).await?,))
+                })
+            }
+        }
+        Once::<F, I, O> { key, slot: self.slot, handler: Some(handler), marker: std::marker::PhantomData }
+    }
+}
+
+impl GuestTask {
+    /// Adapt an ordinary async handler to the step ABI with minted Stream
+    /// arguments and replies. The first poll consumes the arguments exactly once.
+    pub fn respond<I: BaseComponent, O: BaseComponent, F: Future<Output = Result<O>> + Send + 'static>(
+        &mut self,
+        request: Request<'_>,
+        key: SigningKey,
+        method: impl FnOnce(ExtensionContext, I) -> F + Send + 'static,
+    ) -> Result<Step> {
+        self.step(request, move |ctx, bytes| async move {
+            let args = wire::decode(&bytes)?.entry_point()?.get::<I>()?;
+            wire::encode(&key, (method(ctx, args).await?,))
+        })
+    }
+}

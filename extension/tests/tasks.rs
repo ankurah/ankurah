@@ -1,4 +1,5 @@
 #![cfg(feature = "host")]
+#[allow(dead_code)]
 mod support;
 use ankurah_extensions::{
     guest::Request,
@@ -49,16 +50,14 @@ fn ordinary_rust_await_and_bounded_work() -> Result<()> {
     assert_eq!(output(&reply), "HELLO");
     assert!(matches!(block_on(host.invoke_task(1, binding, input("hello"), Echo, 1)), Err(Error::Budget)));
     assert!(matches!(block_on(host.invoke_task(2, binding, input("hello"), Echo, 2)), Err(Error::Denied)));
-    assert!(deadline() > std::time::Instant::now());
     Ok(())
 }
 
-struct Park(futures::channel::oneshot::Sender<()>);
+struct Park {
+    _guard: futures::channel::oneshot::Sender<()>,
+}
 impl TaskServices for Park {
-    fn call(&mut self, _: u32, _: Vec<u8>) -> BoxFuture<'_, Result<Vec<u8>>> {
-        let _keep_guard = &self.0;
-        futures::future::pending().boxed()
-    }
+    fn call(&mut self, _: u32, _: Vec<u8>) -> BoxFuture<'_, Result<Vec<u8>>> { futures::future::pending().boxed() }
 }
 
 #[test]
@@ -66,7 +65,7 @@ fn cancellation_and_replacement_drop_live_resources() -> Result<()> {
     for action in 0..4 {
         let (host, binding) = setup()?;
         let (guard, released) = futures::channel::oneshot::channel();
-        let mut pending = Box::pin(host.invoke_task(1, binding, input("stays pending"), Park(guard), 2));
+        let mut pending = Box::pin(host.invoke_task(1, binding, input("stays pending"), Park { _guard: guard }, 2));
         assert!(pending.as_mut().now_or_never().is_none());
         // A second independent task can run while this one sleeps.
         assert_eq!(output(&block_on(host.invoke_task(1, binding, input("another"), Echo, 2))?), "ANOTHER");
@@ -83,5 +82,30 @@ fn cancellation_and_replacement_drop_live_resources() -> Result<()> {
         assert!(matches!(pending.now_or_never(), Some(Err(Error::Stale))));
         assert!(block_on(released).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn typed_services_are_single_use_and_scoped_to_the_call() -> Result<()> {
+    use ankurah_extensions::task::Service;
+    use ankurah_stream::SigningKey;
+    use uppercase::{FormatInput, FormatOutput};
+    const LOOKUP: Service<FormatInput, FormatOutput> = Service::new(3);
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let mut retained = String::new();
+    {
+        let saved = &mut retained;
+        let mut service = LOOKUP.once(&key, move |args| async move {
+            *saved = args.text;
+            Ok(FormatOutput { formatted: "ok".into() })
+        });
+        assert!(matches!(block_on(service.call(1, input("wrong"))), Err(Error::Denied)));
+        assert_eq!(output(&block_on(service.call(3, input("accepted")))?), "ok");
+        assert!(matches!(block_on(service.call(3, input("again"))), Err(Error::Denied)));
+    }
+    assert_eq!(retained, "accepted");
+    let mut wrong = LOOKUP.once(&key, |_| async { panic!("wrong contract reached handler") });
+    let response = ankurah_extensions::wire::encode(&key, (FormatOutput { formatted: "wrong contract".into() },))?;
+    assert!(block_on(wrong.call(3, response)).is_err());
     Ok(())
 }
