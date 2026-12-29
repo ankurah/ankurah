@@ -175,7 +175,7 @@ impl BoundPolicy {
         if data.iterable().any(JwtContext::is_privileged) {
             return Predicate::True;
         }
-        let mut slices: Vec<_> = self.policy_models.iter().copied().map(Predicate::MemberOf).collect();
+        let mut slices: Vec<_> = self.policy_models.iter().copied().map(Predicate::member_of).collect();
         for (model, rules) in &self.models {
             if self.policy_models.contains(model) {
                 continue;
@@ -185,9 +185,9 @@ impl BoundPolicy {
                 continue;
             }
             slices.push(if scope == Predicate::True {
-                Predicate::MemberOf(*model)
+                Predicate::member_of(*model)
             } else {
-                Predicate::And(Box::new(Predicate::MemberOf(*model)), Box::new(scope))
+                Predicate::And(Box::new(Predicate::member_of(*model)), Box::new(scope))
             });
         }
         slices.into_iter().reduce(|left, right| Predicate::Or(Box::new(left), Box::new(right))).unwrap_or(Predicate::False)

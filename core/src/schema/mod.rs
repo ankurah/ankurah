@@ -32,10 +32,10 @@ pub fn is_catalog_model(id: &ComponentId) -> bool { CATALOG_MODELS.contains(id) 
 pub fn reads_bypass_policy(model: &ComponentId) -> bool { is_catalog_model(model) }
 
 /// Whether every matching entity must be a catalog row, so this read can bootstrap policy.
-pub(crate) fn is_catalog_read<S: ankql::ast::Stage<ComponentId = ComponentId>>(predicate: &ankql::ast::Predicate<S>) -> bool {
+pub(crate) fn is_catalog_read<S: ankql::ast::Stage<ComponentRef = ComponentId>>(predicate: &ankql::ast::Predicate<S>) -> bool {
     use ankql::ast::Predicate;
     match predicate {
-        Predicate::MemberOf(model) => reads_bypass_policy(model),
+        Predicate::MemberOf(model) => model.as_value().is_some_and(reads_bypass_policy),
         Predicate::And(left, right) => is_catalog_read(left) || is_catalog_read(right),
         Predicate::Or(left, right) => is_catalog_read(left) && is_catalog_read(right),
         _ => false,
@@ -112,10 +112,10 @@ mod request_policy_tests {
             (ComponentId::EntityId(ankurah_proto::EntityId::random()), false),
         ] {
             let requests = [
-                NodeRequestBody::Fetch { selection: Predicate::MemberOf(model).into(), known_matches: Vec::new() },
+                NodeRequestBody::Fetch { selection: Predicate::member_of(model).into(), known_matches: Vec::new() },
                 NodeRequestBody::SubscribeQuery {
                     query_id: QueryId::new(),
-                    selection: Predicate::MemberOf(model).into(),
+                    selection: Predicate::member_of(model).into(),
                     version: 1,
                     known_matches: Vec::new(),
                 },

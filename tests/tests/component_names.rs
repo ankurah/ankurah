@@ -8,7 +8,7 @@ use component_fixture::*;
 use ankurah::error::{ComponentScopeError, RetrievalError};
 use ankurah::policy::DEFAULT_CONTEXT;
 use ankurah::property::Json;
-use ankurah::{Component, Context, Mutable, Node, PermissiveAgent, View};
+use ankurah::{selection, Component, Context, Mutable, Node, PermissiveAgent, View};
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
@@ -38,10 +38,10 @@ async fn a_shared_property_resolves_bare_and_a_colliding_name_is_refused() -> an
 async fn typed_queries_resolve_missing_names_on_required_components() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     // Only Task declares `status`. Both declare `note`, so Assignment's own wins.
-    let selection = "MEMBEROF('task') AND status = 'open' AND note = 'assignment note ada'";
-    let assignments = f.ctx.fetch::<Assignment>(selection).await?;
+    let selection = "MEMBEROF(?) AND status = 'open' AND note = 'assignment note ada'";
+    let assignments = f.ctx.fetch::<Assignment>((selection, Task)).await?;
     assert_eq!(f.names(assignments.iter().map(View::id)), ["ada"]);
-    let live = f.ctx.query_wait::<Assignment>(selection).await?;
+    let live = f.ctx.query_wait::<Assignment>((selection, Task)).await?;
     assert_eq!(f.names(live.ids()), ["ada"]);
     Ok(())
 }
@@ -58,18 +58,18 @@ async fn optional_components_supply_names_but_only_required_components_supply_so
     let unanchored = f.ctx.query::<Option<Assignment>>("true ORDER BY assignee").map(|_| ());
     assert!(matches!(unanchored, Err(RetrievalError::ComponentScope(ComponentScopeError::UnanchoredSortKey { .. }))));
     for (selection, name) in [
-        ("true ORDER BY assignee", "assignee"),
-        ("true ORDER BY Assignment::project", "project"),
-        ("MEMBEROF('assignment') OR TRUE ORDER BY Assignment::assignee", "assignee"),
+        (selection!(true ORDER BY assignee), "assignee"),
+        (selection!(true ORDER BY Assignment::project), "project"),
+        (selection!(MEMBEROF({Assignment}) OR TRUE ORDER BY Assignment::assignee), "assignee"),
     ] {
         let expected = ComponentScopeError::SortKeyOutsideQuery { component: "Assignment".into(), name: name.into() };
-        let refused = f.ctx.fetch::<(Task, Option<Assignment>)>(selection).await.map(|_| ());
+        let refused = f.ctx.fetch::<(Task, Option<Assignment>)>(selection.clone()).await.map(|_| ());
         assert!(matches!(&refused, Err(RetrievalError::ComponentScope(error)) if *error == expected), "{selection}: {refused:?}");
     }
 
-    // An explicit membership makes the sort key available, whether given by label or ID.
-    let by_label = "MEMBEROF('assignment') AND status = 'open' ORDER BY Assignment::assignee";
-    let rows = f.ctx.fetch::<(Task, Option<Assignment>)>(by_label).await?;
+    // An explicit membership makes the sort key available, whether given by component or ID.
+    let by_component = ("MEMBEROF(?) AND status = 'open' ORDER BY Assignment::assignee", Assignment);
+    let rows = f.ctx.fetch::<(Task, Option<Assignment>)>(by_component).await?;
     assert_eq!(f.ordered(rows.iter().map(|(task, _)| task.id())), ["ada", "bob"]);
     let assignment = f.ctx.resolve_model_id::<Assignment>().await?;
     live.update_selection_wait(format!("status = 'open' AND MEMBEROF('{assignment}') ORDER BY assignee")).await?;

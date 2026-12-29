@@ -132,8 +132,8 @@ impl Context {
     /// undeclared name is refused at once, unless the selection requires a component given by id or one
     /// the query does not return. Names that need the components' bound identities or the catalog (a bare name two
     /// components declare, a predicate's qualifier that names no component of the query, a name supplied only by
-    /// MEMBEROF) are checked when the components are bound. A query with no component of its own
-    /// binds nothing, so its names are checked as it resolves. Property IDs need no catalog entry.
+    /// MEMBEROF) are checked when the components are bound. A query returning only `Entity` can still
+    /// bind components named by `MEMBEROF(?)`. Property IDs need no catalog entry.
     /// When registration is needed, initialization failures appear in the query's
     /// error signal and are returned by `wait_initialized`.
     pub fn query<P: Projection>(

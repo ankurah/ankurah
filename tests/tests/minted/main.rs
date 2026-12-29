@@ -72,6 +72,31 @@ fn minted_album() -> ComponentId {
     ComponentId::EntityId(EntityId::from_base64(header.trim_matches(['[', ']'])).unwrap())
 }
 
+#[test]
+fn a_minted_membership_exposes_its_id_before_registration() {
+    use ankql::ast::{MembershipArgument, ParsedComponentRef};
+
+    let album = Album.component_ref();
+    assert!(matches!(album, ParsedComponentRef::Declaration(_)));
+    assert_eq!(album.as_id(), Some(&minted_album()));
+    assert_eq!(ExplicitAlbum.component_ref().as_id(), album.as_id());
+}
+
+#[tokio::test]
+async fn a_membership_can_install_a_mint_without_projecting_its_component() -> anyhow::Result<()> {
+    let node = durable().await?;
+    let ctx = node.context_async(DEFAULT_CONTEXT).await?;
+    let live = ctx.query_wait::<ankurah::Entity>(ankurah::selection!(memberof({Album}) ORDER BY title)).await?;
+    assert_eq!(node.catalog.counts(), (1, 2, 2));
+    let trx = ctx.begin();
+    let album = trx.create(&Album { title: "Blue".to_owned(), year: None }).await?.id();
+    trx.commit().await?;
+    assert_eq!(live.ids(), [album]);
+    // Even though its label and ID match, this declaration must pass its own checks.
+    assert!(ctx.fetch::<ankurah::Entity>(("MEMBEROF(?)", AlbumWithATextYear)).await.is_err());
+    Ok(())
+}
+
 #[tokio::test]
 async fn queries_with_known_ids_resolve_before_catalog_sync() -> anyhow::Result<()> {
     let node = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
@@ -99,6 +124,17 @@ async fn explicit_ids_work_without_catalog_rows_or_epoch_bindings() -> anyhow::R
     let transaction = context.begin();
     transaction.create(&ExplicitAlbum { title: "Blue".into() }).await?;
     transaction.commit().await?;
+    let selection = "MEMBEROF(?) AND title = 'Blue' ORDER BY explicitalbum::title";
+    assert_eq!(context.fetch::<ankurah::Entity>((selection, ExplicitAlbum)).await?.len(), 1);
+
+    let mixed = "MEMBEROF(?) AND MEMBEROF(?) ORDER BY explicitalbum::title";
+    assert_eq!(context.fetch::<ankurah::Entity>((mixed, minted_album(), ExplicitAlbum)).await?.len(), 1);
+    assert_eq!(context.fetch::<ankurah::Entity>((mixed, ExplicitAlbum, minted_album())).await?.len(), 1);
+
+    // A typed membership can qualify a property without making its label a catalog entry.
+    let by_label = ankurah::selection!(MEMBEROF({ ExplicitAlbum })).and_member_of(descriptor.label.into());
+    let result = context.fetch::<ankurah::Entity>(by_label).await;
+    assert!(matches!(result, Err(RetrievalError::Other(message)) if message.contains("unknown model")));
     let albums = context.fetch::<ExplicitAlbum>("title = 'Blue'").await?;
     assert_eq!(albums.iter().map(|a| a.title().unwrap()).collect::<Vec<_>>(), ["Blue"]);
     assert_eq!(node.catalog.counts(), (0, 0, 0));

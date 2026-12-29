@@ -1,18 +1,34 @@
 use crate::error::ParseError;
 use crate::selection::sql::generate_selection_sql;
 pub use ankurah_core_types::{ComponentId, EntityId, PropertyId, PropertyPath, SystemComponent, SystemProperty, Value};
-use ankurah_core_types::{Ref, ViewRef};
+use ankurah_core_types::{ComponentStructDescriptor, Ref, ViewRef};
 use serde::{Deserialize, Serialize};
 
 mod stage;
-pub use stage::{ModelRef, Parsed, Resolved, Stage};
+pub use stage::{ComponentType, MembershipArgument, Parsed, ParsedComponentRef, Resolved, Stage};
+
+/// A value of the current stage's type or a positional `?` awaiting substitution.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ValueOrPlaceholder<T> {
+    Value(T),
+    Placeholder,
+}
+
+impl<T> ValueOrPlaceholder<T> {
+    pub fn as_value(&self) -> Option<&T> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Placeholder => None,
+        }
+    }
+}
 
 /// An expression whose references use stage `S`'s representations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 // Serde impls shouldn't require Serialize on all Expr impls. Only Resolved needs it
 #[serde(bound(
-    serialize = "S::Path: Serialize, S::ComponentId: Serialize",
-    deserialize = "S::Path: Deserialize<'de>, S::ComponentId: Deserialize<'de>"
+    serialize = "S::Path: Serialize, S::ComponentRef: Serialize",
+    deserialize = "S::Path: Deserialize<'de>, S::ComponentRef: Deserialize<'de>"
 ))]
 pub enum Expr<S: Stage> {
     Literal(Value),
@@ -90,8 +106,8 @@ impl ankurah_core_types::Path for PathExpr {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 // Serde impls shouldn't require Serialize on all Expr impls. Only Resolved needs it
 #[serde(bound(
-    serialize = "S::Path: Serialize, S::ComponentId: Serialize",
-    deserialize = "S::Path: Deserialize<'de>, S::ComponentId: Deserialize<'de>"
+    serialize = "S::Path: Serialize, S::ComponentRef: Serialize",
+    deserialize = "S::Path: Deserialize<'de>, S::ComponentRef: Deserialize<'de>"
 ))]
 pub struct Selection<S: Stage> {
     pub predicate: Predicate<S>,
@@ -154,8 +170,8 @@ impl<S: Stage> From<Predicate<S>> for Selection<S> {
 
 impl<S: Stage> Selection<S> {
     /// Require this membership as well as the existing predicate, preserving order and limit.
-    pub fn and_member_of(mut self, model: S::ComponentId) -> Self {
-        self.predicate = Predicate::And(Box::new(Predicate::MemberOf(model)), Box::new(self.predicate));
+    pub fn and_member_of(mut self, model: S::ComponentRef) -> Self {
+        self.predicate = Predicate::And(Box::new(Predicate::member_of(model)), Box::new(self.predicate));
         self
     }
 }
@@ -163,8 +179,8 @@ impl<S: Stage> Selection<S> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 // Serde impls shouldn't require Serialize on all Expr impls. Only Resolved needs it
 #[serde(bound(
-    serialize = "S::Path: Serialize, S::ComponentId: Serialize",
-    deserialize = "S::Path: Deserialize<'de>, S::ComponentId: Deserialize<'de>"
+    serialize = "S::Path: Serialize, S::ComponentRef: Serialize",
+    deserialize = "S::Path: Deserialize<'de>, S::ComponentRef: Deserialize<'de>"
 ))]
 pub enum Predicate<S: Stage> {
     // TODO: make this `Comparison(Comparison)`, a struct that owns its operands, so that readers take that struct
@@ -181,8 +197,10 @@ pub enum Predicate<S: Stage> {
     True,
     False,
     Placeholder,
-    /// Whether the entity belongs to this model, independently of its property values.
-    MemberOf(S::ComponentId),
+    /// Whether the entity has this component, independently of its property values.
+    /// A required `MEMBEROF` (at the root or under `AND` only) also provides context for
+    /// resolving bare property names in the selection when no requested component declares them.
+    MemberOf(ValueOrPlaceholder<S::ComponentRef>),
 }
 
 impl<S: Stage> std::fmt::Display for Predicate<S> {
@@ -258,10 +276,13 @@ impl Expr<Resolved> {
 }
 
 impl<S: Stage> Predicate<S> {
-    /// Component references mentioned by membership predicates, regardless of AND/OR/NOT.
-    pub fn referenced_models(&self) -> std::collections::BTreeSet<S::ComponentId> {
+    /// Test membership in a specific component.
+    pub fn member_of(component: S::ComponentRef) -> Self { Self::MemberOf(ValueOrPlaceholder::Value(component)) }
+
+    /// Concrete component references mentioned by membership predicates, regardless of AND/OR/NOT.
+    pub fn referenced_models(&self) -> std::collections::BTreeSet<S::ComponentRef> {
         self.walk(std::collections::BTreeSet::new(), &mut |mut models, predicate| {
-            if let Self::MemberOf(model) = predicate {
+            if let Self::MemberOf(ValueOrPlaceholder::Value(model)) = predicate {
                 models.insert(model.clone());
             }
             models
@@ -270,14 +291,18 @@ impl<S: Stage> Predicate<S> {
 
     /// The memberships every match must have: each `MEMBEROF` reached from the root through `AND` only. One under
     /// `OR` or `NOT` requires nothing.
-    pub fn required_memberships(&self) -> Vec<&S::ComponentId> {
+    pub fn required_memberships(&self) -> Vec<&S::ComponentRef> {
         match self {
             Self::And(left, right) => [left.required_memberships(), right.required_memberships()].concat(),
-            Self::MemberOf(component) => vec![component],
+            Self::MemberOf(ValueOrPlaceholder::Value(component)) => vec![component],
             _ => Vec::new(),
         }
     }
 
+    /// Visit predicates depth-first, starting with `self`. Walk the left side of `AND` and `OR` before
+    /// the right, and follow `NOT` into its operand.
+    /// Each visit receives the previous visit's result, starting with `accumulator`. Returns the final result.
+    /// Comparisons and `IS NULL` are leaves, even when their expressions contain predicates.
     pub fn walk<T, F>(&self, accumulator: T, visitor: &mut F) -> T
     where F: FnMut(T, &Predicate<S>) -> T {
         let accumulator = visitor(accumulator, self);
@@ -290,7 +315,32 @@ impl<S: Stage> Predicate<S> {
             _ => accumulator,
         }
     }
+}
 
+impl Predicate<Parsed> {
+    /// Collect distinct typed `MEMBEROF` descriptors in first-use order, including those under `NOT` and `OR`.
+    /// IDs and labels have no descriptor. A missing membership argument is an error.
+    pub fn component_descriptors(&self) -> Result<Vec<&'static ComponentStructDescriptor>, ParseError> {
+        let mut seen = std::collections::BTreeSet::new();
+        self.walk(Ok(Vec::new()), &mut |result, predicate| {
+            let mut components = result?;
+            match predicate {
+                Self::MemberOf(ValueOrPlaceholder::Value(ParsedComponentRef::Declaration(component))) => {
+                    if seen.insert(*component) {
+                        components.push(*component);
+                    }
+                }
+                Self::MemberOf(ValueOrPlaceholder::Placeholder) => return Err(ParseError::MissingOperand("MEMBEROF")),
+                _ => {}
+            }
+            Ok(components)
+        })
+    }
+}
+
+impl<S: Stage> Predicate<S>
+where S::ComponentRef: TryFrom<Expr<S>, Error = ParseError>
+{
     pub fn populate<I, V, E>(self, values: I) -> Result<Predicate<S>, ParseError>
     where
         I: IntoIterator<Item = V>,
@@ -327,6 +377,11 @@ impl<S: Stage> Predicate<S> {
             }
             Predicate::Not(pred) => Ok(Predicate::Not(Box::new(pred.populate_recursive(values)?))),
             Predicate::IsNull(expr) => Ok(Predicate::IsNull(Box::new(expr.populate_recursive(values)?))),
+            Predicate::MemberOf(ValueOrPlaceholder::Placeholder) => {
+                let value = values.next().ok_or(ParseError::MissingOperand("MEMBEROF"))?;
+                let argument = value.try_into().map_err(Into::into)?;
+                Ok(Predicate::member_of(S::ComponentRef::try_from(argument)?))
+            }
             Predicate::MemberOf(model) => Ok(Predicate::MemberOf(model)),
             Predicate::True => Ok(Predicate::True),
             Predicate::False => Ok(Predicate::False),
@@ -410,7 +465,9 @@ impl Predicate<Resolved> {
     }
 }
 
-impl<S: Stage> Expr<S> {
+impl<S: Stage> Expr<S>
+where S::ComponentRef: TryFrom<Expr<S>, Error = ParseError>
+{
     fn populate_recursive<I, V, E>(self, values: &mut I) -> Result<Expr<S>, ParseError>
     where
         I: Iterator<Item = V>,
@@ -789,7 +846,7 @@ mod tests {
     fn ids_cast_to_a_property_of_the_entity_and_a_membership() {
         let property = PropertyId::EntityId(EntityId::from_bytes([7; 32]));
         let component = ComponentId::EntityId(EntityId::from_bytes([8; 32]));
-        let membership = Predicate::<Parsed>::MemberOf(ModelRef::Id(component));
+        let membership = Predicate::<Parsed>::member_of(ParsedComponentRef::Id(component));
 
         assert_eq!(Expr::<Parsed>::from(property), Expr::Path(PathExpr::Id { property, subpath: vec![] }));
         assert_eq!(Predicate::<Parsed>::from(component), membership);
@@ -880,7 +937,7 @@ impl From<&PropertyId> for Expr<Parsed> {
 
 /// Whether the entity is a member of that component.
 impl From<ComponentId> for Predicate<Parsed> {
-    fn from(component: ComponentId) -> Self { Predicate::MemberOf(ModelRef::Id(component)) }
+    fn from(component: ComponentId) -> Self { Predicate::member_of(ParsedComponentRef::Id(component)) }
 }
 
 impl From<&ComponentId> for Predicate<Parsed> {
@@ -888,12 +945,37 @@ impl From<&ComponentId> for Predicate<Parsed> {
 }
 
 /// Whether the entity is a member of that component, as an expression.
-impl From<ComponentId> for Expr<Parsed> {
-    fn from(component: ComponentId) -> Self { Expr::Predicate(component.into()) }
+impl<C: MembershipArgument> From<C> for Expr<Parsed> {
+    fn from(component: C) -> Self { Expr::Predicate(Predicate::member_of(component.component_ref())) }
 }
 
-impl From<&ComponentId> for Expr<Parsed> {
-    fn from(component: &ComponentId) -> Self { (*component).into() }
+impl From<ComponentId> for Expr<Resolved> {
+    fn from(id: ComponentId) -> Self { Expr::Predicate(Predicate::member_of(id)) }
+}
+
+/// Labels are accepted in legacy query text, never as positional arguments.
+impl TryFrom<Expr<Parsed>> for ParsedComponentRef {
+    type Error = ParseError;
+
+    fn try_from(argument: Expr<Parsed>) -> Result<Self, Self::Error> {
+        match argument {
+            Expr::Predicate(Predicate::MemberOf(ValueOrPlaceholder::Value(component @ (Self::Id(_) | Self::Declaration(_))))) => {
+                Ok(component)
+            }
+            _ => Err(ParseError::InvalidPredicate("MEMBEROF expects a component or ComponentId".into())),
+        }
+    }
+}
+
+impl<S: Stage<ComponentRef = ComponentId>> TryFrom<Expr<S>> for ComponentId {
+    type Error = ParseError;
+
+    fn try_from(argument: Expr<S>) -> Result<Self, Self::Error> {
+        match argument {
+            Expr::Predicate(Predicate::MemberOf(ValueOrPlaceholder::Value(id))) => Ok(id),
+            _ => Err(ParseError::InvalidPredicate("MEMBEROF expects a ComponentId".into())),
+        }
+    }
 }
 
 // These create Expr::ExprList for use in IN clauses

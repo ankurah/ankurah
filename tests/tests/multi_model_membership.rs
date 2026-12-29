@@ -70,7 +70,7 @@ async fn local_and_remote_commits_preserve_plural_membership() -> anyhow::Result
     // An identity lookup checks the complete membership set, not one model's projection.
     use ankql::ast::Predicate;
     use ankurah::core::storage::GetStateResult;
-    let both = Predicate::And(Box::new(Predicate::MemberOf(album_model)), Box::new(Predicate::MemberOf(pet_model)));
+    let both = Predicate::And(Box::new(Predicate::member_of(album_model)), Box::new(Predicate::member_of(pet_model)));
     assert!(matches!(storage.get_states(vec![entity_id], &both).await?.as_slice(), [GetStateResult::Found(state)] if *state == canonical));
     assert!(matches!(storage.get_states(vec![entity_id], &Predicate::Not(Box::new(both))).await?.as_slice(),
         [GetStateResult::PredicateMismatch(id)] if *id == entity_id));

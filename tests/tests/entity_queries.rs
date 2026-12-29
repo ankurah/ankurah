@@ -6,7 +6,7 @@ use component_fixture::*;
 use ankql::ast::{OrderByItem, OrderDirection, PathExpr, Predicate};
 use ankurah::core::schema::catalog::SysPropertyRow;
 use ankurah::error::{ComponentScopeError, RetrievalError};
-use ankurah::{Entity, EntityId, EntityView, PropertyId, View};
+use ankurah::{selection, Entity, EntityId, EntityView, PropertyId, View};
 
 #[tokio::test]
 async fn required_memberships_resolve_bare_predicates_and_sort_keys() -> anyhow::Result<()> {
@@ -15,11 +15,11 @@ async fn required_memberships_resolve_bare_predicates_and_sort_keys() -> anyhow:
     let tasks = f.ctx.fetch::<Entity>(Predicate::from(task)).await?;
     assert_eq!(f.names(tasks.iter().map(EntityView::id)), ["ada", "bob", "done", "unassigned"]);
 
-    let by_label = "MEMBEROF('task') AND status = 'open' ORDER BY title";
-    let by_id = format!("status = 'open' AND MEMBEROF('{task}') ORDER BY title");
-    for selection in [by_label, &by_id] {
-        let open = f.ctx.fetch::<Entity>(selection).await?;
-        assert_eq!(f.ordered(open.iter().map(EntityView::id)), ["bob", "ada", "unassigned"], "{selection}");
+    let by_component = selection!("MEMBEROF({Task}) AND status = 'open' ORDER BY title");
+    let by_id = selection!("status = 'open' AND MEMBEROF({task}) ORDER BY title");
+    for query in [by_component, by_id] {
+        let open = f.ctx.fetch::<Entity>(query).await?;
+        assert_eq!(f.ordered(open.iter().map(EntityView::id)), ["bob", "ada", "unassigned"]);
     }
     Ok(())
 }
@@ -71,7 +71,7 @@ async fn a_tuple_projects_both_views_of_the_same_entity() -> anyhow::Result<()> 
 #[tokio::test]
 async fn a_live_query_receives_a_new_match() -> anyhow::Result<()> {
     let mut f = Fixture::new().await?;
-    let open = f.ctx.query_wait::<Entity>("MEMBEROF('task') AND status = 'open'").await?;
+    let open = f.ctx.query_wait::<Entity>(("MEMBEROF(?) AND status = 'open'", Task)).await?;
     f.create("planned", task("open", "plan"), None, None).await?;
     assert_eq!(f.names(open.ids()), ["ada", "bob", "planned", "unassigned"]);
     Ok(())

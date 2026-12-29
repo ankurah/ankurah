@@ -757,7 +757,7 @@ async fn event_only_discards_the_batch_without_partial_failed_operations() -> an
     assert!(fixture.storage.get_events(vec![accepted.id(), failed.id(), later.id()]).await?.is_empty());
     assert!(!fixture.storage.list_materializations().await?.contains(&model_b()));
     let selection = ankql::ast::Selection::<ankql::ast::Resolved> {
-        predicate: ankql::ast::Predicate::MemberOf(model_b()),
+        predicate: ankql::ast::Predicate::member_of(model_b()),
         order_by: None,
         limit: None,
     };

@@ -151,7 +151,7 @@ impl JwtAgent {
                 .policy_models
                 .iter()
                 .copied()
-                .map(Predicate::MemberOf)
+                .map(Predicate::member_of)
                 .reduce(|left, right| Predicate::Or(Box::new(left), Box::new(right)))
                 .ok_or(AccessDenied::ByPolicy("policy has not loaded")),
         })

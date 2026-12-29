@@ -108,7 +108,20 @@ fn expand_component(input: TokenStream, facade: Option<Features>) -> TokenStream
     }
 
     let visibility = &input.vis;
+    // A named-field struct leaves its value name free. Give the marker the
+    // struct's visibility so one import brings both into scope.
+    let marker = desc.core_path().filter(|_| !desc.no_marker()).map(|core| {
+        let name = desc.name();
+        let doc = format!("Use `{name}` as a component argument in `MEMBEROF` predicates.\n\nSee also [`struct@{name}`].");
+        quote! {
+            #[doc = #doc]
+            #[allow(non_upper_case_globals, dead_code)]
+            #visibility const #name: #core::ankql::ast::ComponentType<#name> =
+                #core::ankql::ast::ComponentType(::core::marker::PhantomData);
+        }
+    });
     let expanded = quote! {
+        #marker
         mod #hygiene_module {
             use super::*;
             #implementations
@@ -166,6 +179,10 @@ pub fn derive_plain_property(input: TokenStream) -> TokenStream { property::deri
 /// let result = selection!({name} AND {>age});
 /// // Equivalent to the above
 /// let result = selection!({name} AND age > {age});
+/// // Use a derived component or its ID as a membership argument.
+/// let result = selection!(memberof({Playable}) ORDER BY name);
+/// let playable_id = ctx.resolve_model_id::<Playable>().await?;
+/// let result = selection!(memberof({playable_id}) ORDER BY name);
 /// ```
 ///
 /// **Quoted form** - Required for quoted string literals and positional arguments:

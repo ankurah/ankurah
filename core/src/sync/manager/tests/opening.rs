@@ -247,7 +247,7 @@ async fn id_and_system_ordering_use_their_declared_builtin_types() -> anyhow::Re
     assert_eq!(ids(&tree.view()).await?, vec![version(1, 0, false).id, version(2, 0, false).id]);
 
     let by_name = Selection {
-        predicate: Predicate::MemberOf(ComponentId::System(SystemComponent::Property)),
+        predicate: Predicate::member_of(ComponentId::System(SystemComponent::Property)),
         order_by: Some(vec![OrderByItem { path: PropertyId::System(SystemProperty::Name).into(), direction: OrderDirection::Asc }]),
         limit: None,
     };

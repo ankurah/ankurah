@@ -2,7 +2,7 @@ use crate::reactor::candidate_changes::CandidateChanges;
 use crate::reactor::comparison_index::ComparisonIndex;
 use crate::reactor::{AbstractEntity, ReactorSubscriptionId};
 use crate::util::property_path::PropertyPathExt;
-use ankql::ast::{PropertyPath, Resolved};
+use ankql::ast::{PropertyPath, Resolved, ValueOrPlaceholder};
 use ankurah_proto as proto;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -161,7 +161,7 @@ impl WatcherSet {
             }
             Predicate::And(left, right) => match required_membership(predicate) {
                 // Every match belongs to `model`, so its membership watcher alone offers each of them.
-                Some(model) => self.recurse_predicate_watchers(&Predicate::MemberOf(model), watcher_id, op),
+                Some(model) => self.recurse_predicate_watchers(&Predicate::member_of(model), watcher_id, op),
                 None => {
                     self.recurse_predicate_watchers(left, watcher_id, op);
                     self.recurse_predicate_watchers(right, watcher_id, op);
@@ -178,7 +178,7 @@ impl WatcherSet {
             Predicate::IsNull(_) => {
                 unimplemented!("Not sure how to implement this")
             }
-            Predicate::MemberOf(model) => {
+            Predicate::MemberOf(ValueOrPlaceholder::Value(model)) => {
                 let set = self.membership_watchers.entry(*model).or_default();
                 match op {
                     WatcherOp::Add => {
@@ -209,11 +209,8 @@ impl WatcherSet {
                 // assume_null, PolicyAgent::filter_predicate narrowing a
                 // fully-denied principal), so this arm must be well-defined.
             }
-            // Placeholder should be transformed before reaching this point
-            Predicate::Placeholder => {
-                // This should not happen in normal operation as Placeholder should be transformed
-                // before being used in subscriptions
-                unimplemented!("Placeholder should be transformed before reactor processing")
+            Predicate::Placeholder | Predicate::MemberOf(ValueOrPlaceholder::Placeholder) => {
+                unreachable!("query placeholders must be bound before watcher registration")
             }
         }
     }
@@ -222,7 +219,7 @@ impl WatcherSet {
 /// A model that every match must belong to, found among the predicate's top-level conjuncts.
 fn required_membership(predicate: &ankql::ast::Predicate<Resolved>) -> Option<proto::ComponentId> {
     match predicate {
-        ankql::ast::Predicate::MemberOf(model) => Some(*model),
+        ankql::ast::Predicate::MemberOf(model) => model.as_value().copied(),
         ankql::ast::Predicate::And(left, right) => required_membership(left).or_else(|| required_membership(right)),
         _ => None,
     }
@@ -246,8 +243,8 @@ mod tests {
         let model = proto::ComponentId::EntityId(proto::EntityId::from_bytes([3; 32]));
         let other = proto::ComponentId::EntityId(proto::EntityId::from_bytes([4; 32]));
         let watcher = (ReactorSubscriptionId::new(), proto::QueryId::new());
-        for rest in [Predicate::True, Predicate::Not(Box::new(Predicate::MemberOf(other)))] {
-            let predicate = Predicate::And(Box::new(Predicate::MemberOf(model)), Box::new(rest));
+        for rest in [Predicate::True, Predicate::Not(Box::new(Predicate::member_of(other)))] {
+            let predicate = Predicate::And(Box::new(Predicate::member_of(model)), Box::new(rest));
             let mut watchers = WatcherSet::new();
             watchers.recurse_predicate_watchers(&predicate, watcher, WatcherOp::Add);
             assert!(watchers.wildcard_watchers.is_empty() && watchers.index_watchers.is_empty());

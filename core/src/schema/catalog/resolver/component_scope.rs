@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use ankql::ast::{ModelRef, Parsed, PathExpr, Predicate, Selection};
+use ankql::ast::{Parsed, ParsedComponentRef, PathExpr, Predicate, Selection};
 use ankurah_proto::{ComponentId, PropertyId};
 use thiserror::Error;
 
@@ -62,16 +62,18 @@ impl<'a> ComponentScope<'a> {
     ) -> Result<Self, ModelResolutionError> {
         let mut scope = Self::requested_only(requested);
         for reference in predicate.required_memberships() {
-            let component = match reference {
-                ModelRef::Id(model) => ComponentRef { model: *model, names: None },
+            let model = super::resolve_membership(resolver, reference)?;
+            let names = match reference {
                 // Errors describe a component the selection requires by the label it was written with.
-                ModelRef::Label(label) => ComponentRef {
-                    model: resolver.resolve_model(label)?.ok_or_else(|| ModelResolutionError::UnknownModel(label.clone()))?,
-                    names: Some(ComponentNames { name: label, label }),
-                },
+                ParsedComponentRef::Label(label) => Some(ComponentNames { name: label, label }),
+                ParsedComponentRef::Declaration(component) => Some(ComponentNames::from(*component)),
+                _ => None,
             };
-            if !scope.every_match_has(component.model) {
-                scope.additional_required.push(component);
+            if let Some(existing) = scope.additional_required.iter_mut().find(|c| c.model == model) {
+                // A bare ID may precede the declaration that names this component.
+                existing.names = existing.names.or(names);
+            } else if !requested.iter().any(|c| c.required && c.component.model == model) {
+                scope.additional_required.push(ComponentRef { model, names });
             }
         }
         Ok(scope)
@@ -87,6 +89,22 @@ impl<'a> ComponentScope<'a> {
     }
 
     fn every_match_has(&self, model: ComponentId) -> bool { self.guaranteed_components().any(|component| component.model == model) }
+
+    fn resolve_qualifier<R: ModelResolver + ?Sized>(
+        &self,
+        resolver: &R,
+        qualifier: &str,
+    ) -> Result<Option<ComponentId>, ModelResolutionError> {
+        if let Some(index) = member_named(self.requested_components().map(|c| c.names), qualifier)? {
+            return Ok(Some(self.requested[index].component.model));
+        }
+        if let Some(model) = resolver.resolve_model(qualifier)? {
+            return Ok(Some(model));
+        }
+        // A required component with explicit IDs may have no catalog entry.
+        let index = member_named(self.additional_required.iter().map(|c| c.names), qualifier)?;
+        Ok(index.map(|i| self.additional_required[i].model))
+    }
 
     /// A bare name no component declares: `Unanchored` across none, `UnknownProperty` for a one-component selection,
     /// and `Undeclared` otherwise.
@@ -149,14 +167,14 @@ pub enum ComponentScopeError {
     #[error("ORDER BY names '{name}' of component '{component}', which not every match has; sort by a property of a required component, or require that component with MEMBEROF")]
     SortKeyOutsideQuery { component: String, name: String },
     /// An ORDER BY key in a query with no component every match has.
-    #[error("ORDER BY {key} needs a component every match has that declares it; require one, as in MEMBEROF('component') AND ... ORDER BY component::name")]
+    #[error("ORDER BY {key} needs a required component that declares it. Pass the component or its ID to MEMBEROF(?)")]
     UnanchoredSortKey { key: String },
     /// A name that none of these components declares.
     #[error("no property '{name}' in {}", describe_components(.components))]
     Undeclared { name: String, components: Vec<String> },
     /// A bare name in a query with no component to ask: it returns no component's view, and its selection
     /// requires no membership.
-    #[error("'{name}' belongs to no component, because the query returns no component's view and its selection requires no membership; require one, as in MEMBEROF('component') AND ..., qualify it, as in component::{name}, or give the property by id")]
+    #[error("No component anchors '{name}'. Pass a component or its ID to MEMBEROF(?), qualify the name as component::{name}, or give the property by ID")]
     Unanchored { name: String },
 }
 
@@ -186,8 +204,7 @@ impl<'p> LocatedProperty<'p> {
 
 /// Find the property a path names:
 /// - A property given by ID needs no component or catalog entry.
-/// - `Q::name`: `Q` is one of the requested components, by display name or label. Only if none has that name
-///   is it a component the resolver knows by label, which a match may lack. `Q` naming two of them is refused.
+/// - `Q::name`: look up `Q` among requested components, then by catalog label, then among required memberships.
 /// - A bare name is asked of the requested components, then, if none declares it, of the components the
 ///   selection requires of every match; among either, it is refused when two declare it as different properties.
 /// - With one requested component, a leading dotted label of that component is its qualifier (`album.name`), also when
@@ -210,10 +227,8 @@ pub(super) fn locate_property<'p, R: ModelResolver + ?Sized>(
     };
     let requested = scope.requested;
     if let Some(qualifier) = qualifier {
-        let model = match member_named(scope.requested_components().map(|component| component.names), qualifier)? {
-            Some(index) => requested[index].component.model,
-            None => resolver.resolve_model(qualifier)?.ok_or_else(|| ComponentScopeError::UnknownComponent(qualifier.clone()))?,
-        };
+        let model =
+            scope.resolve_qualifier(resolver, qualifier)?.ok_or_else(|| ComponentScopeError::UnknownComponent(qualifier.clone()))?;
         let property = lookup_property(&model, resolver, first)?
             .ok_or_else(|| ComponentScopeError::Undeclared { name: first.clone(), components: vec![qualifier.clone()] })?;
         return Ok(LocatedProperty::named(model, first, property, rest));
@@ -292,10 +307,7 @@ pub(super) fn locate_sort_key<'p, R: ModelResolver + ?Sized>(
     }
     if let Some(qualifier) = component {
         let Some(name) = steps.first() else { return Err(scope.undeclared("")) };
-        let model = match member_named(scope.requested_components().map(|component| component.names), qualifier)? {
-            Some(index) => Some(scope.requested[index].component.model),
-            None => resolver.resolve_model(qualifier)?,
-        };
+        let model = scope.resolve_qualifier(resolver, qualifier)?;
         if !model.is_some_and(|model| scope.every_match_has(model)) {
             return Err(ComponentScopeError::SortKeyOutsideQuery { component: qualifier.clone(), name: name.clone() }.into());
         }
@@ -340,7 +352,7 @@ fn lookup_property<R: ModelResolver + ?Sized>(
 /// by id, and a name no declaration has when the selection requires a component given by id or one the query
 /// does not return, are left to resolution too.
 pub(crate) fn validate_selection_names(components: &[RequestedComponent], selection: &Selection<Parsed>) -> Result<(), RetrievalError> {
-    // A query with no component of its own waits for no binding, so it resolves at once and resolution checks its names.
+    // Without requested components, bare names may depend on a required membership for resolution.
     if components.is_empty() {
         return Ok(());
     }
@@ -349,12 +361,17 @@ pub(crate) fn validate_selection_names(components: &[RequestedComponent], select
     // Whether a component given by id is one of the query's own is known only once their identities are bound.
     let memberships = selection.predicate.required_memberships();
     let requires_another = memberships.iter().any(|component| match component {
-        ModelRef::Label(label) => !members.iter().any(|member| member.label == label),
-        ModelRef::Id(_) => true,
+        ParsedComponentRef::Label(label) => !members.iter().any(|member| member.label == label),
+        ParsedComponentRef::Declaration(component) => !components.iter().any(|c| c.schema == *component),
+        ParsedComponentRef::Id(_) => true,
     });
     let required = |label: &str| {
         components.iter().any(|component| component.required && component.schema.label == label)
-            || memberships.iter().any(|reference| matches!(reference, ModelRef::Label(name) if name == label))
+            || memberships.iter().any(|reference| match reference {
+                ParsedComponentRef::Label(name) => name == label,
+                ParsedComponentRef::Declaration(decl) => decl.label == label,
+                _ => false,
+            })
     };
     let check = |path: &PathExpr, clause: Clause| -> Result<(), RetrievalError> {
         let PathExpr::Named { component, steps } = path else { return Ok(()) };

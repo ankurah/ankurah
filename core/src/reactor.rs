@@ -604,7 +604,7 @@ mod tests {
                 .upsert_query_and_notify(
                     subscription.id(),
                     query,
-                    ankql::ast::Predicate::MemberOf(model).into(),
+                    ankql::ast::Predicate::member_of(model).into(),
                     Arc::new(MockNode { entities: vec![] }),
                     EntityResultSet::empty(),
                     Arc::new(MockGapFetcher::new()),
