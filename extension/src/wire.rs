@@ -20,7 +20,7 @@ fn limits() -> Limits {
 }
 
 /// All I/O here is over memory slices. Avoid nesting an executor in the caller's runtime.
-pub(crate) fn ready<T>(f: impl Future<Output = Result<T>>) -> Result<T> {
+pub fn ready<T>(f: impl Future<Output = Result<T>>) -> Result<T> {
     f.now_or_never().ok_or(Error::Message("in-memory operation suspended"))?
 }
 

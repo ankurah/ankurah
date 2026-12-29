@@ -1,0 +1,63 @@
+[EqLrynnbctZdbM1PP0ER2Hm9-8zeRtgdRsrI1OOAXQs]
+nonce: kjdFUiLV7czh5z9PIbvKKYzWgOP5p6dAtqrePs0j6RY, timestamp: 2026-12-29T08:38:07.297Z
+lww: { label: "org.example.extensions.render.media-slot", name: "MediaSlot" }, member: system:model
+
+[a5KW08x96F_OySfJHETZT4Z4kaGnvptQx-rdgNGM8F0]
+nonce: GlJ84a1xzEnGvtc_adPdajyNQC8JwLWj3nCDMi77PxU, timestamp: 2026-12-29T08:38:07.297Z
+lww: {
+    name: "entity"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.render.media-slot
+    target_model: none
+}
+member: system:property
+
+[j6Wc-ZJx5thls9VFrGxR7qXy4BlwomOe4emtYuQAhrM]
+nonce: g9dPR2M_DnNQCpcIM7iKAxOIv-CyLxBsxXJJNAB6MTw, timestamp: 2026-12-29T08:38:07.297Z
+lww: {
+    model: $org.example.extensions.render.media-slot
+    property: $entity
+    optional: false
+}
+member: system:model-property
+
+[Fyi9CWfmx0KCy-nFlkF0qdBA8Xi31qEpZa6O8h1e3g8]
+nonce: _9t6U8N1pZQ4l76R43NVU2KJmfyD4zAfQEwvRs233pI, timestamp: 2026-12-29T08:38:07.297Z
+lww: {
+    name: "component"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.render.media-slot
+    target_model: none
+}
+member: system:property
+
+[TmxPa8ce8UWEzG_GzkwZSlvXoOJIySNQqusk2W6Dejs]
+nonce: rJsE4btuPJ6I0lwd5j_Y3Da4M4cqIc-gyGd589_Z2yM, timestamp: 2026-12-29T08:38:07.297Z
+lww: {
+    model: $org.example.extensions.render.media-slot
+    property: $component
+    optional: false
+}
+member: system:model-property
+
+[4m9ffU2ffrUQyxvqKM1P_Ffa55LusyagJHzE5YL5DOI]
+nonce: r__Dw9T3ojlYH_IH-YT6oRkY0CEbNOQwVQ3DetY08ls, timestamp: 2026-12-29T08:38:07.297Z
+lww: {
+    name: "property"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.render.media-slot
+    target_model: none
+}
+member: system:property
+
+[4iWbWG9ici_giqo3KBmOUe94akO_9yaudCPYZhq9bGk]
+nonce: CVB3bTI9E5TQkI04J_1Q3ArZgBHqYcRUNWP2qPn_cB4, timestamp: 2026-12-29T08:38:07.297Z
+lww: {
+    model: $org.example.extensions.render.media-slot
+    property: $property
+    optional: false
+}
+member: system:model-property

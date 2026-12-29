@@ -30,14 +30,34 @@ impl Configuration for () {
     }
 }
 
+/// Most messages are single components. Richer APIs can expose Rust collections
+/// and map them to a minted envelope carrying its own bounded Stream.
+pub trait Message: Sized {
+    type Envelope: BaseComponent;
+    fn into_envelope(self, key: &SigningKey) -> ExtensionResult<Self::Envelope>;
+    fn from_envelope(value: Self::Envelope) -> ExtensionResult<Self>;
+}
+impl<C: BaseComponent> Message for C {
+    type Envelope = Self;
+    fn into_envelope(self, _: &SigningKey) -> ExtensionResult<Self> { Ok(self) }
+    fn from_envelope(value: Self) -> ExtensionResult<Self> { Ok(value) }
+}
+
+fn read<M: Message>(bytes: &[u8]) -> ExtensionResult<M> { M::from_envelope(wire::decode(bytes)?.entry_point()?.get::<M::Envelope>()?) }
+fn write<M: Message>(key: &SigningKey, message: M) -> ExtensionResult<Vec<u8>> { wire::encode(key, (message.into_envelope(key)?,)) }
+
 /// The same declaration drives negotiation, type checking and dispatch.
-pub trait Operation: BaseComponent + Clone {
+pub trait Operation: Message + Clone {
     type Kind: BaseComponent;
     type Method: BaseComponent;
-    type Output: BaseComponent;
+    type Output: Message;
     type Config: Configuration;
     fn verb() -> ExtensionResult<Verb> {
-        Ok(Verb { id: id::<Self::Method>(), arguments: Contract::of::<Self>()?, returns: Contract::of::<Self::Output>()? })
+        Ok(Verb {
+            id: id::<Self::Method>(),
+            arguments: Contract::of::<Self::Envelope>()?,
+            returns: Contract::of::<<Self::Output as Message>::Envelope>()?,
+        })
     }
     fn check_input(&self, _: &Self::Config) -> ExtensionResult<()> { Ok(()) }
     fn check_output(&self, _: &Self::Output) -> ExtensionResult<()> { Ok(()) }
@@ -49,11 +69,11 @@ fn run<I: Operation>(
     method: impl FnOnce(&I, &I::Config) -> ExtensionResult<I::Output>,
 ) -> ExtensionResult<Step> {
     let config = I::Config::decode(request.config)?;
-    let args = wire::decode(request.input)?.entry_point()?.get::<I>()?;
+    let args = read::<I>(request.input)?;
     args.check_input(&config)?;
     let reply = method(&args, &config)?;
     args.check_output(&reply)?;
-    Ok(Step::Return(wire::encode(key, (reply,))?))
+    Ok(Step::Return(write(key, reply)?))
 }
 
 // One list of methods produces both sides and their runtime description.
@@ -109,6 +129,7 @@ macro_rules! extension_type {
 }
 pub mod peering;
 pub mod policy;
+mod records;
 pub mod render;
 
 /// Generate a native entry point and the core Wasm exports from the same
@@ -116,9 +137,11 @@ pub mod render;
 /// The public codec key conveys no publisher identity or host authority.
 #[macro_export]
 macro_rules! export {
-    ($family:ident, $instance:ty, $implementation:expr) => {
+    ($family:ident, $instance:ty, $implementation:expr $(, metadata = $metadata:expr)?) => {
         pub fn description() -> $crate::ExtensionResult<$crate::runtime::Description> {
-            $crate::$family::describe($crate::id::<$instance>())
+            let description = $crate::$family::describe($crate::id::<$instance>())?;
+            $(let description = $metadata.attach(description, &$crate::codec_key())?;)?
+            Ok(description)
         }
         pub fn handle(request: $crate::runtime::guest::Request<'_>) -> $crate::ExtensionResult<$crate::runtime::guest::Step> {
             $crate::$family::dispatch(&mut $implementation, request, &$crate::codec_key())

@@ -1,0 +1,43 @@
+[39Z0R4oKWWPk0CZZjXT-m87ynzxWIgMxQ-2UNV16a6I]
+nonce: fu4FFvU05DbD_rF6hrB-8WODaUmaPWwooXA1ZTMt324, timestamp: 2026-12-29T08:38:07.330Z
+lww: { label: "org.example.extensions.render.words", name: "Words" }, member: system:model
+
+[lPRDG0KKR4k83C1ZNliXmGBJwXm0pfhSl-NuomZIENE]
+nonce: o6yv3PtO7LFvu7kjRcbWpNCerdyskDkEw8-cv6R1yfc, timestamp: 2026-12-29T08:38:07.330Z
+lww: {
+    name: "text"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $org.example.extensions.render.words
+    target_model: none
+}
+member: system:property
+
+[8Ya6k17QVojlaNYkijtXnFzf6YY__d1QQuhq06iu264]
+nonce: KAkL_2hXGAohK9R-515jbCQyfYBgZRpfee16TiHf6Ts, timestamp: 2026-12-29T08:38:07.330Z
+lww: {
+    model: $org.example.extensions.render.words
+    property: $text
+    optional: false
+}
+member: system:model-property
+
+[0rCnsY0zfuOszX8vz0Ml3tM-giZ-F3eC1qObKWLAK68]
+nonce: 2oUJxuV16tm6ODm5gP9SUbZnsh8ZLi09gSkxnAiZolE, timestamp: 2026-12-29T08:38:07.330Z
+lww: {
+    name: "quiet"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.render.words
+    target_model: none
+}
+member: system:property
+
+[VmO4Xz9yQmCx6S7REiGLRyFDosVlnMYnFZ157erV4Ug]
+nonce: G3hN94FjrtlvMAUHDX9jXlnFJGUPkAGPzryEGoEWEoQ, timestamp: 2026-12-29T08:38:07.330Z
+lww: {
+    model: $org.example.extensions.render.words
+    property: $quiet
+    optional: false
+}
+member: system:model-property

@@ -1,0 +1,63 @@
+[-cd13o--t6y80HjcYxwc2GpEIlLb8xbLdeJyYkiNhcs]
+nonce: zGHjO0FCLJWsMb7s8RgG1TVZ7UsZMvBtwyU09EKcsEk, timestamp: 2026-12-29T08:38:07.346Z
+lww: { label: "org.example.extensions.render.interest", name: "Interest" }, member: system:model
+
+[CMHABQowF73pI6sAs64DT0mW_kU0651xLZKT2qAfM0g]
+nonce: KbwEwgTT86R_S0-oxbHHaftLmNMOZCoKuVvk-DJsXVQ, timestamp: 2026-12-29T08:38:07.346Z
+lww: {
+    name: "component"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.render.interest
+    target_model: none
+}
+member: system:property
+
+[w5xEozY9JF6e4gQjjubaRGsymJblP3bEiVpGf81ybdE]
+nonce: VwgAEF0yG7_NqEjnwiNV1RKu-Y479g0LiXkALZRQyak, timestamp: 2026-12-29T08:38:07.346Z
+lww: {
+    model: $org.example.extensions.render.interest
+    property: $component
+    optional: false
+}
+member: system:model-property
+
+[1RjbWE53kZT2i5cZrhu4GZ9lnrVXg7smjucODjab5-I]
+nonce: Gm8N9vc62O_izmCXsTuXBbRKck3QKphcLJAnYFL4vGQ, timestamp: 2026-12-29T08:38:07.346Z
+lww: {
+    name: "property"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.example.extensions.render.interest
+    target_model: none
+}
+member: system:property
+
+[DJQ6_HYiSYktY-zA4KK2M9Ruur_klziHc6Q4yhWkytA]
+nonce: _W9BkGqnXqwPQ7C_CTSqILXy1bA7ZsSmYqrQ_Je_qTM, timestamp: 2026-12-29T08:38:07.346Z
+lww: {
+    model: $org.example.extensions.render.interest
+    property: $property
+    optional: false
+}
+member: system:model-property
+
+[KimDG82lB3Efn5NRfp2hjOyqEQCuWbauVobVcX5ma9Q]
+nonce: SYZak7nlSudBLofNb2CfoDCmmILvEIRkJ7NyI_VZWkc, timestamp: 2026-12-29T08:38:07.346Z
+lww: {
+    name: "required"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $org.example.extensions.render.interest
+    target_model: none
+}
+member: system:property
+
+[uyPWgiiDF8X1EquUfYYDsMoWV2oqFyJB5QVppvqe1uc]
+nonce: Eh5aR7nErQDMuapH95KU4CtlSMYdNZWQtK0rDLCjlRc, timestamp: 2026-12-29T08:38:07.346Z
+lww: {
+    model: $org.example.extensions.render.interest
+    property: $required
+    optional: false
+}
+member: system:model-property

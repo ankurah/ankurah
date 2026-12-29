@@ -11,6 +11,8 @@ pub struct Description {
     pub types: Vec<ExtensionType>,
     /// Mandatory capabilities, separate from optional metadata on the document.
     pub requires: Vec<EntityId>,
+    /// Type-specific discovery data. Never interpreted as permission.
+    pub metadata: BTreeMap<EntityId, Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,7 +112,9 @@ impl Contract {
 }
 
 impl Description {
-    pub fn new(instance: EntityId, types: Vec<ExtensionType>) -> Self { Self { version: 1, instance, types, requires: vec![] } }
+    pub fn new(instance: EntityId, types: Vec<ExtensionType>) -> Self {
+        Self { version: 1, instance, types, requires: vec![], metadata: BTreeMap::new() }
+    }
 
     pub fn validate(&self, capabilities: &[EntityId]) -> Result<()> {
         if self.version != 1 || self.requires.iter().any(|c| !capabilities.contains(c)) {
@@ -137,6 +141,9 @@ impl Description {
                     }
                 }
             }
+        }
+        if self.metadata.keys().any(|k| !types.contains(k)) {
+            return Err(Error::Description("metadata for unknown type"));
         }
         Ok(())
     }

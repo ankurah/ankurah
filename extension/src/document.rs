@@ -56,6 +56,13 @@ struct FieldEntry {
     optional: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Component)]
+#[component(stream_path = "::ankurah_stream", no_ffi, mint = "../mints/description/metadata.evpack")]
+struct Metadata {
+    kind: EntityId,
+    records: Vec<u8>,
+}
+
 fn limits() -> Limits {
     Limits {
         frame_bytes: MAX_DESCRIPTION,
@@ -94,6 +101,9 @@ impl Description {
             writer.insert_entry_point(Catalog { version: i64::from(self.version), instance: self.instance }).await?;
             for &capability in &self.requires {
                 writer.insert(Requirement { capability }).await?;
+            }
+            for (&kind, records) in &self.metadata {
+                writer.insert(Metadata { kind, records: records.clone() }).await?;
             }
             for ty in &self.types {
                 writer.insert(TypeEntry { kind: ty.id }).await?;
@@ -183,6 +193,10 @@ impl Document {
                 }
             }
             known!(Catalog, Requirement, TypeEntry, VerbEntry, Shape, Member, FieldEntry);
+            if Some(id) == Metadata::descriptor().explicit_id && !required {
+                rows.push_back(Row::Metadata(record.get::<Metadata>()?));
+                continue;
+            }
             if index == 0 || required {
                 return Err(Error::Unsupported);
             }
@@ -195,6 +209,12 @@ impl Document {
         while let Some(Row::Requirement(rule)) = rows.front() {
             desc.requires.push(rule.capability);
             rows.pop_front();
+        }
+        while matches!(rows.front(), Some(Row::Metadata(_))) {
+            let Some(Row::Metadata(data)) = rows.pop_front() else { unreachable!() };
+            if desc.metadata.insert(data.kind, data.records).is_some() {
+                return Err(Error::Description("duplicate type metadata"));
+            }
         }
         while let Some(row) = rows.pop_front() {
             let Row::TypeEntry(kind) = row else { return Err(Error::Description("expected type")) };
@@ -214,6 +234,7 @@ impl Document {
 enum Row {
     Catalog(Catalog),
     Requirement(Requirement),
+    Metadata(Metadata),
     TypeEntry(TypeEntry),
     VerbEntry(VerbEntry),
     Shape(Shape),

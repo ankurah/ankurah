@@ -1,6 +1,12 @@
 //! Manifold-style presentation. The host owns identity, selection, layout and caching.
+mod batch;
+mod declaration;
+mod models;
 use crate::{Error, ExtensionResult};
 use ankurah::{Component, EntityId};
+pub use batch::{Answer, Batch, Line, Reply};
+pub use declaration::Declaration;
+pub use models::*;
 #[derive(Debug, Clone, PartialEq, Eq, Component)]
 #[component(no_core, no_ffi, mint = "../mints/render/entity-renderer.evpack")]
 pub struct EntityRenderer {}
@@ -55,6 +61,7 @@ fn correlate(request: &RenderRequest, value: &Presentation) -> ExtensionResult<(
 }
 
 extension_type! {
-    Renderer, EntityRenderer, (),
+    Presenter, EntityRenderer, (),
     present: Present(RenderRequest) -> Presentation, output = correlate;
+    present_batch: PresentMany(Batch) -> Reply, input = batch::validate, output = batch::correlate;
 }

@@ -1,0 +1,27 @@
+[QkUk2il-TyB0ltKXnjugPU_C5qo-bE0_jdBwx0NVsFk]
+nonce: E5LOGdqHUqJmLiK5Wehw-LAZ9QGgVsoCwgER76ucvk4, timestamp: 2026-12-29T08:38:07.259Z
+lww: {
+    label: "org.example.extensions.render.present-reply"
+    name: "PresentReply"
+}
+member: system:model
+
+[xn69HOSLOb7VTmAGH1oQvx6dIbKbyudtPRYrPRBn5Co]
+nonce: k_SIm7uSTmhRnvUah7LZzRO7M99pLbWUt4p46rP6QPU, timestamp: 2026-12-29T08:38:07.259Z
+lww: {
+    name: "records"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.example.extensions.render.present-reply
+    target_model: none
+}
+member: system:property
+
+[jJD02manWVZAjtuaIxFDzWlo9S2bNehcrptAabHUAMs]
+nonce: gxAhyBfkubq-m9SWgi9xquR59N11XJ4MlTjavN1WldQ, timestamp: 2026-12-29T08:38:07.259Z
+lww: {
+    model: $org.example.extensions.render.present-reply
+    property: $records
+    optional: false
+}
+member: system:model-property

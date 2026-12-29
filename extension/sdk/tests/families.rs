@@ -11,7 +11,7 @@ use ankurah_extension_sdk::{
     runtime::{
         guest::{Request, Step},
         host::{Caller, Registry},
-        package, wire, Description,
+        wire, Description,
     },
     Error, ExtensionResult, Operation,
 };
@@ -38,7 +38,7 @@ impl Host {
     fn install(&self, name: &str, description: Description, handler: fn(Request<'_>) -> ExtensionResult<Step>) -> ExtensionResult<Target> {
         let doc = description.document(&self.key)?;
         assert_eq!(doc.understand(&[])?, description);
-        let mut target = Target {
+        let target = Target {
             installation: self.registry.install_native(description.clone(), handler)?,
             instance: description.instance,
             scope: id(1),
@@ -47,15 +47,16 @@ impl Host {
         if self.wasm {
             #[cfg(feature = "runtime-tests")]
             {
+                use ankurah_extension_sdk::runtime::package;
                 let dir = std::path::PathBuf::from(std::env::var_os("SDK_GUESTS").expect("run extension/sdk/check.sh"));
                 let wasm = std::fs::read(dir.join(format!("{name}.wasm"))).unwrap();
                 let artifact = package::pack(&doc, &wasm, &self.key)?;
                 let verified = package::verify(&artifact, &self.key.verifying_key())?;
                 assert_eq!(verified.document().understand(&[])?, description);
                 assert_eq!(verified.code(), wasm);
-                target.installation = self.registry.install_wasm(&verified)?;
-                target.pin = Some(verified.release());
+                let installation = self.registry.install_wasm(&verified)?;
                 println!("{name} module={}B description={}B signed_package={}B", wasm.len(), doc.bytes().len(), artifact.len());
+                return Ok(Target { installation, pin: Some(verified.release()), ..target });
             }
             #[cfg(not(feature = "runtime-tests"))]
             panic!("enable runtime-tests for {name}");
@@ -65,6 +66,10 @@ impl Host {
 
     fn render(&self) -> ExtensionResult<()> {
         let target = self.install("album", album::description()?, album::handle)?;
+        let d = album::description()?.document(&self.key)?.understand(&[])?;
+        let metadata = Declaration::inspect(&d)?;
+        assert_eq!(metadata.variants.iter().map(|v| v.key.as_str()).collect::<Vec<_>>(), ["rich", "compact"]);
+        assert_eq!(metadata.interests.len(), 3);
         let hint = album::target();
         let hint = wire::decode(&wire::encode(&self.key, (hint,))?)?.entry_point()?.get::<RenderTarget>()?;
         assert!(hint.matches(target.instance, &[mint::<album::Album>()], "compact"));
@@ -100,8 +105,65 @@ impl Host {
                 us[98]
             );
         }
+        self.batch(&client)?;
         self.registry.revoke(Caller::Host, 7);
         assert!(matches!(present.call(input, deadline()), Err(Error::Denied)));
+        Ok(())
+    }
+
+    fn batch(&self, client: &render::Client<'_>) -> ExtensionResult<()> {
+        let call = client.present_batch.grant(8)?;
+        let album = album::Album { title: "Northern Rooms".into(), artist: Some("June".into()), cover: None };
+        let data = Some(wire::encode(&self.key, (album,))?);
+        let entity = id(55);
+        let slot = album::cover_slot(entity);
+        let rich = Appearance { request: 1, entity, label: "by artist".into(), variant: "rich".into(), name_only: false };
+        let compact = Appearance { request: 2, label: "by tag".into(), variant: "compact".into(), ..rich.clone() };
+        let input = Batch {
+            locale: "en".into(),
+            entities: vec![Projection { entity, data }],
+            requests: vec![rich.clone(), compact],
+            media: vec![slot.clone()],
+            missing: vec![],
+        };
+        let reply = call.call(input.clone(), deadline())?;
+        let [Answer::Presented(a), Answer::Presented(b)] = reply.answers.as_slice() else { panic!("expected two cards") };
+        assert_eq!(a.name, "Northern Rooms");
+        assert_eq!(a.name, b.name);
+        assert_eq!(a.media_property, Some(slot.property));
+        assert_eq!(b.media_property, None);
+        assert_eq!(reply.lines.len(), 2);
+        assert!(matches!(reply.lines[1].1, Line::Rule));
+        assert!(matches!(Batch { media: vec![], ..input.clone() }.check_output(&reply), Err(Error::Denied)));
+        let mut bad = reply.clone();
+        bad.answers[1] = bad.answers[0].clone();
+        assert!(input.check_output(&bad).is_err());
+        let mut partial = input.clone();
+        partial.entities.push(Projection { entity: id(56), data: None });
+        partial.missing.push(Missing { entity: id(56), component: mint::<album::Album>(), reason: "not-held-here".into() });
+        partial.requests.push(Appearance { request: 3, entity: id(56), ..rich.clone() });
+        let three = call.call(partial, deadline())?;
+        assert_eq!(three.answers[2], Answer::Declined(Declined { request: 3, reason: "not-held-here".into() }));
+        let names = call.call(Batch { requests: vec![Appearance { name_only: true, ..rich }], ..input.clone() }, deadline())?;
+        assert!(names.lines.is_empty());
+        assert!(matches!(&names.answers[0], Answer::Presented(Shown { under_name: None, media_component: None, .. })));
+        if !cfg!(debug_assertions) {
+            let mut us = vec![];
+            for _ in 0..100 {
+                let start = Instant::now();
+                let value = call.call(input.clone(), deadline())?;
+                us.push(start.elapsed().as_micros());
+                assert_eq!(value, reply);
+            }
+            us.sort_unstable();
+            println!(
+                "batch {} 100 warm calls, 1 prepared projection, 2 appearances, p50={}us p95={}us p99={}us",
+                if self.wasm { "wasm" } else { "native" },
+                us[49],
+                us[94],
+                us[98]
+            );
+        }
         Ok(())
     }
 

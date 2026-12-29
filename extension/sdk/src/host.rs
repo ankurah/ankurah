@@ -4,7 +4,6 @@ use crate::{
     runtime::{
         host::{Binding, Caller, Installation, Registry, Selection},
         package::Release,
-        wire,
     },
     Configuration, ExtensionResult, Operation,
 };
@@ -60,9 +59,9 @@ impl<I: Operation> Granted<'_, '_, I> {
     pub fn call(&self, input: I, deadline: Instant) -> ExtensionResult<I::Output> {
         let ep = self.endpoint;
         input.check_input(&ep.config)?;
-        let bytes = wire::encode(ep.key, (input.clone(),))?;
+        let bytes = crate::write(ep.key, input.clone())?;
         let reply = ep.registry.invoke(self.slot, ep.binding, &bytes, deadline)?;
-        let output = wire::decode(&reply)?.entry_point()?.get::<I::Output>()?;
+        let output = crate::read::<I::Output>(&reply)?;
         input.check_output(&output)?;
         Ok(output)
     }
