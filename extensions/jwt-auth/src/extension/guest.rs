@@ -25,22 +25,20 @@ ankurah_extension_sdk::guest_interface! {
 
 // These functions run exclusively on the guest side of the service boundary.
 // The live query itself outlives start. The host sends each snapshot to compile.
-async fn start(mut ctx: ExtensionContext, _: StartRequest) -> ExtResult<Ready> { WATCH.call(&mut ctx, &codec(), WatchPolicy {}).await }
+async fn start(mut ctx: ExtensionContext, _: StartRequest) -> ExtResult<Ready> { ctx.watch_policy().await }
 
 async fn preflight(mut ctx: ExtensionContext, input: PreflightRequest) -> ExtResult<Ready> {
     let _: ankurah_core_types::ComponentId = unpack(&input.model)?;
-    let rows = FETCH.call(&mut ctx, &codec(), FetchPolicy {}).await?;
     // Tracked reads populate the host's replicas. The live subscription is
     // the only publication path, even if this fetch finishes out of order.
-    let _: PolicyGraph = unpack(&rows.records)?;
+    let _snapshot: PolicyGraph = ctx.fetch_policy().await?;
     Ok(Ready {})
 }
 
 async fn authenticate(mut ctx: ExtensionContext, _: AuthenticateRequest) -> ExtResult<Decision> {
-    let verified = VERIFY.call(&mut ctx, &codec(), VerifyTokens {}).await?;
     // Match the original agent: all verified principals, including explicitly
     // anonymous ones, may proceed to the separate authorization checks.
-    Principal::contexts(&verified.principals)?;
+    let _principals = ctx.verify_principals().await?;
     Decision::from_result(Ok(()))
 }
 

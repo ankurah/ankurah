@@ -24,6 +24,26 @@ pub(super) fn send<C: BaseComponent>(value: C) -> ExtResult<Vec<u8>> { wire::enc
 #[cfg(feature = "extension")]
 pub(super) fn receive<C: BaseComponent>(bytes: &[u8]) -> ExtResult<C> { Ok(wire::decode(bytes)?.entry_point()?.get::<C>()?) }
 
+/// Typed guest facade. Only the corresponding operation is granted to
+/// each invocation. No raw context pointer or bearer credentials cross.
+pub(super) trait JwtServices {
+    async fn watch_policy(&mut self) -> ExtResult<Ready>;
+    async fn fetch_policy(&mut self) -> ExtResult<crate::graph::PolicyGraph>;
+    async fn verify_principals(&mut self) -> ExtResult<Vec<JwtContext>>;
+}
+
+impl JwtServices for ankurah_extension_sdk::tasks::ExtensionContext {
+    async fn watch_policy(&mut self) -> ExtResult<Ready> { WATCH.call(self, &codec(), WatchPolicy {}).await }
+    async fn fetch_policy(&mut self) -> ExtResult<crate::graph::PolicyGraph> {
+        let rows = FETCH.call(self, &codec(), FetchPolicy {}).await?;
+        unpack(&rows.records)
+    }
+    async fn verify_principals(&mut self) -> ExtResult<Vec<JwtContext>> {
+        let verified = VERIFY.call(self, &codec(), VerifyTokens {}).await?;
+        Principal::contexts(&verified.principals)
+    }
+}
+
 // The minted Stream fields whose contents are nested Ankurah types (such
 // as Resolved predicates) pin this bounded binary profile for this prototype.
 fn options() -> impl Options {

@@ -63,11 +63,11 @@ The guest can write an ordinary asynchronous handler.
 
 ```rust
 async fn start(mut ctx: ExtensionContext, _: StartRequest) -> ExtResult<Ready> {
-    WATCH.call(&mut ctx, &codec(), WatchPolicy {}).await
+    ctx.watch_policy().await
 }
 ```
 
-The same typed `Service<WatchPolicy, Ready>` is used on the host. The host closure returns a pair. Only the first item crosses into the guest. The host retains the second item, such as a subscription guard or the original verified contexts.
+The [guest facade](src/extension/protocol.rs) exposes `ctx.watch_policy()`, `ctx.fetch_policy()` and `ctx.verify_principals()`. It shares a typed `Service<WatchPolicy, Ready>` with the host for the watch operation. The host closure returns a pair. Only the first item crosses into the guest. The host retains the second item, such as a subscription guard or the original verified contexts.
 
 ```rust
 let (_, queries) = endpoint.grant(slot)?.call_with(
@@ -125,4 +125,3 @@ This samples 512 public API calls after 16 warmups for each provider and operati
 - The outer messages are minted Ankurah Streams. Nested graph, predicate, principal and evaluator fields use size-limited, fixed-integer bincode with trailing bytes rejected. Those fields currently depend on the matching Rust type layouts. Treat each as a provisional wire profile and mint a new contract for incompatible changes.
 - The ABI copies complete buffers. A single method or configuration is capped at 1 MiB. Bound rules are cached in the guest, but their encoded bytes still travel in each Wasm request. The integration uses the current nine-query snapshot semantics. It does not provide an atomic database revision across independent queries.
 - Long-lived work is hosted by the node. This guest has no ambient database handle, timer, networking, arbitrary Rust executor or detached background thread. Changing policy is live. Replacing a running agent's executable, browser-hosted JWT execution, automatic peer distribution and composing several authoritative agents remain separate work.
-
