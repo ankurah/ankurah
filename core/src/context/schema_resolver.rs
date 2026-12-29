@@ -154,8 +154,16 @@ where
         components: &[RequestedComponent],
         selection: Selection<Parsed>,
     ) -> Result<Selection<Resolved>, RetrievalError> {
+        let predicate_components = selection.predicate.component_descriptors()?;
         for component in components {
             self.ensure_registered(component.schema).await?;
+        }
+
+        // A component used only in MEMBEROF may not have an ID on this node yet.
+        for schema in predicate_components {
+            if !components.iter().any(|c| c.schema == schema) {
+                self.ensure_registered(schema).await?;
+            }
         }
 
         let selection = self.resolve_selection_with_descriptors(components, &selection)?;
@@ -176,11 +184,13 @@ where
         };
         let node = self.node.upgrade()?;
         node.lifecycle.check_not_halted()?;
+        let predicate_components = selection.predicate.component_descriptors()?;
         crate::schema::resolver::validate_selection_names(&components, &selection)?;
 
         let epoch = node.epoch();
+        let mut schemas = components.iter().map(|c| c.schema).chain(predicate_components);
         let catalog_wait =
-            (!node.catalog.is_ready() && components.iter().any(|c| c.schema.needs_resolution(epoch))).then(|| node.catalog.wait_ready());
+            (!node.catalog.is_ready() && schemas.any(|schema| schema.needs_resolution(epoch))).then(|| node.catalog.wait_ready());
 
         if catalog_wait.is_none() {
             match self.resolve_selection_with_descriptors(&components, &selection) {

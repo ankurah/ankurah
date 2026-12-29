@@ -8,7 +8,7 @@ pub struct EngineColumns;
 
 impl Stage for EngineColumns {
     type Path = ColumnPath;
-    type ComponentId = ComponentId;
+    type ComponentRef = ComponentId;
 }
 
 /// A column in an engine's own storage, plus any JSON sub-path into the value

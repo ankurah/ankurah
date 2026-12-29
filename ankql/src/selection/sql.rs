@@ -1,4 +1,4 @@
-use crate::ast::{ComparisonOperator, Expr, Predicate, Stage};
+use crate::ast::{ComparisonOperator, Expr, Predicate, Stage, ValueOrPlaceholder};
 use crate::error::SqlGenerationError;
 use ankurah_core_types::{Path, Value};
 
@@ -180,16 +180,20 @@ fn generate_selection_sql_inner<S: Stage>(
             generate_expr_sql(expr, placeholder_count, found_placeholders, buffer)?;
             buffer.push_str(" IS NULL)");
         }
-        Predicate::MemberOf(model) => {
+        Predicate::MemberOf(ValueOrPlaceholder::Value(model)) => {
             buffer.push_str("MEMBEROF(");
             write_string(&model.to_string(), buffer);
             buffer.push(')');
         }
+        Predicate::MemberOf(ValueOrPlaceholder::Placeholder) => {
+            *found_placeholders += 1;
+            buffer.push_str("MEMBEROF(?)");
+        }
         Predicate::True => buffer.push_str("TRUE"),
         Predicate::False => buffer.push_str("FALSE"),
-        // Placeholder should be transformed to a comparison before SQL generation
         Predicate::Placeholder => {
-            return Err(SqlGenerationError::InvalidExpression("Placeholder must be transformed before SQL generation".to_string()))
+            *found_placeholders += 1;
+            buffer.push('?');
         }
     }
     Ok(())

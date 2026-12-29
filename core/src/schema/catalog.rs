@@ -603,7 +603,7 @@ mod tests {
             let mut registration = Box::pin(context.resolve_model_id::<PublicationModel>());
             assert!(futures::poll!(&mut registration).is_pending());
             let selection = Selection {
-                predicate: Predicate::MemberOf(ComponentId::System(proto::SystemComponent::Model)),
+                predicate: Predicate::member_of(ComponentId::System(proto::SystemComponent::Model)),
                 order_by: None,
                 limit: None,
             };

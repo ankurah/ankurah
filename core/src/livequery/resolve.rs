@@ -11,7 +11,7 @@ use futures::future::BoxFuture;
 /// ctx.query::<Album>("year > 2020")               catalog loaded and has Album  =>  Resolved(selection)
 /// ctx.query::<Album>("year > 2020")               catalog loading, or no Album  =>  Pending(future)
 /// ctx.query::<Album>("bogus = 1")                 unknown field                 =>  Err(..) immediately
-/// ctx.query::<Entity>("MEMBEROF('tag')")          a component no view brings    =>  Pending(future)
+/// ctx.query::<Entity>(("MEMBEROF(?)", Tag))       Tag needs policy preflight    =>  Pending(future)
 /// ```
 ///
 /// A `Pending` future waits for the catalog only if IDs are missing, then installs or registers

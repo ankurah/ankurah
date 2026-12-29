@@ -232,7 +232,7 @@ impl IndexedDBBucket {
         {
             // Preserve fail-closed comparisons under NOT; NULL folding can change their meaning.
             let mut selection = selection.clone();
-            selection.predicate = Predicate::And(Box::new(Predicate::MemberOf(self.model_id)), Box::new(selection.predicate));
+            selection.predicate = Predicate::And(Box::new(Predicate::member_of(self.model_id)), Box::new(selection.predicate));
             return crate::engine::query::fetch(&self.db, &selection).await;
         }
         let selection = if absent.is_empty() { selection.clone() } else { selection.assume_null(&absent) };

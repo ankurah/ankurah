@@ -1,6 +1,7 @@
 //! Component descriptors and property values shared by Core and streams.
 
 use crate::{ComponentId, EntityId, NodeEpoch, PerEpochOnceCell, Property, PropertyError, PropertyId, SystemComponent, Value};
+use std::cmp::Ordering;
 
 /// Read and write a component's properties and inspect its descriptor.
 /// Every derived component implements this trait, even when neither kind of view is enabled.
@@ -65,6 +66,25 @@ pub struct ComponentStructDescriptor {
     /// A fixed component ID or a catalog binding per node epoch.
     /// Pin built-in and explicit IDs here. For per-epoch bindings, set all property IDs first.
     pub resolved: PerEpochOnceCell<ComponentId>,
+}
+
+impl std::fmt::Display for ComponentStructDescriptor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.name) }
+}
+
+// Each declaration has one static descriptor. Its address stays fixed as nodes bind IDs.
+impl PartialEq for &'static ComponentStructDescriptor {
+    fn eq(&self, other: &Self) -> bool { std::ptr::eq(*self, *other) }
+}
+
+impl Eq for &'static ComponentStructDescriptor {}
+
+impl PartialOrd for &'static ComponentStructDescriptor {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for &'static ComponentStructDescriptor {
+    fn cmp(&self, other: &Self) -> Ordering { std::ptr::from_ref(*self).cmp(&std::ptr::from_ref(*other)) }
 }
 
 impl ComponentStructDescriptor {

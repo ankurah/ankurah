@@ -66,7 +66,7 @@ fn version(id: u8, score: i64, active: bool) -> Version {
 
 /// All ordinary selections are model-scoped: catalog Property rows are never members.
 fn selection(active_only: bool, limit: Option<u64>, descending: bool) -> Selection<Resolved> {
-    let membership = Predicate::MemberOf(model());
+    let membership = Predicate::member_of(model());
     Selection {
         predicate: if active_only {
             Predicate::And(

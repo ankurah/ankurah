@@ -191,7 +191,7 @@ async fn halt_cancels_an_inflight_read_and_rejects_new_work() {
     let (entered, entered_rx) = oneshot::channel();
     let (release, release_rx) = oneshot::channel();
     storage.hold_fetch.lock().unwrap().insert(model, (entered, release_rx));
-    let selection = ankql::ast::Selection::<Resolved> { predicate: ankql::ast::Predicate::MemberOf(model), order_by: None, limit: None };
+    let selection = ankql::ast::Selection::<Resolved> { predicate: ankql::ast::Predicate::member_of(model), order_by: None, limit: None };
     let read = node.fetch_entities_from_local(&selection);
     tokio::pin!(read);
     assert!(futures::poll!(&mut read).is_pending());

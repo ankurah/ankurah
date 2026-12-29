@@ -274,7 +274,7 @@ impl StorageEngine for TestStorage {
         let mut matching = Vec::new();
         for state in states {
             // Membership-only scans do not decode unrelated property backends.
-            if let ankql::ast::Predicate::MemberOf(model) = &predicate {
+            if let ankql::ast::Predicate::MemberOf(ankql::ast::ValueOrPlaceholder::Value(model)) = &predicate {
                 if state.payload.state.memberships.contains(model) {
                     matching.push(state);
                 }
