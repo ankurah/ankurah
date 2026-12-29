@@ -364,6 +364,7 @@ impl SqlBuilder {
                 self.sql("FALSE");
             }
             Predicate::MemberOf(model) => {
+                let model = model.as_value().ok_or(SqlGenerationError::PlaceholderFound)?;
                 let column = ankurah_storage_common::materialization_join::membership_column(model);
                 self.sql(format!("\"{}\"", column.replace('"', "\"\"")));
             }

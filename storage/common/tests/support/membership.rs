@@ -25,7 +25,7 @@ fn id(byte: u8) -> EntityId { EntityId::from_bytes([byte; 32]) }
 pub async fn check(engine: &impl StorageEngine) -> anyhow::Result<()> {
     let labels: Arc<dyn CatalogResolver> = Arc::new(Labels);
     engine.set_catalog_resolver(Arc::downgrade(&labels));
-    let unknown = Predicate::MemberOf(ComponentId::EntityId(id(123)));
+    let unknown = Predicate::member_of(ComponentId::EntityId(id(123)));
     let empty = Predicate::And(Box::new(unknown), Box::new(Predicate::False));
     assert!(engine.fetch_states(&empty.into()).await?.is_empty());
     assert!(engine.list_materializations().await?.is_empty(), "a cold read must not create a materialization");
@@ -41,7 +41,7 @@ pub async fn check(engine: &impl StorageEngine) -> anyhow::Result<()> {
 
     let and = |left, right| Predicate::And(Box::new(left), Box::new(right));
     let or = |left, right| Predicate::Or(Box::new(left), Box::new(right));
-    let member = Predicate::MemberOf;
+    let member = Predicate::member_of;
     let not_a = Predicate::Not(Box::new(member(a)));
     let union = or(member(a), member(b));
     for (predicate, expected) in [
@@ -136,7 +136,7 @@ pub async fn check_id_order(engine: &impl StorageEngine) -> anyhow::Result<()> {
     }
     for (direction, expected) in [(OrderDirection::Asc, 1), (OrderDirection::Desc, 208)] {
         let selection = Selection {
-            predicate: Predicate::And(Box::new(Predicate::MemberOf(a)), Box::new(Predicate::MemberOf(b))),
+            predicate: Predicate::And(Box::new(Predicate::member_of(a)), Box::new(Predicate::member_of(b))),
             order_by: Some(vec![OrderByItem { path: PropertyId::Id.into(), direction }]),
             limit: Some(1),
         };
@@ -168,9 +168,9 @@ pub async fn check_indexed(engine: &impl StorageEngine) -> anyhow::Result<()> {
         for (input, other) in [(a, b), (b, a)] {
             let selection = Selection {
                 predicate: Predicate::And(
-                    Box::new(Predicate::MemberOf(input)),
+                    Box::new(Predicate::member_of(input)),
                     Box::new(Predicate::And(
-                        Box::new(Predicate::MemberOf(other)),
+                        Box::new(Predicate::member_of(other)),
                         Box::new(Predicate::Comparison {
                             left: Box::new(Expr::Path(p.into())),
                             operator: ComparisonOperator::GreaterThanOrEqual,

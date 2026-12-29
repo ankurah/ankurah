@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use ankql::ast::{Predicate, Resolved, Selection};
+use ankql::ast::{Predicate, Resolved, Selection, ValueOrPlaceholder};
 use ankurah_proto::{ComponentId, EntityId};
 
 /// The materializations participating in a selection. Membership checks retain
@@ -44,7 +44,7 @@ impl<'a> MaterializationPlan<'a> {
         let model = conjuncts
             .iter()
             .find_map(|predicate| match predicate {
-                Predicate::MemberOf(model) => Some(model),
+                Predicate::MemberOf(model) => model.as_value(),
                 _ => None,
             })
             .or_else(|| match self.models.as_slice() {
@@ -60,7 +60,7 @@ impl<'a> MaterializationPlan<'a> {
 // None means property values are needed. Negation preserves that uncertainty.
 fn membership_match(predicate: &Predicate<Resolved>, member: &impl Fn(&ComponentId) -> bool) -> Option<bool> {
     match predicate {
-        Predicate::MemberOf(model) => Some(member(model)),
+        Predicate::MemberOf(model) => model.as_value().map(member),
         Predicate::True => Some(true),
         Predicate::False => Some(false),
         Predicate::Not(inner) => membership_match(inner, member).map(|value| !value),
@@ -80,7 +80,7 @@ fn membership_match(predicate: &Predicate<Resolved>, member: &impl Fn(&Component
 
 fn in_materialization(predicate: &Predicate<Resolved>, model: &ComponentId) -> Predicate<Resolved> {
     match predicate {
-        Predicate::MemberOf(member) if member == model => Predicate::True,
+        Predicate::MemberOf(ValueOrPlaceholder::Value(member)) if member == model => Predicate::True,
         Predicate::And(left, right) => match (in_materialization(left, model), in_materialization(right, model)) {
             (Predicate::True, right) => right,
             (left, Predicate::True) => left,

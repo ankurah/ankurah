@@ -1,10 +1,10 @@
-use crate::ast::{Expr, OrderByItem, Predicate, Selection, Stage};
+use crate::ast::{Expr, OrderByItem, Predicate, Selection, Stage, ValueOrPlaceholder};
 
 /// Map references between stages without changing predicate structure or literal values.
 pub fn map_references<S: Stage, T: Stage>(
     selection: &Selection<S>,
     path: &impl Fn(&S::Path) -> T::Path,
-    model: &impl Fn(&S::ComponentId) -> T::ComponentId,
+    model: &impl Fn(&S::ComponentRef) -> T::ComponentRef,
 ) -> Selection<T> {
     Selection {
         predicate: map_predicate(&selection.predicate, path, model),
@@ -19,7 +19,7 @@ pub fn map_references<S: Stage, T: Stage>(
 fn map_predicate<S: Stage, T: Stage>(
     predicate: &Predicate<S>,
     path: &impl Fn(&S::Path) -> T::Path,
-    model: &impl Fn(&S::ComponentId) -> T::ComponentId,
+    model: &impl Fn(&S::ComponentRef) -> T::ComponentRef,
 ) -> Predicate<T> {
     match predicate {
         Predicate::Comparison { left, operator, right } => Predicate::Comparison {
@@ -35,7 +35,8 @@ fn map_predicate<S: Stage, T: Stage>(
             Predicate::Or(Box::new(map_predicate(left, path, model)), Box::new(map_predicate(right, path, model)))
         }
         Predicate::Not(inner) => Predicate::Not(Box::new(map_predicate(inner, path, model))),
-        Predicate::MemberOf(id) => Predicate::MemberOf(model(id)),
+        Predicate::MemberOf(ValueOrPlaceholder::Value(id)) => Predicate::member_of(model(id)),
+        Predicate::MemberOf(ValueOrPlaceholder::Placeholder) => Predicate::MemberOf(ValueOrPlaceholder::Placeholder),
         Predicate::True => Predicate::True,
         Predicate::False => Predicate::False,
         Predicate::Placeholder => Predicate::Placeholder,
@@ -45,7 +46,7 @@ fn map_predicate<S: Stage, T: Stage>(
 fn map_expr<S: Stage, T: Stage>(
     expr: &Expr<S>,
     path: &impl Fn(&S::Path) -> T::Path,
-    model: &impl Fn(&S::ComponentId) -> T::ComponentId,
+    model: &impl Fn(&S::ComponentRef) -> T::ComponentRef,
 ) -> Expr<T> {
     match expr {
         Expr::Literal(value) => Expr::Literal(value.clone()),

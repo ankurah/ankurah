@@ -445,7 +445,7 @@ mod tests {
             let states = engine.fetch_states(&selection).await.unwrap();
             assert_eq!(states.iter().map(|state| state.payload.entity_id).collect::<Vec<_>>(), vec![entity_id(6)]);
         }
-        let union = Selection::from(Predicate::Or(Box::new(Predicate::MemberOf(b)), Box::new(comparison))).and_member_of(a);
+        let union = Selection::from(Predicate::Or(Box::new(Predicate::member_of(b)), Box::new(comparison))).and_member_of(a);
         assert!(engine.fetch_states(&union).await.is_err(), "OR permits the unreadable entity, so it must still be read");
     }
 

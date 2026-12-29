@@ -91,7 +91,7 @@ impl<'a, PA: PolicyAgent, C: Signal + Peek<Vec<PA::ContextData>>> ContextPolicy<
             let predicate = if allowed == Predicate::True {
                 allowed
             } else {
-                crate::schema::CATALOG_MODELS.into_iter().map(Predicate::MemberOf).fold(allowed, |allowed, catalog| {
+                crate::schema::CATALOG_MODELS.into_iter().map(Predicate::member_of).fold(allowed, |allowed, catalog| {
                     if allowed == Predicate::False {
                         catalog
                     } else {

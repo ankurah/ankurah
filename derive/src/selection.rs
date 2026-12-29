@@ -423,18 +423,34 @@ fn generate_predicate_code_with_replacements(
             }
         }
         ankql::ast::Predicate::MemberOf(model) => {
+            use ankql::ast::{ParsedComponentRef, ValueOrPlaceholder};
             let model = match model {
-                ankql::ast::ModelRef::Id(ankurah_core_types::ComponentId::EntityId(id)) => {
+                ValueOrPlaceholder::Value(ParsedComponentRef::Id(ankurah_core_types::ComponentId::EntityId(id))) => {
                     let bytes = id.to_bytes();
-                    quote! { ::ankql::ast::ModelRef::Id(::ankql::ast::ComponentId::EntityId(::ankql::ast::EntityId::from_bytes([#(#bytes),*]))) }
+                    quote! { ::ankql::ast::ParsedComponentRef::Id(::ankql::ast::ComponentId::EntityId(::ankql::ast::EntityId::from_bytes([#(#bytes),*]))) }
                 }
-                ankql::ast::ModelRef::Id(ankurah_core_types::ComponentId::System(system)) => {
+                ValueOrPlaceholder::Value(ParsedComponentRef::Id(ankurah_core_types::ComponentId::System(system))) => {
                     let variant = syn::Ident::new((*system).into(), proc_macro2::Span::call_site());
-                    quote! { ::ankql::ast::ModelRef::Id(::ankql::ast::ComponentId::System(::ankql::ast::SystemComponent::#variant)) }
+                    quote! { ::ankql::ast::ParsedComponentRef::Id(::ankql::ast::ComponentId::System(::ankql::ast::SystemComponent::#variant)) }
                 }
-                ankql::ast::ModelRef::Label(label) => quote! { ::ankql::ast::ModelRef::Label(#label.to_string()) },
+                ValueOrPlaceholder::Value(ParsedComponentRef::Label(label)) => {
+                    quote! { ::ankql::ast::ParsedComponentRef::Label(#label.to_string()) }
+                }
+                ValueOrPlaceholder::Placeholder => {
+                    let Some((operator, _, arg)) = args.get(*arg_index) else {
+                        return quote! { compile_error!("MEMBEROF needs a component or ComponentId in braces") };
+                    };
+                    if operator.is_some() {
+                        return quote! { compile_error!("MEMBEROF does not take a comparison operator") };
+                    }
+                    *arg_index += 1;
+                    quote! { ::ankql::ast::MembershipArgument::component_ref(#arg) }
+                }
+                ValueOrPlaceholder::Value(ParsedComponentRef::Declaration(_)) => {
+                    unreachable!("component declarations only occur in bound parameters")
+                }
             };
-            quote! { ::ankql::ast::Predicate::MemberOf(#model) }
+            quote! { ::ankql::ast::Predicate::member_of(#model) }
         }
         ankql::ast::Predicate::True => quote! { ::ankql::ast::Predicate::True },
         ankql::ast::Predicate::False => quote! { ::ankql::ast::Predicate::False },

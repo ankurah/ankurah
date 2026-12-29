@@ -12,6 +12,10 @@ With the default `ankurah` features, `#[derive(Component)]` on `Artist` generate
   `materialize`, the corresponding helper is named `cast_components`,
   `take_entity` or `materialize_component`, with trailing underscores as needed.
 
+With Core enabled, the derive also generates a constant named `Artist` for use in
+`MEMBEROF` predicates. Use `#[component(no_marker)]` to keep that name free for
+your own value. You can still pass the resolved `ComponentId` to `MEMBEROF`.
+
 Every component implements `BaseComponent`, even with both features disabled.
 A stream gets its component and property IDs from a mint, explicit ID
 attributes or runtime `Bindings`. Use `#[component(must_understand)]` to require typed readers

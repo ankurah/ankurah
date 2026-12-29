@@ -16,6 +16,7 @@ use ankurah::proto::{self, ComponentId};
 use ankurah::{signals::Peek, Context, Node};
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 #[tokio::test]
@@ -24,11 +25,11 @@ async fn entity_queries_preflight_selected_components_before_filtering_by_policy
     let album = ctx.resolve_model_id::<Album>().await?;
 
     agent.forget();
-    assert_eq!(ctx.fetch::<Entity>("MEMBEROF('album')").await?.len(), 2);
+    assert_eq!(ctx.fetch::<Entity>(("MEMBEROF(?)", album)).await?.len(), 2);
     assert_eq!(agent.preflights(), [album]);
 
     agent.forget();
-    assert_eq!(ctx.query_wait::<Entity>("MEMBEROF('album')").await?.ids().len(), 2);
+    assert_eq!(ctx.query_wait::<Entity>(("MEMBEROF(?)", album)).await?.ids().len(), 2);
     assert_eq!(agent.preflights(), [album]);
     Ok(())
 }
@@ -38,15 +39,15 @@ async fn typed_queries_reuse_bound_policy_and_preflight_other_referenced_compone
     let (agent, ctx) = albums().await?;
     let album = ctx.resolve_model_id::<Album>().await?;
     let pet = ctx.resolve_model_id::<Pet>().await?;
-    let selection = "MEMBEROF('album') AND year > '1990'";
+    let selection = "MEMBEROF(?) AND year > '1990'";
 
     agent.forget();
-    let albums = ctx.fetch::<Album>(selection).await?;
+    let albums = ctx.fetch::<Album>((selection, Album)).await?;
     assert_eq!(albums.len(), 1);
     assert_eq!(agent.preflights(), [album]);
 
     // A bound live query reuses the loaded policy and still returns the same album.
-    let query = ctx.query::<Album>(selection)?;
+    let query = ctx.query::<Album>((selection, Album))?;
     assert!(query.selection().peek().is_some());
     query.wait_initialized().await?;
     assert_eq!(query.ids(), [albums[0].id()]);
@@ -54,8 +55,18 @@ async fn typed_queries_reuse_bound_policy_and_preflight_other_referenced_compone
 
     // Even a negated membership references a component whose policy must be loaded.
     agent.forget();
-    assert_eq!(ctx.fetch::<Album>("NOT MEMBEROF('pet')").await?.len(), 2);
+    assert_eq!(ctx.fetch::<Album>(("NOT MEMBEROF(?)", pet)).await?.len(), 2);
     assert_eq!(agent.preflights(), [album, pet]);
+
+    // Registration and selection can both preflight a component named by the predicate.
+    agent.forget();
+    assert_eq!(ctx.fetch::<Entity>(("MEMBEROF(?)", Album)).await?.len(), 2);
+    assert_eq!(BTreeSet::from_iter(agent.preflights()), BTreeSet::from([album]));
+
+    agent.forget();
+    let query = ctx.query_wait::<Album>(("MEMBEROF(?) AND NOT MEMBEROF(?)", Album, Pet)).await?;
+    assert_eq!(query.ids().len(), 2);
+    assert_eq!(BTreeSet::from_iter(agent.preflights()), BTreeSet::from([album, pet]));
     Ok(())
 }
 
@@ -94,7 +105,9 @@ impl PolicyAgent for PreflightAgent {
     fn query_predicate<C>(&self, _: &C) -> Result<Predicate<Resolved>, AccessDenied>
     where C: Iterable<Self::ContextData> {
         let loaded = self.0.lock().unwrap();
-        Ok(loaded.iter().fold(Predicate::False, |admitted, model| Predicate::Or(Box::new(admitted), Box::new(Predicate::MemberOf(*model)))))
+        Ok(loaded
+            .iter()
+            .fold(Predicate::False, |admitted, model| Predicate::Or(Box::new(admitted), Box::new(Predicate::member_of(*model)))))
     }
 
     fn sign_request<SE: StorageEngine, C>(

@@ -96,7 +96,7 @@ async fn test_server_rejects_garbage_auth_data() -> anyhow::Result<()> {
         to: ankurah_proto::EntityId::random(),
         from: ankurah_proto::EntityId::random(),
         body: ankurah_proto::NodeRequestBody::Fetch {
-            selection: ankql::ast::Predicate::MemberOf(ankurah::ComponentId::EntityId(ankurah::EntityId::random())).into(),
+            selection: ankql::ast::Predicate::member_of(ankurah::ComponentId::EntityId(ankurah::EntityId::random())).into(),
             known_matches: vec![],
         },
     };
