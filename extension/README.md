@@ -64,3 +64,18 @@ The [fixture mints](mints) are local experiments. The formatting type and verb u
 ## Limits of the experiment
 
 The registry is in memory. Host policy, download discovery, durable configuration, protected data selection, asynchronous cancellation, isolation across untrusted tenants and browser integration require application work. The deadline is checked at call boundaries, with per-step Wasm fuel as a separate bound. A busy binding can refuse a concurrent step. The test handles an individual authorized Stream snapshot. General graph projection, incremental streams and zero-copy are outside this profile. The example defines no production Manifold, peer-admission or policy contract. The local measurements are a feasibility result for a small message.
+
+## Asynchronous work
+
+A regular call runs to completion under a shared deadline. For a background operation use [Registry::invoke_task](src/host/task.rs) with host-provided services, a call limit and an outer cancellation or timeout policy. The guest implements an ordinary async function.
+
+```rust,ignore
+async fn summarize(mut context: ExtensionContext, question: Vec<u8>) -> Result<Vec<u8>> {
+    let rows = context.call(FETCH, question).await?;
+    context.call(SUMMARIZE, rows).await
+}
+```
+
+The [task adapter](src/task.rs) keeps the future pinned in a private instance. Each context call yields a slot and a request on the existing buffer ABI. The embedding host owns the service table and decides which slots to expose for this particular invocation. It keeps credentials, live queries, listeners, transaction guards and timers local. Use `context.request` for minted Stream components. Releasing the grant, unbinding, or dropping the host future cancels a pending wait and drops the isolated instance. Independently spawned host work needs its own cancellation guard.
+
+This prototype supports one outstanding context operation per task. Separate tasks can progress concurrently. An arbitrary future that suspends without a host request cannot make progress in this adapter. No native pointer or authority is serialized into a ticket. [Tests](tests/tasks.rs) cover the ordinary await path, bounded work, cancellation and regrant.

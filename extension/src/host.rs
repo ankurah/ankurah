@@ -1,5 +1,8 @@
 //! A local registry. Installation, binding a verb and authorizing an edge are separate steps.
 //! Each host slot is an explicit capability. Guests never choose the identity of their caller.
+mod task;
+pub use task::TaskServices;
+
 use crate::{
     guest::{Request, Step},
     package::Release,
@@ -80,13 +83,13 @@ struct Bound {
 struct Catalog {
     providers: HashMap<Installation, Arc<Provider>>,
     bindings: HashMap<Binding, Arc<Bound>>,
-    edges: HashMap<Edge, (Binding, u64)>,
+    edges: HashMap<Edge, task::Grant>,
 }
 
 impl Catalog {
     fn retire(&mut self, id: Binding) {
         self.bindings.remove(&id);
-        self.edges.retain(|edge, (to, _)| edge.0 != Caller::Extension(id) && *to != id);
+        self.edges.retain(|edge, grant| edge.0 != Caller::Extension(id) && grant.target != id);
     }
 }
 
@@ -102,6 +105,15 @@ impl Registry {
     pub fn install_native<F>(&self, description: Description, handler: F) -> Result<Installation>
     where F: FnMut(Request<'_>) -> Result<Step> + Clone + Send + Sync + 'static {
         self.install(description, Source::Native, Arc::new(move || Ok(Box::new(handler.clone()))))
+    }
+
+    /// One fresh handler per binding and per separately scheduled task.
+    pub fn install_native_factory<F, H>(&self, description: Description, factory: F) -> Result<Installation>
+    where
+        F: Fn() -> H + Send + Sync + 'static,
+        H: FnMut(Request<'_>) -> Result<Step> + Send + 'static,
+    {
+        self.install(description, Source::Native, Arc::new(move || Ok(Box::new(factory()))))
     }
 
     pub(crate) fn install(&self, description: Description, source: Source, create: Factory) -> Result<Installation> {
@@ -165,7 +177,9 @@ impl Registry {
                 return Err(Error::Denied);
             }
         }
-        c.edges.insert(Edge(from, slot), (to, fresh()));
+        let prior = c.edges.insert(Edge(from, slot), task::Grant::new(to));
+        drop(c);
+        drop(prior);
         Ok(())
     }
 
@@ -197,7 +211,7 @@ impl Call<'_> {
         }
         let c = self.registry.catalog.read().unwrap();
         for (key, binding, generation) in &self.observed {
-            if c.edges.get(key) != Some(&(*binding, *generation)) {
+            if !c.edges.get(key).is_some_and(|grant| grant.matches(*binding, *generation)) {
                 return Err(Error::Stale);
             }
         }
@@ -208,7 +222,8 @@ impl Call<'_> {
         self.current()?;
         let (id, bound) = {
             let catalog = self.registry.catalog.read().unwrap();
-            let &(id, revision) = catalog.edges.get(&edge).ok_or(Error::Denied)?;
+            let grant = catalog.edges.get(&edge).ok_or(Error::Denied)?;
+            let (id, revision) = (grant.target, grant.revision);
             // A slot granted or reassigned after an outer call began cannot receive its data.
             if revision >= self.started {
                 return Err(Error::Stale);

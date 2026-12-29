@@ -18,6 +18,8 @@ pub mod host;
 #[cfg(feature = "stream")]
 pub mod package;
 #[cfg(feature = "stream")]
+pub mod task;
+#[cfg(feature = "stream")]
 pub mod wire;
 
 pub type Result<T> = std::result::Result<T, Error>;
