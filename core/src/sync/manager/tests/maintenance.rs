@@ -33,12 +33,12 @@ async fn missing_values_preserve_not_and_or_predicate_semantics() -> anyhow::Res
         right: Box::new(Expr::Literal(Value::Bool(true))),
     };
     let mut selection = selection(false, None, false);
-    selection.predicate = Predicate::And(Box::new(Predicate::MemberOf(model())), Box::new(Predicate::Not(Box::new(active.clone()))));
+    selection.predicate = Predicate::And(Box::new(Predicate::member_of(model())), Box::new(Predicate::Not(Box::new(active.clone()))));
     let tree = fixture.manager.open(selection.clone()).await?;
     assert_eq!(ids(&tree.view()).await?, vec![inactive.id], "NOT UNKNOWN is still not true");
 
     selection.predicate =
-        Predicate::And(Box::new(Predicate::MemberOf(model())), Box::new(Predicate::Or(Box::new(active), Box::new(Predicate::True))));
+        Predicate::And(Box::new(Predicate::member_of(model())), Box::new(Predicate::Or(Box::new(active), Box::new(Predicate::True))));
     let tree = fixture.manager.open(selection).await?;
     assert_eq!(ids(&tree.view()).await?, vec![missing.id, inactive.id], "a true OR branch includes the entity");
     Ok(())

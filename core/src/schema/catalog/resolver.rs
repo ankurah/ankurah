@@ -1,7 +1,9 @@
 //! Resolves property names to durable identities and canonical values.
 
 use crate::schema::{ComponentDescriptorExt, StructPropertyExt};
-use ankql::ast::{Expr, ModelRef, OrderByItem, Parsed, PathExpr, Predicate, PropertyPath, Resolved, Selection};
+use ankql::ast::{
+    Expr, OrderByItem, Parsed, ParsedComponentRef, PathExpr, Predicate, PropertyPath, Resolved, Selection, ValueOrPlaceholder,
+};
 use ankurah_proto::{ComponentId, EntityId, PropertyId, SystemComponent, SystemProperty};
 use thiserror::Error;
 
@@ -76,6 +78,11 @@ pub trait ModelResolver {
     /// selection by display name, and for a leading dotted label (`album.name`) in a one-model selection.
     fn resolve_model(&self, _name: &str) -> Result<Option<ComponentId>, ModelResolutionError> { Ok(None) }
 
+    /// A declaration needs the node's own binding, even when a label also exists in the catalog.
+    fn resolve_declaration(&self, schema: &'static ComponentStructDescriptor) -> Result<ComponentId, ModelResolutionError> {
+        Err(RetrievalError::UnboundDeclaration { label: schema.label.into() }.into())
+    }
+
     fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError>;
 
     /// Optional local metadata for displaying a property and coercing comparison literals.
@@ -145,6 +152,7 @@ impl ModelResolver for CatalogManager {
 /// the catalog for any other component and while those bindings have not yet been populated.
 pub(crate) struct DescriptorResolver<'a> {
     pub components: &'a [RequestedComponent],
+    pub predicate_components: Vec<&'static ComponentStructDescriptor>,
     pub epoch: NodeEpoch,
     pub catalog: &'a CatalogManager,
 }
@@ -159,14 +167,24 @@ impl ModelResolver for DescriptorResolver<'_> {
         self.catalog.resolve_model(name)
     }
 
+    fn resolve_declaration(&self, schema: &'static ComponentStructDescriptor) -> Result<ComponentId, ModelResolutionError> {
+        Ok(schema.bind_local(self.catalog, self.epoch)?)
+    }
+
     fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         // Several of the query's descriptors may declare one model, and any of them may declare the property.
-        let schemas = self.components.iter().map(|component| component.schema);
-        let mut of_model = schemas.filter(|schema| schema.component_id(self.epoch).ok().as_ref() == Some(model)).peekable();
-        if of_model.peek().is_none() {
-            return self.catalog.resolve_property(model, name);
-        }
-        let Some(field) = of_model.find_map(|schema| schema.field_by_name(name)) else { return Ok(None) };
+        let of_model = |schema: &&ComponentStructDescriptor| schema.component_id(self.epoch).ok().as_ref() == Some(model);
+        let mut requested = self.components.iter().map(|c| c.schema).filter(of_model).peekable();
+        let field = if requested.peek().is_some() {
+            requested.find_map(|schema| schema.field_by_name(name))
+        } else {
+            // Fall back to a required membership's declaration when the catalog lacks the property.
+            if let Some(property) = self.catalog.resolve_property(model, name)? {
+                return Ok(Some(property));
+            }
+            self.predicate_components.iter().copied().filter(of_model).find_map(|schema| schema.field_by_name(name))
+        };
+        let Some(field) = field else { return Ok(None) };
         if let Ok(id) = field.resolved_id(self.epoch) {
             let value_type = ValueType::from_property_str(field.value_type).ok_or_else(|| ModelResolutionError::ValueTypeLookup {
                 model: *model,
@@ -199,7 +217,8 @@ pub(crate) fn resolve_component_selection(
             Ok(QueryComponent { component: resolved, required: component.required })
         })
         .collect::<Result<Vec<_>, RetrievalError>>()?;
-    let resolver = DescriptorResolver { components: requested, epoch, catalog };
+    let predicate_components = selection.predicate.component_descriptors()?;
+    let resolver = DescriptorResolver { components: requested, predicate_components, epoch, catalog };
     let scope = ComponentScope::new(&components, &resolver, &selection.predicate)?;
     let selection = resolve_names_across(&scope, &resolver, selection)?;
     // The first required component's `MemberOf` ends up outermost: the reactor watches the query under that membership,
@@ -279,6 +298,17 @@ fn resolve_order_by_item<R: ModelResolver + ?Sized>(
     Ok(OrderByItem { path: resolved_property_path(found.id, found.name, vec![]), direction: item.direction.clone() })
 }
 
+fn resolve_membership<R: ModelResolver + ?Sized>(
+    resolver: &R,
+    reference: &ParsedComponentRef,
+) -> Result<ComponentId, ModelResolutionError> {
+    match reference {
+        ParsedComponentRef::Id(id) => Ok(*id),
+        ParsedComponentRef::Label(label) => resolver.resolve_model(label)?.ok_or_else(|| ModelResolutionError::UnknownModel(label.clone())),
+        ParsedComponentRef::Declaration(component) => resolver.resolve_declaration(component),
+    }
+}
+
 fn resolve_predicate<R: ModelResolver + ?Sized>(
     scope: &ComponentScope<'_>,
     resolver: &R,
@@ -303,10 +333,8 @@ fn resolve_predicate<R: ModelResolver + ?Sized>(
         }
         Predicate::Not(inner) => Predicate::Not(Box::new(resolve_predicate(scope, resolver, inner)?)),
         Predicate::IsNull(expr) => Predicate::IsNull(Box::new(resolve_expr(scope, resolver, expr)?.0)),
-        Predicate::MemberOf(reference) => Predicate::MemberOf(match reference {
-            ModelRef::Id(id) => *id,
-            ModelRef::Label(label) => resolver.resolve_model(label)?.ok_or_else(|| ModelResolutionError::UnknownModel(label.clone()))?,
-        }),
+        Predicate::MemberOf(ValueOrPlaceholder::Value(reference)) => Predicate::member_of(resolve_membership(resolver, reference)?),
+        Predicate::MemberOf(ValueOrPlaceholder::Placeholder) => Predicate::MemberOf(ValueOrPlaceholder::Placeholder),
         Predicate::True => Predicate::True,
         Predicate::False => Predicate::False,
         Predicate::Placeholder => Predicate::Placeholder,
@@ -469,18 +497,30 @@ mod tests {
     }
 
     #[test]
+    fn resolve_property_names_before_binding_membership() {
+        let template = ankql::parser::parse_selection("value = ? AND MEMBEROF(?)").unwrap();
+        let resolved = resolve_selection(&model(), &WarmResolver, template).unwrap();
+        assert_eq!(resolved.referenced_properties(), [property()]);
+        let values: [Expr<Resolved>; 2] = [42_i64.into(), model().into()];
+        let bound = resolved.predicate.populate(values).unwrap();
+        assert_eq!(bound.required_memberships(), [&model()]);
+        let concrete = ankql::parser::parse_selection(&format!("value = 42 AND MEMBEROF('{}')", model())).unwrap();
+        assert_eq!(bound, resolve_selection(&model(), &WarmResolver, concrete).unwrap().predicate);
+    }
+
+    #[test]
     fn membership_labels_and_ids_resolve() {
         let selection = ankurah_derive::selection!("MEMBEROF('album') OR (NOT (MEMBEROF('system:model')))");
         let resolved = resolve_selection(&model(), &WarmResolver, selection).unwrap();
         assert_eq!(
             resolved.predicate,
             Predicate::Or(
-                Box::new(Predicate::MemberOf(model())),
-                Box::new(Predicate::Not(Box::new(Predicate::MemberOf(ComponentId::System(SystemComponent::Model))))),
+                Box::new(Predicate::member_of(model())),
+                Box::new(Predicate::Not(Box::new(Predicate::member_of(ComponentId::System(SystemComponent::Model))))),
             )
         );
         let by_id = ankql::parser::parse_selection(&format!("MEMBEROF('{}')", model())).unwrap();
-        assert_eq!(resolve_selection(&model(), &ColdResolver, by_id).unwrap().predicate, Predicate::MemberOf(model()));
+        assert_eq!(resolve_selection(&model(), &ColdResolver, by_id).unwrap().predicate, Predicate::member_of(model()));
         let unknown = ankql::parser::parse_selection("MEMBEROF('unknown')").unwrap();
         assert!(matches!(resolve_selection(&model(), &WarmResolver, unknown), Err(ModelResolutionError::UnknownModel(_))));
     }

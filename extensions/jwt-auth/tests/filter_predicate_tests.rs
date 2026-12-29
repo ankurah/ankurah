@@ -77,7 +77,7 @@ fn test_filter_predicate_no_scope_rules() {
     let result = ContextPolicy::from_credentials(&agent, &ctx).filter_predicate(common::in_model(model, predicate.clone())).unwrap();
     assert_eq!(
         result,
-        Predicate::And(Box::new(common::in_model(model, predicate)), Box::new(Predicate::MemberOf(model))),
+        Predicate::And(Box::new(common::in_model(model, predicate)), Box::new(Predicate::member_of(model))),
         "a grant without scopes still requires membership"
     );
 }
@@ -134,7 +134,7 @@ fn test_filter_predicate_unless_privilege_bypasses() {
     let result = ContextPolicy::from_credentials(&agent, &ctx).filter_predicate(common::in_model(model, predicate.clone())).unwrap();
     assert_eq!(
         result,
-        Predicate::And(Box::new(common::in_model(model, predicate)), Box::new(Predicate::MemberOf(model))),
+        Predicate::And(Box::new(common::in_model(model, predicate)), Box::new(Predicate::member_of(model))),
         "Editor should bypass the row scope, not the membership restriction"
     );
 }
@@ -387,7 +387,7 @@ fn test_filter_predicate_unrestricted_context_collapses_union() {
 
     assert_eq!(
         result,
-        Predicate::And(Box::new(common::in_model(model, predicate)), Box::new(Predicate::MemberOf(model))),
+        Predicate::And(Box::new(common::in_model(model, predicate)), Box::new(Predicate::member_of(model))),
         "an unrestricted credential leaves no row scopes to union"
     );
     assert!(admits(&result, Post { author: "someone-else", title: "hello" }), "the editor may read posts it did not author");
@@ -719,11 +719,11 @@ fn another_membership_can_grant_read_when_one_scope_cannot_evaluate() {
     let mut state = post_state(Post { author: "alice", title: "hello" });
     state.memberships = [models.id("a"), models.id("b")].into();
     let entity = ankurah_core::entity::TemporaryEntity::new(id, &state).unwrap();
-    let filtered = ContextPolicy::from_credentials(&agent, &reader).filter_predicate(Predicate::MemberOf(models.id("a"))).unwrap();
+    let filtered = ContextPolicy::from_credentials(&agent, &reader).filter_predicate(Predicate::member_of(models.id("a"))).unwrap();
     assert!(ContextPolicy::from_credentials(&agent, &reader).check_read(&id, &state).is_ok(), "B's scope grants this actual entity");
     assert_eq!(evaluate_predicate(&entity, &filtered), Ok(true), "query filtering must grant the same access");
     let stranger = blog_context(&keys, "bob", "reader");
-    let filtered = ContextPolicy::from_credentials(&agent, &stranger).filter_predicate(Predicate::MemberOf(models.id("a"))).unwrap();
+    let filtered = ContextPolicy::from_credentials(&agent, &stranger).filter_predicate(Predicate::member_of(models.id("a"))).unwrap();
     assert!(ContextPolicy::from_credentials(&agent, &stranger).check_read(&id, &state).is_err());
     assert!(!evaluate_predicate(&entity, &filtered).unwrap_or(false), "an invalid scope supplies no grant");
 }

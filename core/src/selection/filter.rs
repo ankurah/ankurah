@@ -2,7 +2,7 @@
 //! which has not been pre-filtered by an index search - or to supplement/validate an index search with additional filtering.
 
 use crate::value::Value;
-use ankql::ast::{ComparisonOperator, Expr, Predicate, PropertyId, PropertyPath, Resolved, Stage};
+use ankql::ast::{ComparisonOperator, Expr, Predicate, PropertyId, PropertyPath, Resolved, Stage, ValueOrPlaceholder};
 use thiserror::Error;
 
 #[derive(Debug, Error, Clone, PartialEq)]
@@ -55,7 +55,7 @@ pub trait Filterable {
 /// Supplies values at a selection stage's paths, for predicate evaluation and sorting.
 pub trait ValueLookup<S: Stage> {
     fn value_at(&self, path: &S::Path) -> Option<Value>;
-    fn is_member_of(&self, _model: &S::ComponentId) -> Result<bool, Error> {
+    fn is_member_of(&self, _model: &S::ComponentRef) -> Result<bool, Error> {
         Err(Error::UnsupportedExpression("model membership is unavailable"))
     }
 }
@@ -187,7 +187,8 @@ pub fn evaluate_predicate<S: Stage, I: ValueLookup<S>>(item: &I, predicate: &Pre
             Expr::Path(path) => Ok(item.value_at(path).is_none()),
             expr => Ok(evaluate_expr(item, expr)?.is_none()),
         },
-        Predicate::MemberOf(model) => item.is_member_of(model),
+        Predicate::MemberOf(ValueOrPlaceholder::Value(model)) => item.is_member_of(model),
+        Predicate::MemberOf(ValueOrPlaceholder::Placeholder) => Err(Error::UnsupportedExpression("Unbound MEMBEROF placeholder")),
         Predicate::True => Ok(true),
         Predicate::False => Ok(false),
         Predicate::Placeholder => Err(Error::UnsupportedExpression("Placeholder must be transformed before filtering")),

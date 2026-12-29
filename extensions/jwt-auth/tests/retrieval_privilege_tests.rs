@@ -121,7 +121,7 @@ fn scan_tier_predicates_require_granted_membership() {
         let out = ContextPolicy::from_credentials(&agent, &member).filter_predicate(common::in_model(user, parse(predicate))).unwrap();
         assert_eq!(
             out,
-            Predicate::And(Box::new(common::in_model(user, parse(predicate))), Box::new(Predicate::MemberOf(user))),
+            Predicate::And(Box::new(common::in_model(user, parse(predicate))), Box::new(Predicate::member_of(user))),
             "read privilege scans members freely: {predicate}"
         );
     }

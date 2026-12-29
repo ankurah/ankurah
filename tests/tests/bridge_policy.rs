@@ -258,7 +258,7 @@ async fn catalog_reads_bypass_policy_including_event_bridges() -> Result<()> {
     for label in [MODEL_COLLECTION_ID, PROPERTY_COLLECTION_ID, MODEL_PROPERTY_COLLECTION_ID] {
         let model = ankurah::core::schema::system_model_id(label).unwrap();
         let storage = &server.storage;
-        let states = storage.fetch_states(&Predicate::MemberOf(model).into()).await?;
+        let states = storage.fetch_states(&Predicate::member_of(model).into()).await?;
         assert!(!states.is_empty(), "registration must populate {label}");
         let mut state = states[0].clone();
         let entity_id = state.payload.entity_id;
@@ -284,12 +284,12 @@ async fn catalog_reads_bypass_policy_including_event_bridges() -> Result<()> {
             proto::NodeRequestBody::Get { ids: vec![entity_id] },
             proto::NodeRequestBody::GetEvents { event_ids: events.iter().map(|event| event.payload.id()).collect() },
             proto::NodeRequestBody::Fetch {
-                selection: Predicate::MemberOf(model).into(),
+                selection: Predicate::member_of(model).into(),
                 known_matches: vec![proto::KnownEntity { entity_id, head: known_head.clone() }],
             },
             proto::NodeRequestBody::SubscribeQuery {
                 query_id: proto::QueryId::new(),
-                selection: Predicate::MemberOf(model).into(),
+                selection: Predicate::member_of(model).into(),
                 version: 1,
                 known_matches: vec![proto::KnownEntity { entity_id, head: known_head }],
             },
@@ -312,7 +312,7 @@ async fn catalog_reads_bypass_policy_including_event_bridges() -> Result<()> {
             .request(
                 server.id,
                 &DEFAULT_CONTEXT,
-                proto::NodeRequestBody::Fetch { selection: Predicate::MemberOf(model).into(), known_matches: vec![] },
+                proto::NodeRequestBody::Fetch { selection: Predicate::member_of(model).into(), known_matches: vec![] },
             )
             .await?;
         assert!(matches!(response, proto::NodeResponseBody::Error(message) if message.contains("all reads denied")));

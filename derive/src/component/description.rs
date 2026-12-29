@@ -16,6 +16,7 @@ struct ComponentOptions {
     mint: Option<String>,
     no_ffi: bool,
     no_core: bool,
+    no_marker: bool,
     no_stream: bool,
     must_understand: bool,
 }
@@ -38,6 +39,7 @@ pub struct ComponentDescription {
     #[cfg(feature = "stream")]
     stream_path: Option<syn::Path>,
     no_ffi: bool,
+    no_marker: bool,
     must_understand: bool,
     label: Option<String>,
     system: Option<SystemComponent>,
@@ -149,6 +151,7 @@ impl ComponentDescription {
             ephemeral_fields,
             backend_registry,
             no_ffi: !features.ffi || !use_facade || options.no_ffi || core_path.is_none(),
+            no_marker: options.no_marker,
             core_path,
             core_types_path,
             #[cfg(feature = "stream")]
@@ -182,6 +185,8 @@ impl ComponentDescription {
     pub fn must_understand(&self) -> bool { self.must_understand }
     /// Whether to omit WASM and UniFFI bindings.
     pub fn no_ffi(&self) -> bool { self.no_ffi }
+    /// Whether to omit the same-name constant for MEMBEROF.
+    pub fn no_marker(&self) -> bool { self.no_marker }
     /// The built-in identity this model pins, when it is a system model.
     pub fn system(&self) -> Option<SystemComponent> { self.system }
     /// The explicit durable catalog model identity, when supplied.
@@ -495,12 +500,13 @@ fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOpt
                 "system" => set_component_option(&mut options.system, component_option_str(&meta, "system")?, &meta, "system"),
                 "id" => set_component_option(&mut options.explicit_id, component_option_str(&meta, "id")?, &meta, "id"),
                 "mint" => set_component_option(&mut options.mint, component_option_str(&meta, "mint")?, &meta, "mint"),
-                "no_ffi" | "no_core" | "no_stream" | "must_understand" => {
+                "no_ffi" | "no_core" | "no_marker" | "no_stream" | "must_understand" => {
                     if !meta.input.is_empty() && meta.input.peek(syn::Token![=]) {
                         return Err(meta.error(format!("#[component({key})] is a bare flag and does not take a value")));
                     }
                     let flag = match key.as_str() {
                         "no_core" => &mut options.no_core,
+                        "no_marker" => &mut options.no_marker,
                         "no_stream" => &mut options.no_stream,
                         "must_understand" => &mut options.must_understand,
                         _ => &mut options.no_ffi,
@@ -511,7 +517,7 @@ fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOpt
                     *flag = true;
                     Ok(())
                 }
-                _ => Err(meta.error("unknown #[component(...)] option; expected `core_path`, `stream_path`, `label`, `system`, `id`, `mint`, `no_core`, `no_stream`, `no_ffi`, or `must_understand`")),
+                _ => Err(meta.error("unknown #[component(...)] option; expected `core_path`, `stream_path`, `label`, `system`, `id`, `mint`, `no_core`, `no_marker`, `no_stream`, `no_ffi`, or `must_understand`")),
             }
         })?;
     }
@@ -592,6 +598,8 @@ mod tests {
             (quote! { #[component(no_core, core_path = "crate")] }, "conflicts"),
             (quote! { #[component(no_stream, stream_path = "crate")] }, "conflicts"),
             (quote! { #[component(no_core, no_core)] }, "duplicate"),
+            (quote! { #[component(no_marker, no_marker)] }, "duplicate"),
+            (quote! { #[component(no_marker = true)] }, "bare flag"),
             (quote! { #[component(no_stream = true)] }, "bare flag"),
             (quote! { #[component(portable)] }, "unknown"),
             (quote! { #[component(stream)] }, "unknown"),

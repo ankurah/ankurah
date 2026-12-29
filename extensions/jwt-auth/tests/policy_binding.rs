@@ -200,7 +200,7 @@ async fn registration_fills_pending_bindings_and_restart_does_not_rebind() -> an
 
     let claims = common::make_claims("alice", &["reader"], "alice@example.com");
     let reader = JwtContext::from_claims(claims.clone(), common::sign_token(&keys, &claims));
-    let selection = ankql::ast::Predicate::MemberOf(model);
+    let selection = ankql::ast::Predicate::member_of(model);
     let transaction = root.begin();
     let document = transaction.create(&Document { owner: "alice".into() }).await?.read()?;
     transaction.commit().await?;

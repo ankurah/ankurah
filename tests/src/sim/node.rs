@@ -96,7 +96,7 @@ impl SimNode {
     /// `SimRecord` collection. A full table scan via a match-all selection.
     pub async fn known_entities(&self) -> Vec<proto::EntityId> {
         let model = proto::ComponentId::EntityId(super::model::sim_model_id());
-        let selection = ankql::ast::Predicate::MemberOf(model).into();
+        let selection = ankql::ast::Predicate::member_of(model).into();
         match self.node.storage.fetch_states(&selection).await {
             Ok(states) => states.into_iter().map(|s| s.payload.entity_id).collect(),
             Err(_) => Vec::new(),

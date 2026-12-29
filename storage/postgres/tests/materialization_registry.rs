@@ -308,7 +308,7 @@ async fn independent_engines_cannot_commit_the_same_expected_head() -> anyhow::R
         assert_eq!(observed[&id].as_ref().unwrap(), &winner);
         assert_eq!(first.get_state(id).await?, winner);
         assert_eq!(second.get_state(id).await?, winner);
-        let projected = second.fetch_states(&ankql::ast::Predicate::MemberOf(model).into()).await?;
+        let projected = second.fetch_states(&ankql::ast::Predicate::member_of(model).into()).await?;
         assert_eq!(projected, vec![winner.clone()]);
         expected = winner.payload.state.head;
     }

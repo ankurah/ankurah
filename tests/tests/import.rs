@@ -5,7 +5,7 @@ async fn catalog_definition_events(node: &Node<SledStorageEngine, PermissiveAgen
     let mut events = Vec::new();
     for model in [proto::SystemComponent::Model, proto::SystemComponent::Property, proto::SystemComponent::ModelProperty] {
         let selection = ankurah::ankql::ast::Selection {
-            predicate: ankurah::ankql::ast::Predicate::MemberOf(proto::ComponentId::System(model)),
+            predicate: ankurah::ankql::ast::Predicate::member_of(proto::ComponentId::System(model)),
             order_by: None,
             limit: None,
         };

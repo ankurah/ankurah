@@ -41,7 +41,7 @@ async fn setup() -> anyhow::Result<TestNode> {
 async fn catalog_states(node: &TestNode) -> anyhow::Result<Vec<proto::Attested<proto::EntityState>>> {
     let mut states = Vec::new();
     for model in [proto::SystemComponent::Model, proto::SystemComponent::Property, proto::SystemComponent::ModelProperty] {
-        states.extend(node.storage.fetch_states(&ankql::ast::Predicate::MemberOf(proto::ComponentId::System(model)).into()).await?);
+        states.extend(node.storage.fetch_states(&ankql::ast::Predicate::member_of(proto::ComponentId::System(model)).into()).await?);
     }
     states.sort_by_key(|state| state.payload.entity_id);
     Ok(states)

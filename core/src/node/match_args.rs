@@ -21,6 +21,12 @@ pub enum CachePolicy {
 /// Pass a selection string followed by up to twelve values in a flat tuple.
 /// Each `?` in the predicate takes the next value, as in
 /// `("assignee = ? AND deadline < ?", alice, tomorrow)`.
+/// For `MEMBEROF(?)` pass a derived component or its ID:
+/// ```ignore
+/// ctx.fetch::<Title>(("MEMBEROF(?) ORDER BY name", Playable)).await?;
+/// let playable_id = ctx.resolve_model_id::<Playable>().await?;
+/// ctx.fetch::<Title>(("MEMBEROF(?) ORDER BY name", playable_id)).await?;
+/// ```
 pub struct MatchArgs<S: Stage> {
     pub selection: ankql::ast::Selection<S>,
     pub cache_policy: CachePolicy,
