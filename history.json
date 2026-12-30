@@ -109749,9 +109749,9 @@
       "harness_sha256": "ea13615938aa150bb936d5a30c06bcf114c9e5a8ba453a37cbae744379c319e7",
       "kind": "hosted",
       "last_failure": {
-        "id": "52508137467-1",
+        "id": "52590662354-1",
         "reason": "No benchmark target completed; inspect target results and durable diagnostics",
-        "recorded_at": "2026-12-29T11:12:24.233851+00:00"
+        "recorded_at": "2026-12-29T18:55:54.208454+00:00"
       },
       "markers": [
         {
@@ -110052,7 +110052,7 @@
         }
       ],
       "requested_kind": "hosted",
-      "retry_after": "2026-12-29T13:12:24.233851+00:00",
+      "retry_after": "2026-12-29T22:55:54.208454+00:00",
       "source": {
         "committed_at": "2026-12-28T22:30:55-08:00",
         "label": "ankql-v0.10.3",
