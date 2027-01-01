@@ -202,7 +202,6 @@ name = "ankurah-core-types"
 version = "0.11.0"
 dependencies = [
  "anyhow",
- "append-only-vec",
  "base64 0.22.1",
  "bincode",
  "bytes",
@@ -236,7 +235,6 @@ dependencies = [
  "serde",
  "serde_derive_internals 0.29.1",
  "syn",
- "ulid",
 ]
 
 [[package]]

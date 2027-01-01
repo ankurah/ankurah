@@ -1,0 +1,5 @@
+error: the component definition supplies its label and ID; remove this option
+ --> tests/compile_fail/component_id.rs:4:13
+  |
+4 | #[component(id = "Pl9-G6fDaYLSP-2tmVyv6nytq6zKTppFqIqVTdBsH8U")]
+  |             ^^

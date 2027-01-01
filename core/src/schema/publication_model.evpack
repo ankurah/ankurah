@@ -1,0 +1,23 @@
+[LHTxsWWf1_Es4pLkZVX4o38GfYkEnqLS13jIU2N3f44]
+nonce: fIS-ZLd43ioY6J5ww4uR4xdWQvX5rebeDuCqU3j-cKA, timestamp: 2027-01-01T03:50:53.227Z
+lww: { label: "publicationmodel", name: "PublicationModel" }, member: system:model
+
+[kwtdXSg2FxU-ObJUFiXzTfx6_9gKwlroU732GWTn-m4]
+nonce: ntSjbHelZTHNdNhp_ugiJc4CMTJph18iu4FPZOPVbqI, timestamp: 2027-01-01T03:50:53.227Z
+lww: {
+    name: "title"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $publicationmodel
+    target_model: none
+}
+member: system:property
+
+[7xkmnwTUUGSoPUMJXzdvS724j_uqZkN6BrYtEPx6Sis]
+nonce: NvCqpTGhrZSNxlZBWXHus7V_NBp4WlXRDUQKRWjB_jc, timestamp: 2027-01-01T03:50:53.227Z
+lww: {
+    model: $publicationmodel
+    property: $title
+    optional: false
+}
+member: system:model-property

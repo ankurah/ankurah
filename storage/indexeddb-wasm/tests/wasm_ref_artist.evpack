@@ -1,0 +1,23 @@
+[-AeyJOA2wRQZAhQpKpMml2K0v_VfpjFyu2oNTPSPDL4]
+nonce: llSiPboexG827RusnG4CMJ0M9KPG4i5fK_gx8ee6CbE, timestamp: 2027-01-01T03:50:53.704Z
+lww: { label: "wasmrefartist", name: "WasmRefArtist" }, member: system:model
+
+[2yoxidVvJq_XIGaPVMEwJaPTRSMIO6LuQ_w-dFfbw2g]
+nonce: rbXdH5Ga-DUIFejyVk1fylKhijCMSswZ5M6QdQNpTOM, timestamp: 2027-01-01T03:50:53.704Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $wasmrefartist
+    target_model: none
+}
+member: system:property
+
+[NvJ-FizKL3YJPUWrsgwxoUiS9zQc_FMQIpqfewbNId4]
+nonce: RwM6_MlarAsU3W5Dcl3yQs_PAkEwY2apx3KIAOqxGvw, timestamp: 2027-01-01T03:50:53.704Z
+lww: {
+    model: $wasmrefartist
+    property: $name
+    optional: false
+}
+member: system:model-property

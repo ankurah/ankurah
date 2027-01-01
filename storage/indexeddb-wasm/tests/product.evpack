@@ -1,0 +1,83 @@
+[Q3p748Uj_TDOSOtHGuydiqxf9FpIx4t-uCX-gp4dHjc]
+nonce: M_FXjDclBpt99_NWLGCPUdJX47klplDIcs5NXqOP26Q, timestamp: 2027-01-01T03:50:53.679Z
+lww: { label: "product", name: "Product" }, member: system:model
+
+[dQTmFmdznRsogxE1GAr_ti1lJ0JRtc2FjEV1SEytQJI]
+nonce: yI9O8nC6yExd3N4h4OcNf2tSY8_gP5DDOQPR-QqTssE, timestamp: 2027-01-01T03:50:53.679Z
+lww: {
+    name: "category"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $product
+    target_model: none
+}
+member: system:property
+
+[QmNOKmBEee7KSORxlOPY_x2XM4r_Q8QpoukgxvE1hcM]
+nonce: mMRqL1u-3-lOgP9JCk3OtIcSfSNUL_CDtQZ6JH-Hu30, timestamp: 2027-01-01T03:50:53.679Z
+lww: {
+    model: $product
+    property: $category
+    optional: false
+}
+member: system:model-property
+
+[BA3_NYB6cFNbgTlNMlllYZZZVgQCX6uxTyUsXTgB6xI]
+nonce: N3UE80MA0vXCjyRqbMfT3yudMAY9SuPZTxjBzmw_ouM, timestamp: 2027-01-01T03:50:53.679Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $product
+    target_model: none
+}
+member: system:property
+
+[xALC9Ubx_9jP7k9B6L4PVRYF5PJrMKJeKwTJqvsgV_w]
+nonce: fhS2BsSY5vAkahE86odNHNvyJnipaGQUU49Am3L6hVw, timestamp: 2027-01-01T03:50:53.679Z
+lww: {
+    model: $product
+    property: $name
+    optional: false
+}
+member: system:model-property
+
+[XutzLW_Nd2YfiJmjk7naxNMZlDC6ErZtA9kVHa1W7k4]
+nonce: RaDOrQLco7KeroaZRSpEMJqfU_bvBNBFQkhcuFNBOho, timestamp: 2027-01-01T03:50:53.679Z
+lww: {
+    name: "price"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $product
+    target_model: none
+}
+member: system:property
+
+[ooVh0ekgTUncIe1AYxfJ7zIN0siT4AIOysp-RLg8Lvs]
+nonce: ZfN3zF33lQR9hu7CU2XReNEzhK7bjxV18LQiZmgrjco, timestamp: 2027-01-01T03:50:53.679Z
+lww: {
+    model: $product
+    property: $price
+    optional: false
+}
+member: system:model-property
+
+[7sRNd7NJosEjIkYh_FqXlQ3Bue-i9X44ViIUEe0lhcw]
+nonce: d-Xup8t2pSY5ZF9_ywesJ9fKw8r-9XfxUBuDSnDeB7E, timestamp: 2027-01-01T03:50:53.679Z
+lww: {
+    name: "stock"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $product
+    target_model: none
+}
+member: system:property
+
+[dvSlREdh1HlKs_J0GZPW6taB_U2wgZzPFsYJdP4V_lk]
+nonce: QluA8vOCQsXfaNAUS67ZlC17bPVeFmiVmBiqxYj0mHQ, timestamp: 2027-01-01T03:50:53.679Z
+lww: {
+    model: $product
+    property: $stock
+    optional: false
+}
+member: system:model-property

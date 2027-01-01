@@ -1,0 +1,83 @@
+[EsFXsds5do_YtCTk9FFLgEgrMboVOv2gUvOAVYelI0Q]
+nonce: oEH5wd_Zuig0q4UqDEhajGGbku2JWz9q3aXKvyJ60og, timestamp: 2027-01-01T03:50:54.327Z
+lww: { label: "dupnote", name: "DupNote" }, member: system:model
+
+[O3WySZxEoCCIhj2UbM_bcII4qRGrMXwWsKQwj1npErs]
+nonce: ySdcNHp8CqY65mMfIdo6DL4aFvsZDfKAVOM6UL1O-Tw, timestamp: 2027-01-01T03:50:54.327Z
+lww: {
+    name: "title"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $dupnote
+    target_model: none
+}
+member: system:property
+
+[Y-UD9wkZrA_SS-75kms7o2Iz0PBUtl5O6D7WbJqUACU]
+nonce: 8KNTVnno8fH6RmCmAxNRar9vJv0WA3vGJepmGz04lTw, timestamp: 2027-01-01T03:50:54.327Z
+lww: {
+    model: $dupnote
+    property: $title
+    optional: false
+}
+member: system:model-property
+
+[CtbfxKkts9abHbk8OEU63d0mY04QYY6wuHCcP5DsFlA]
+nonce: ZIOJhYTus0mbL6VDNBTsjO4YAEemfQ7RpUwnZBqJfDg, timestamp: 2027-01-01T03:50:54.327Z
+lww: {
+    name: "rank"
+    backend: "lww"
+    value_type: "i32"
+    minted_for: $dupnote
+    target_model: none
+}
+member: system:property
+
+[jV-Fh4ezL_503Gh8FLN0SpYs6MYOd-aEPSyCaHp1nT0]
+nonce: GrnHwPkHJVVcivDLvQGMrqPig0N6vSBr6wPrcYvpz9o, timestamp: 2027-01-01T03:50:54.327Z
+lww: {
+    model: $dupnote
+    property: $rank
+    optional: false
+}
+member: system:model-property
+
+[fQLlYQPXRLGmyhtuWrtBtM3bcomHNul4KGYQXgr6we8]
+nonce: 58hz7LEQcK0LyoJ8PTjOBJtweGOb-YYpwKiSRIrbrz0, timestamp: 2027-01-01T03:50:54.327Z
+lww: {
+    name: "owner"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $dupnote
+    target_model: none
+}
+member: system:property
+
+[wxtTZuug77eLDzBnYGwLDQNhd18SXzgZrX7V6SWGuDk]
+nonce: 19BOfMw7SbJbvUhlUVGDMlV3D2cMfjM0JVI7_6ybzvc, timestamp: 2027-01-01T03:50:54.327Z
+lww: {
+    model: $dupnote
+    property: $owner
+    optional: false
+}
+member: system:model-property
+
+[y5X9GGAaYuDD18qhbzwWfts26_oAjB28LgpEozuLRNs]
+nonce: BtMZd8i9lAAHSpiPxrbeRk7DupaFr-Ex0PA-ezNnxT0, timestamp: 2027-01-01T03:50:54.327Z
+lww: {
+    name: "reviewer"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $dupnote
+    target_model: none
+}
+member: system:property
+
+[USF0W9carnr-LnpKPtLICKxW3YGHRtX1fut83iNtgEk]
+nonce: _T8mzv3yad4c1xm11dM9Gj63HWmMx6Ji_CBnvPToOAU, timestamp: 2027-01-01T03:50:54.327Z
+lww: {
+    model: $dupnote
+    property: $reviewer
+    optional: false
+}
+member: system:model-property

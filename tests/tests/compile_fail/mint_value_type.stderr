@@ -1,0 +1,11 @@
+error[E0080]: evaluation panicked: ../minted/album.evpack requires value_type `i64` for property `year`
+ --> tests/compile_fail/mint_value_type.rs:9:5
+  |
+9 |     year: Option<String>,
+  |     ^^^^ evaluation of `__ankurah_derive_impl_album::_` failed here
+
+error[E0080]: evaluation panicked: ../minted/album.evpack requires value_type `i64` for property `year`
+  --> tests/compile_fail/mint_value_type.rs:16:5
+   |
+16 |     year: Option<String>,
+   |     ^^^^ evaluation of `__ankurah_derive_impl_detached_album::_` failed here

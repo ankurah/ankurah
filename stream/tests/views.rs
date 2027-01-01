@@ -3,8 +3,8 @@ mod common;
 mod support;
 use ankurah::Component;
 use ankurah_stream::{
-    types::{PropertyError, RefResolver, RefTarget, SyncRefResolver},
-    BaseComponent, Bindings, Error, Event, Graph, ReadEntity, Reader, Ref, SigningKey, SigningSchedule, Writer,
+    types::{RefResolver, RefTarget, SyncRefResolver},
+    BaseComponent, Error, Event, Graph, ReadEntity, Reader, Ref, SigningKey, SigningSchedule, Writer,
 };
 use futures::{channel::mpsc, executor::block_on, io::Cursor, FutureExt, TryStreamExt};
 #[cfg(feature = "signals")]
@@ -22,16 +22,6 @@ pub struct Album {
     pub title: String,
     pub artist: Ref<Artist>,
     pub previous: Option<Ref<Album>>,
-}
-
-/// Use the IDs from artist.evpack but misread the name and require Album's title.
-#[derive(Component)]
-#[component(id = "jdeKEFFCFGNMHj_yRpsZDTNAV3o2PLuWK1hTK3PvTbw")]
-struct DisagreeingArtist {
-    #[property(id = "z8B3SGxSvI_arHVORRIuKDn7d6NR6euUXpaYrzyobNk")]
-    pub name: i64,
-    #[property(id = "2oOu3HKo6zA10BQsXm25i0GO19PequKZDTwj32JrXa0")]
-    pub title: String,
 }
 
 /// A component a reader must understand before acting on its entity.
@@ -151,20 +141,12 @@ fn materialization_keeps_plain_references_without_following_them() {
 }
 
 #[test]
-fn views_report_missing_membership_targets_and_type_mismatches() {
+fn views_report_missing_memberships_and_reference_targets() {
     block_on(async {
         let reader = albums().await;
         let entry = reader.entry_point::<Album>().await.unwrap();
-        let artist_id = Artist::descriptor().explicit_id.unwrap();
+        let artist_id = *Artist::descriptor().id().as_entity_id().unwrap();
         assert!(matches!(entry.cast::<Artist>(), Err(Error::MissingComponent(id)) if id == artist_id));
-
-        // Membership is checked when viewing; each property when it is read.
-        let artist = entry.artist().unwrap().reference();
-        let disagreeing = reader.resolve_ref_sync(Ref::<DisagreeingArtist>::from_target(artist.target())).unwrap();
-        assert!(matches!(disagreeing.name(), Err(Error::Property(PropertyError::InvalidValue { .. }))));
-        assert!(matches!(disagreeing.title(), Err(Error::Property(PropertyError::Missing))));
-        assert!(disagreeing.materialize().is_err());
-        assert!(matches!(disagreeing.get_opt::<DisagreeingArtist>(), Err(Error::Property(_))));
 
         // An identified reference may name an entity outside the graph; inspection still works.
         let stream = Writer::in_memory(&signer());
@@ -188,7 +170,7 @@ fn a_view_is_refused_for_an_entity_with_another_required_component() {
         let album = Album { title: "Drones".into(), artist: (&artist).into(), previous: None };
         stream.insert_entry_point(album).await.unwrap();
         let reader = Reader::new(Cursor::new(stream.finish().await.unwrap()));
-        let embargo = Embargo::descriptor().explicit_id.unwrap();
+        let embargo = *Embargo::descriptor().id().as_entity_id().unwrap();
         let reference = reader.entry_point::<Album>().await.unwrap().artist().unwrap();
         let target = reference.reference();
         assert!(matches!(reference.await, Err(Error::NotUnderstood(missing)) if missing == [embargo]));
@@ -218,7 +200,7 @@ async fn repeated_writes_to_an_id_merge_into_one_live_entity() -> Result<(), Box
     let writer = Writer::in_memory(&signer());
     let id = durable(7);
     writer.insert((id, Artist { name: "Draft".into() })).await?;
-    writer.insert_entry_point((id, Credit { credited_as: "Muse".into() })).await?;
+    writer.insert_entry_point((id, Credit { name: "Muse".into() })).await?;
     writer.insert((id, Artist { name: "MUSE".into() })).await?;
     let bytes = writer.finish().await?;
     let reader = Reader::new(bytes.as_slice());
@@ -231,7 +213,7 @@ async fn repeated_writes_to_an_id_merge_into_one_live_entity() -> Result<(), Box
     assert_eq!(observer.next().await?.unwrap().identity(), artist.identity());
     assert_eq!(observer.next().await?.unwrap().identity(), artist.identity());
     assert!(observer.next().await?.is_none());
-    assert_eq!(credit.credited_as()?, "MUSE");
+    assert_eq!(credit.name()?, "MUSE");
     Ok(())
 }
 
@@ -328,10 +310,9 @@ async fn default_retention_allows_reopening_views_and_waits_stop_at_the_boundary
 
 /// The model from minted/credit.evpack reuses the name property from examples/artist.evpack.
 #[derive(Component)]
-#[component(id = "wLH7yJaHUKSVQTuffWoEeN6CbNdWF2vF9-0wF4P6FkQ")]
+#[component(mint = "minted/credit.evpack")]
 struct Credit {
-    #[property(id = "z8B3SGxSvI_arHVORRIuKDn7d6NR6euUXpaYrzyobNk")]
-    credited_as: String,
+    name: String,
 }
 
 #[tokio::test]
@@ -339,7 +320,7 @@ async fn copying_a_view_uses_its_current_component_and_a_fresh_anonymous_slot() 
     let source = Writer::in_memory(&signer());
     let artist = source.insert(Artist { name: "Draft".into() }).await?;
     source.insert_entry_point(Album { title: "Absolution".into(), artist: artist.r(), previous: None }).await?;
-    artist.add_components(Credit { credited_as: "Muse".into() }).await?;
+    artist.add_components(Credit { name: "Muse".into() }).await?;
     let bytes = source.finish().await?;
     let reader = Reader::new(bytes.as_slice());
     let album = reader.entry_point::<Album>().await?;
@@ -369,7 +350,7 @@ async fn copying_a_view_uses_its_current_component_and_a_fresh_anonymous_slot() 
 async fn both_views_and_raw_components_see_the_last_write_to_a_shared_property() -> Result<(), Box<dyn std::error::Error>> {
     let writer = Writer::in_memory(&signer());
     let entry = writer.insert_entry_point(Artist { name: "A".into() }).await?;
-    entry.add_components(Credit { credited_as: "B".into() }).await?;
+    entry.add_components(Credit { name: "B".into() }).await?;
     entry.add_components(Artist { name: "C".into() }).await?;
     let bytes = writer.finish().await?;
 
@@ -379,7 +360,7 @@ async fn both_views_and_raw_components_see_the_last_write_to_a_shared_property()
         let original = artist.materialize()?;
         let credit = reader.wait_for::<Credit>(&artist).await?;
         assert_eq!(artist.name()?, "B");
-        assert_eq!(credit.credited_as()?, "B");
+        assert_eq!(credit.name()?, "B");
 
         // A callback can use a view and even advance the reader. Its own
         // entity remains consistent for the duration of the read.
@@ -393,7 +374,7 @@ async fn both_views_and_raw_components_see_the_last_write_to_a_shared_property()
         })?;
         assert_eq!(original.name, "A");
         assert_eq!(artist.materialize()?.name, "C");
-        assert_eq!(credit.credited_as()?, "C");
+        assert_eq!(credit.name()?, "C");
         while reader.events().next().await?.is_some() {}
     }
 
@@ -406,7 +387,7 @@ async fn both_views_and_raw_components_see_the_last_write_to_a_shared_property()
             assert_eq!(component.properties, *entity.properties());
         }
     });
-    assert_eq!(entity.get::<(Artist, Credit)>()?.1.credited_as, "C");
+    assert_eq!(entity.get::<(Artist, Credit)>()?.1.name, "C");
     Ok(())
 }
 
@@ -447,9 +428,9 @@ async fn a_waiter_wakes_while_another_clone_is_still_reading() -> Result<(), Err
     assert!(futures::poll!(&mut first).is_pending());
     assert!(futures::poll!(&mut second).is_pending());
 
-    entry.add_components(Credit { credited_as: "Muse".into() }).await?;
+    entry.add_components(Credit { name: "Muse".into() }).await?;
     assert!(futures::poll!(&mut first).is_pending());
-    assert_eq!(second.now_or_never().expect("credit arrived")?.credited_as()?, "Muse");
+    assert_eq!(second.now_or_never().expect("credit arrived")?.name()?, "Muse");
     entry.add_components(Embargo { until: 2030 }).await?;
     assert_eq!(first.await?.until()?, 2030);
     Ok(())
@@ -469,7 +450,7 @@ async fn a_signed_batch_publishes_only_its_final_values_but_keeps_event_order() 
     assert_eq!(live.name()?, "First");
     for expected in ["Second", "Third"] {
         let Some(Event::Write { components, .. }) = reader.events().next().await? else { panic!("expected update") };
-        let field = Artist::descriptor().properties[0].explicit_id.unwrap();
+        let ankurah_core_types::PropertyId::EntityId(field) = Artist::descriptor().properties[0].id else { unreachable!() };
         let value = ankurah_stream::Value::String(expected.into());
         assert_eq!(components[0].properties[&field], value);
         assert_eq!(live.name()?, "Third");
@@ -484,7 +465,7 @@ async fn canceling_before_a_corrupt_checkpoint_cannot_publish_any_of_its_updates
     let entry = writer.insert_entry_point(Artist { name: "Trusted".into() }).await?;
     writer.sign_now().await?;
     entry.add_components(Artist { name: "Untrusted".into() }).await?;
-    entry.add_components(Credit { credited_as: "Untrusted".into() }).await?;
+    entry.add_components(Credit { name: "Untrusted".into() }).await?;
     let mut bytes = writer.finish().await?;
     let signature = support::frames(&bytes).into_iter().rfind(|r| bytes[r.start] == 128).unwrap();
     bytes[signature.end - 1] ^= 1;
@@ -502,11 +483,9 @@ async fn canceling_before_a_corrupt_checkpoint_cannot_publish_any_of_its_updates
 }
 
 #[tokio::test]
-async fn a_rewrite_cannot_change_property_type_or_remove_a_requirement() -> Result<(), Box<dyn std::error::Error>> {
+async fn a_rewrite_cannot_remove_a_requirement() -> Result<(), Box<dyn std::error::Error>> {
     let writer = Writer::in_memory(&signer());
     let entry = writer.insert_entry_point(Artist { name: "Muse".into() }).await?;
-    let wrong = DisagreeingArtist { name: 123, title: "Showbiz".into() };
-    assert!(matches!(entry.add_components(wrong).await, Err(Error::ConflictingProperty(_))));
     entry.add_components(Embargo { until: 2027 }).await?;
     entry.add_components(Embargo { until: 2028 }).await?;
     let mut bytes = writer.finish().await?;
@@ -528,38 +507,3 @@ mod signals;
 
 #[path = "views/delivery.rs"]
 mod delivery;
-
-#[derive(Component)]
-struct RegisteredArtist {
-    pub name: String,
-}
-
-#[tokio::test]
-async fn fixed_and_registered_declarations_interoperate_by_entity_id() -> Result<(), Box<dyn std::error::Error>> {
-    let fixed = Artist::descriptor();
-    let local = RegisteredArtist::descriptor();
-    let mut ids = Bindings::default();
-    ids.bind_component(local, fixed.explicit_id.unwrap())?;
-    let partial = ids.clone();
-    ids.bind_property(&local.properties[0], fixed.properties[0].explicit_id.unwrap())?;
-
-    let artist = || RegisteredArtist { name: "Muse".into() };
-    let writer = Writer::in_memory(&signer()).with_bindings(partial.clone())?;
-    assert!(matches!(writer.insert_entry_point(artist()).await, Err(Error::Unbound("name"))));
-    let writer = writer.with_bindings(ids.clone())?;
-    writer.insert_entry_point(artist()).await?;
-    let bytes = writer.finish().await?;
-
-    let writer = Writer::in_memory(&signer());
-    writer.insert_entry_point(Artist { name: "Muse".into() }).await?;
-    assert_eq!(writer.finish().await?, bytes);
-    let reader = Reader::new(bytes.as_slice()).with_bindings(partial)?;
-    let view = reader.entry_point::<RegisteredArtist>().await?;
-    assert!(matches!(view.name(), Err(Error::Unbound("name"))));
-    assert!(matches!(view.materialize(), Err(Error::Unbound("name"))));
-    assert!(matches!(view.get_opt::<RegisteredArtist>(), Err(Error::Unbound("name"))));
-    let reader = Reader::new(bytes.as_slice()).with_bindings(ids)?;
-    let view = reader.entry_point::<Artist>().await?;
-    assert_eq!(view.cast::<RegisteredArtist>()?.name()?, "Muse");
-    Ok(())
-}

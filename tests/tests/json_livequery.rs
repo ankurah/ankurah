@@ -19,6 +19,7 @@ use common::TestWatcher;
 
 /// A model with a Json property for testing JSON path queries with LiveQuery
 #[derive(Component, Debug, Serialize, Deserialize, Clone)]
+#[component(mint = "json_livequery_message.evpack")]
 pub struct Message {
     pub content: String,
     pub context: Json,

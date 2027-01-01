@@ -83,7 +83,7 @@ fn lower(query: &str) -> ankql::ast::Selection<EngineColumns> {
             let ankql::ast::PathExpr::Named { steps, .. } = path else { unreachable!("parsed text names its properties") };
             ColumnPath::new(&steps[0], steps[1..].to_vec())
         },
-        &|model| *model.as_id().expect("physical-column fixture"),
+        &|model| model.as_id().expect("physical-column fixture"),
     )
 }
 

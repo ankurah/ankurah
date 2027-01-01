@@ -1,0 +1,23 @@
+[P9M8DYhLnu22PUuOt_6QG3xyMPTcaY6bHz8SNplHZX8]
+nonce: FSLy2vQtQolmGqLbSRI9eUZLfoYrAcNp6SAAPlRXmgk, timestamp: 2027-01-01T03:50:54.132Z
+lww: { label: "refpredroom", name: "RefPredRoom" }, member: system:model
+
+[q7utJtgnLioFzbVHCCKFD8ro7KO0uzsjlEK6v2YntlY]
+nonce: sax_ZXrSWy6vFe8t25jzvHVAei5QPNNl79w2_C9dkfc, timestamp: 2027-01-01T03:50:54.132Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $refpredroom
+    target_model: none
+}
+member: system:property
+
+[XaRjFexsl-h3PbPzmqD94JqdCBUAG3MqSd_eP3FXlHE]
+nonce: DiAV9hyr_gfUrQg8gmJw7rRyDz-JYj5ZBcA4-fRE4yE, timestamp: 2027-01-01T03:50:54.132Z
+lww: {
+    model: $refpredroom
+    property: $name
+    optional: false
+}
+member: system:model-property

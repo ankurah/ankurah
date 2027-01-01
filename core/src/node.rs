@@ -1,4 +1,4 @@
-use crate::{internal::prelude::*, schema::registration::RegistrationError};
+use crate::internal::prelude::*;
 use ankql::ast::Resolved;
 use ankurah_derive::cancel_on_halt;
 use ankurah_proto::Attested;
@@ -22,7 +22,6 @@ use crate::peer_subscription::{SubscriptionHandler, SubscriptionRelay};
 use crate::policy::ContextPolicy;
 use crate::reactor::Reactor;
 use crate::retrieval::{CachedEventGetter, LocalEventGetter, LocalStateGetter};
-use crate::schema::catalog::register::RegistrationAuth;
 use crate::util::safemap::SafeMap;
 use crate::util::safeset::SafeSet;
 use crate::util::Iterable;
@@ -37,21 +36,21 @@ use tracing::{debug, warn};
 pub mod applier;
 mod erased;
 pub(crate) mod event_admissibility;
+mod fetch_args;
 pub(crate) mod handler;
 pub mod handles;
 mod lifecycle;
 mod match_args;
 mod peer_state;
-mod schema_registration;
 mod state;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use erased::NodeErased;
+pub use fetch_args::{FetchArgs, ReadPolicy};
 pub use handles::{NodeHandle, NodeRef};
-pub use match_args::{nocache, CachePolicy, MatchArgs};
+pub use match_args::{nocache, CachePolicy, QueryArgs};
 pub use peer_state::PeerState;
-use schema_registration::WireRegistrant;
 pub use state::NodeState;
 
 /// A participant in the Ankurah network, and primary place where queries are initiated
@@ -164,7 +163,7 @@ where
     pub fn new(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, false, SmallRng::from_entropy()) }
     pub fn new_durable(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, true, SmallRng::from_entropy()) }
 
-    /// The epoch for this node's entities and catalog bindings.
+    /// The epoch for this node's entities.
     pub fn epoch(&self) -> NodeEpoch { self.entities.node_epoch() }
 
     /// Observe node startup and terminal halt.
@@ -174,7 +173,7 @@ where
     pub fn check_ready(&self) -> Result<(), NodeReadinessError> { self.state().value().check_ready() }
 
     /// Wait for catalog and policy initialization without retaining the node. A halt returns an error.
-    /// Ephemeral nodes need a durable peer to answer the catalog queries, even on restart.
+    /// Catalog initialization uses local rows. The policy agent may need additional data.
     pub fn wait_ready(&self) -> impl std::future::Future<Output = Result<(), NodeReadinessError>> + Send + 'static {
         let state = self.state();
         async move {
@@ -508,19 +507,6 @@ where
     where C: Iterable<PA::ContextData> {
         match request.body {
             proto::NodeRequestBody::CommitTransaction { id, events } => handler::commit_transaction(self, cdata, id, events).await,
-            proto::NodeRequestBody::RegisterSchema { model } => {
-                let cdata = cdata.iterable().exactly_one().map_err(|_| anyhow!("Only one cdata is permitted for RegisterSchema"))?;
-                if !self.durable {
-                    return Ok(proto::NodeResponseBody::Error(RegistrationError::NotDurable.to_string()));
-                }
-                let mut registrant = WireRegistrant::new(model);
-                match self.catalog.resolve_or_register(self, &mut registrant, RegistrationAuth::Credential(cdata.clone())).await {
-                    Ok(()) => Ok(proto::NodeResponseBody::SchemaRegistered {
-                        model: registrant.into_response().expect("successful registration must bind its response"),
-                    }),
-                    Err(e) => Ok(proto::NodeResponseBody::Error(e.to_string())),
-                }
-            }
             proto::NodeRequestBody::Fetch { mut selection, known_matches } => {
                 let policy = ContextPolicy::from_credentials(&self.policy_agent, cdata);
                 selection.predicate = policy.filter_predicate(selection.predicate)?;
@@ -758,8 +744,8 @@ where
         if !self.durable {
             return Err(MutationError::NotDurable);
         }
-        // Prevent registration from creating duplicate definitions while the import updates the catalog.
-        let _allocator = self.catalog.allocator.lock().await;
+        // Serialize catalog imports with local mint installation.
+        let _installation = self.catalog.installation.lock().await;
         let policy = ContextPolicy::new(&self.policy_agent, ContextAuth::<Mut<Vec<PA::ContextData>>>::Privileged);
         crate::util::retry::retry_on!(MutationError::WriteConflict, {
             let mut trx = crate::transaction::remote::RemoteTransaction::new(self, &policy);
@@ -824,6 +810,8 @@ where
         cdata: &Vec<PA::ContextData>,
     ) -> Result<Vec<Entity>, RetrievalError> {
         self.lifecycle.check_not_halted()?;
+        // TODO: With multiple durable peers, use digest-tree sync to check which peers can satisfy
+        // this read's consistency requirement. A random peer may be behind or cover only part of the selection.
         let peer_id = self.get_durable_peer_random().ok_or(RetrievalError::NoDurablePeers)?;
 
         let known_matched_entities = self.fetch_entities_from_local(&selection).await?;

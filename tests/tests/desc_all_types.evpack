@@ -1,0 +1,263 @@
+[xHElPaEnM786dQT-yRzhVyEi0QBJTyHV3rCTAORoPUA]
+nonce: oWxpMPcc9NF7dSJna0TNlH8914ldm_nk1G64lDd-_cc, timestamp: 2027-01-01T03:50:54.216Z
+lww: { label: "descalltypes", name: "DescAllTypes" }, member: system:model
+
+[66FEQjW3jI-k9qMQ9qkCFRyWCSC1Ag045kvzzxDsg2Y]
+nonce: ARHwBr0TOGIy-f5SfgszlkCOKXraUWCCAR4qImZeigk, timestamp: 2027-01-01T03:50:54.216Z
+lww: {
+    name: "yrs_name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[QIbh5gPxuROOkvnBJOsrstxEG7pA9oUTH9k9-phP5cw]
+nonce: G_nlwuS330dLs7AX3iXUXG_Ylcu3dMBh6JjsZsSmXS0, timestamp: 2027-01-01T03:50:54.216Z
+lww: {
+    model: $descalltypes
+    property: $yrs_name
+    optional: false
+}
+member: system:model-property
+
+[SO1Ks0O5gACqqHoirZ_Nm-F8UR64KtnH9MySx3ZGYLw]
+nonce: Y9yf0RGAYk9wbaKJQQ-5BOIM9V9J0-IPMxUazeStbtg, timestamp: 2027-01-01T03:50:54.216Z
+lww: {
+    name: "yrs_opt"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[QAvuzJpKadNJioBhUtQJ10LVE8wm3GiZXUIdDfE30zo]
+nonce: NIdbSoW0mobTCNFKGFITXdU0QKCzB46kSBvw1A41arQ, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $yrs_opt
+    optional: true
+}
+member: system:model-property
+
+[qnbaLwX6YX5l6-4bj0fi5udPPSdhEOKUNu7NvzlYOKY]
+nonce: Y0dVv1Cb-hKaSAKl6J0ebfvUTmAvgVhL3Hhd97nKOZQ, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "lww_str"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[POxE4Th6HvdCFqIozWmQzymz2xKOniMY8PRU3MnbsXg]
+nonce: x__JIwAGzvV75KM7xuPiqa8fvlhJzU37_jGNhTLlGjI, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $lww_str
+    optional: false
+}
+member: system:model-property
+
+[ZtRhP3u-1sTz1vh9wprY_nV3mTFf31Nt5QjIJfhaVXk]
+nonce: NZO2k5mTO1fPet6flaP9w7yZPY3Lmsfxzw2Z2qaNah8, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "num_i16"
+    backend: "lww"
+    value_type: "i16"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[UpGnBr73wxCQRFhh3XMVBq0iermPdW3A3JF31_zt8_8]
+nonce: 06WqgOlk9iFsDRiIMmYHNQSTFa3W5Yy1FWaQd-5aKbw, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $num_i16
+    optional: false
+}
+member: system:model-property
+
+[oeA-1NUaK7Xr6uFBBTwi0yteMkfi7LAjpPUzkz-FZEQ]
+nonce: jAVQ3iq9zEZXzd_zCo_Z5cyfz_Jvczi-ZB93NRfrJx0, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "num_i32"
+    backend: "lww"
+    value_type: "i32"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[9xKozeNptwmVpk50Gbe1nR1FZ09pVuEDP4RQpY7KOrY]
+nonce: pmUIk_x6814fMPM4Qrl7KP6RaiMnfiTchxF2Z9J48dc, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $num_i32
+    optional: false
+}
+member: system:model-property
+
+[ao5WAWPCUaV-F1CbE0-K407BtGZ6buW2BuHW8j4_GDQ]
+nonce: 9RO_-Yet0kFTxsAwCdqqm8uKPdgqgjTxujIZeDqN-vM, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "num_i64"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[_yWaqjikha4XHNvMjJYF_xed-FunTYQQUpiCg8avzOs]
+nonce: 3H_9P-Gn5snGbWrYeFyz03NKbj4JZ5a1vlHxgv3-ynE, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $num_i64
+    optional: false
+}
+member: system:model-property
+
+[FaFXpwfUrH2Ygw_fU2Bjix2sxCdB3Zmubom1_lqIZqg]
+nonce: HfUymb12x9Vlzm86juZeRIzuRK6afnHNy3ejcopTCoY, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "num_f64"
+    backend: "lww"
+    value_type: "f64"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[REjwOrEDfVffsFe08P3qBhLTeJKoJRULph1PZgkEmhk]
+nonce: L3uMbN-khM8f81n1z8dQWyikSfAP48oGyYcwxml3Zvc, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $num_f64
+    optional: false
+}
+member: system:model-property
+
+[rJkYJ7aWqtoPdFiwIvYAAk_mKkBfQg6zUOjxdZ767HE]
+nonce: Bea5usC8tXDTiM5w2Xyd7xdvh5MjYDc-IZhr6Uj6hpM, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "flag"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[0Unm3Q21WUou0dPRPrdLW_hEyZZb6MTZc5WUjcwfnzg]
+nonce: Z0f_q_NgIEdSokuiUnuaXt0kf11oyohCpWo9cNzWMjE, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $flag
+    optional: false
+}
+member: system:model-property
+
+[3joynWYzMeKULWpP8nOoLuWbzTopp2XhexMhPQNq5ss]
+nonce: 9w7Jt62NqOSUOCtPGT5ZMZZZ6KsGwtyeBfuCx9Lt5sY, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "blob"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[J2IWLHl9--JSlRNlebdVFXjN8Nfw7FeuORscViZWdDg]
+nonce: 24arKFvsRKmozwdRtXo_LZT9YB-ovpeolMAYbIfrPoc, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $blob
+    optional: false
+}
+member: system:model-property
+
+[oGFP4eB5OJzbCoPRV70WSHpDdUGaIbAJEC237eV1PiE]
+nonce: NuVdFvAn_bInpbREc9t5BZDvQavwAVs3HYUSty_yTw4, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "doc"
+    backend: "lww"
+    value_type: "json"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[UqdtA2yUKxbSjpWGv9lPk_Rtw2bZ1rJjlhG8iVLIGlU]
+nonce: Rwmhii0cONxresdu5Nd1fH-y_4CpuQMggTRyKpy1ncU, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $doc
+    optional: false
+}
+member: system:model-property
+
+[mFU-L4MYb74QjEodpkmencxMPGmxtoA-t0TJOj9Mlgg]
+nonce: ucnBESsGRUiGm-3PX1QwSWjHxS7-lKlHuJBSsafKhc0, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "artist"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[In-faDnMMmWIPD3xQihBQ82b3WhtlekxShsk2DEli4w]
+nonce: RR8RiAf9Yky-L5CpdrjbXuPBJ06FeAjH0svGV98XMks, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    model: $descalltypes
+    property: $artist
+    optional: false
+}
+member: system:model-property
+
+[ZmpLnjd5xUQP6-bTot2suFim9ye9g7U_tFYG7oBfYZE]
+nonce: hRpNV-ulk0qKtPVVk3GA1OdeQH8kv2VPZj2FT8TCT6U, timestamp: 2027-01-01T03:50:54.217Z
+lww: {
+    name: "maybe_i32"
+    backend: "lww"
+    value_type: "i32"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[PGZ7zzraODQsFYnYI_TfPeUeW6gYMMzbkpXUjBK6qsU]
+nonce: 39eY5_0pKj34AYdnailAHqwydT3ayy5Zj0neyB4mUus, timestamp: 2027-01-01T03:50:54.218Z
+lww: {
+    model: $descalltypes
+    property: $maybe_i32
+    optional: true
+}
+member: system:model-property
+
+[lLtDFlt3yhj-hfcNoIMuIzvi7sVg3qTeXFmJo7feTNE]
+nonce: -Su0Cf7t1tGM9hmm7S-v_z-XPx4QNq3EUbES33fPnf0, timestamp: 2027-01-01T03:50:54.218Z
+lww: {
+    name: "maybe_artist"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $descalltypes
+    target_model: none
+}
+member: system:property
+
+[Be6iUzcWnMUSWWSgPafOVmbROs85RB-qg7Hvy1ZM958]
+nonce: ZHjzGLN5VfLTqrUO-rkJFpq3Rj43-We4GQXvimNcfdk, timestamp: 2027-01-01T03:50:54.218Z
+lww: {
+    model: $descalltypes
+    property: $maybe_artist
+    optional: true
+}
+member: system:model-property

@@ -1,0 +1,83 @@
+[udadkTexPs4wykeK0aGo3gyOnU84gvlzvyb1rAllum0]
+nonce: CRBNIABW_bNcgowK3KGOBdPgx2LnbdxByeCS-Mchytk, timestamp: 2027-01-01T03:50:53.946Z
+lww: { label: "portable-message", name: "Message" }, member: system:model
+
+[SpPChxz4eIYs7t_IYnOy03PYOtjV6YY_LEPczx5prc4]
+nonce: i2pRS8s517O60TJ4ILZ9QZtFajdTCqElYLV4zN1AoXI, timestamp: 2027-01-01T03:50:53.946Z
+lww: {
+    name: "text"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $portable-message
+    target_model: none
+}
+member: system:property
+
+[0kUKfvsDBXTkYxMna8V6XwCAtowQfSGMD2HU2T4kiK8]
+nonce: KPIkEOw0yz4vHgKQ76AfSTP2fTAwVcElRP7G7KdsEZU, timestamp: 2027-01-01T03:50:53.946Z
+lww: {
+    model: $portable-message
+    property: $text
+    optional: false
+}
+member: system:model-property
+
+[jX51Qo0AgtQzGduLg0cF9i7fuDX1ZPxXfWgXIhao4oU]
+nonce: Ptjr4cltezvYbDEoJj8jFXscYTKoIMurowNANpZHKl0, timestamp: 2027-01-01T03:50:53.946Z
+lww: {
+    name: "title"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $portable-message
+    target_model: none
+}
+member: system:property
+
+[KVEGobdIg8NHz2-NEDmx6e66Z1ymKnBFbLIR3eIfH5I]
+nonce: ELnD7uagVORUoN1XawwHoy-I860AjONdKK1C7jpLpSI, timestamp: 2027-01-01T03:50:53.946Z
+lww: {
+    model: $portable-message
+    property: $title
+    optional: false
+}
+member: system:model-property
+
+[vS4FTiR4_eX8UoppkiIaQWUapyw1xrdtPRapwB7uwl8]
+nonce: diDl9zGp0b6A0eDtjTcs6eCMWJYD8SiTSprWRwhRFGI, timestamp: 2027-01-01T03:50:53.946Z
+lww: {
+    name: "reply"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $portable-message
+    target_model: none
+}
+member: system:property
+
+[jcgjXfBcEZm-g8RxfHu71wFDbALMk514TYn31c2Mezg]
+nonce: X3C_Oe0BJx0A14SUahlSSihETpuQps2qbw0tE2cuS1s, timestamp: 2027-01-01T03:50:53.946Z
+lww: {
+    model: $portable-message
+    property: $reply
+    optional: true
+}
+member: system:model-property
+
+[imRrDHNJtnxQ9RDLTDLJ1v5N6o5SyeWXmo4YrJz_d4o]
+nonce: mxNB7XEMUgw64YyKiocbT8ZzHkfGzGKZdP-Nq6m-gfI, timestamp: 2027-01-01T03:50:53.946Z
+lww: {
+    name: "attempts"
+    backend: "lww"
+    value_type: "i32"
+    minted_for: $portable-message
+    target_model: none
+}
+member: system:property
+
+[cHQWaCcp9cdxGG5_dAD0IBX7WxsvUbQx7sSRZTlhD1M]
+nonce: fi5V1HR_Fik97P6sYoR88NV-1w9Y9gTgN6ixaattbDM, timestamp: 2027-01-01T03:50:53.946Z
+lww: {
+    model: $portable-message
+    property: $attempts
+    optional: false
+}
+member: system:model-property

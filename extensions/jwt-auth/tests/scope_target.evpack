@@ -1,0 +1,23 @@
+[uUetDoJe8pT7Re7up3CtSNmji9DapCa5hg3p2_yHHos]
+nonce: DCnZk2kxTXqxceDutK97wLCweOzTxl1oFtNIwmd7aO0, timestamp: 2027-01-01T03:50:53.542Z
+lww: { label: "scopetarget", name: "ScopeTarget" }, member: system:model
+
+[xUM2Iz_Ld9xr12yiqE3u2bFsLiccbPMhJKvu6YVNFlY]
+nonce: ceGm_rRoyFleEPuBlmTygIwd9M0dW0tu-KVebEOR7ko, timestamp: 2027-01-01T03:50:53.542Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $scopetarget
+    target_model: none
+}
+member: system:property
+
+[XO1FE7NT7OshGRZ718eolsmwEKV-w7GPXDpkz9fjNow]
+nonce: kOGYPsrxz3vYXM5i1Jppjik6ptw4b7v_ffAjhxU4WyU, timestamp: 2027-01-01T03:50:53.542Z
+lww: {
+    model: $scopetarget
+    property: $name
+    optional: false
+}
+member: system:model-property

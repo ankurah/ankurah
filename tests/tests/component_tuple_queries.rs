@@ -103,9 +103,7 @@ async fn only_missing_membership_yields_none() -> anyhow::Result<()> {
     let absent = f.ctx.get::<Option<Task>>(EntityId::random()).await;
     assert!(matches!(absent, Err(RetrievalError::EntityNotFound(_))));
 
-    // A cast cannot bind a new component. A query binds it even when every result will lack it.
-    let unbound = task.cast::<Option<PinView>>();
-    assert!(matches!(&unbound, Err(RetrievalError::UnboundDeclaration { label }) if label == "pin"), "{unbound:?}");
+    assert!(task.cast::<Option<PinView>>()?.is_none());
     let pins = f.ctx.query_wait::<(Task, Option<Pin>)>("status = 'done' AND owner IS NULL").await?;
     assert!(matches!(pins.peek().as_slice(), [(task, None)] if task.id() == f.id("done")));
     Ok(())

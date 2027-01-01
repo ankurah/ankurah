@@ -1,0 +1,23 @@
+[CRbsJun9OWXUjfIrGxPrufbriufo-IzZyC28u_w4DAk]
+nonce: KF_Q63lYyQFkU67LY0N6XaarkXZzEHmRwtR2lXC5SwA, timestamp: 2027-01-01T03:50:53.512Z
+lww: { label: "registrationowner", name: "RegistrationOwner" }, member: system:model
+
+[t4qUDNIC_ZmteJbHBbPs5geOCJDD1qyT8xpUp94I6u4]
+nonce: gWSjA7LcGLe1R_hSKlTK4uNU7OMjF58mFTgf1LrpP8o, timestamp: 2027-01-01T03:50:53.512Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $registrationowner
+    target_model: none
+}
+member: system:property
+
+[7vRBAa7QpC8OwqNe6S95_cedu3hyfOFYaU1ZjN3Scd4]
+nonce: olSsAiLVn6lDEZvPnzulaez6svj-P-PKcaQBImh0fvo, timestamp: 2027-01-01T03:50:53.512Z
+lww: {
+    model: $registrationowner
+    property: $name
+    optional: false
+}
+member: system:model-property

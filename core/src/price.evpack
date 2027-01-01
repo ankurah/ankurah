@@ -1,0 +1,43 @@
+[f5vCRUe1gr-HlZM_c9AxOJtGZNunZ0k76tH12XQOxXA]
+nonce: koLibVTgYfTh3wSZYloPqLbOMsnuThbFkCNnhbyracE, timestamp: 2027-01-01T03:50:53.255Z
+lww: { label: "price", name: "Price" }, member: system:model
+
+[At3AlKo1b8FvCgSE419wWZ9KR3u9RTvWJ3PMULzdw8s]
+nonce: DwGnhDHkSTd7ZO1Wag6vqcX3Qt1HpS2gBkn9krq931E, timestamp: 2027-01-01T03:50:53.256Z
+lww: {
+    name: "amount"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $price
+    target_model: none
+}
+member: system:property
+
+[mWRD5cHjFUdoEYg8D7hsjsxv-ocAnXBq887x2jbj5I8]
+nonce: _uaQBS-YXwDVtdFJpZFJza5m5NLk9ALN2tE2vdgW02M, timestamp: 2027-01-01T03:50:53.256Z
+lww: {
+    model: $price
+    property: $amount
+    optional: false
+}
+member: system:model-property
+
+[hdgXcfHPD1nQ3FE5PavGweUwqGRg2OxBI15B0TiUNk8]
+nonce: aWOLUD9_hHbrMQvLCVBJJ07JK19d6sHuFaaPvqy0MaE, timestamp: 2027-01-01T03:50:53.256Z
+lww: {
+    name: "currency"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $price
+    target_model: none
+}
+member: system:property
+
+[rhb39lys4J5MLoQaQ3m5okvTp5TIqpnf13ya2YoNEv4]
+nonce: p-gDUlB1fGuFl0YCVWI7Vv7-XLp-qVUquXNUg8BziqI, timestamp: 2027-01-01T03:50:53.256Z
+lww: {
+    model: $price
+    property: $currency
+    optional: false
+}
+member: system:model-property

@@ -1,0 +1,23 @@
+[oIPKRLb8ebhDW3siH-PURcQo2ZDqTnpLj1mW7Tr0-c0]
+nonce: YSNBiYBSvUmR5fZNhwyzqTaS8o5v_x7xX6wo2WICkMQ, timestamp: 2027-01-01T03:50:54.089Z
+lww: { label: "annotation", name: "Annotation" }, member: system:model
+
+[tgX6cCM6Xd0CaAq3zWzMZ1yV8CbHZAbC_GmyJrqVfqE]
+nonce: ki74ViaFfzW21mFftIIY-YRVRh76hqqbbvI0Rh_AYaw, timestamp: 2027-01-01T03:50:54.090Z
+lww: {
+    name: "subject"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $annotation
+    target_model: none
+}
+member: system:property
+
+[NIdggVU1naJX4qk4QG73w9XDvignSIcH_-s8EHB47XU]
+nonce: Wy9BL-qVF1wdpuEtw-MQkwIISqGx-Sl1BGaseto7e5Q, timestamp: 2027-01-01T03:50:54.090Z
+lww: {
+    model: $annotation
+    property: $subject
+    optional: false
+}
+member: system:model-property

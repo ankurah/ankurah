@@ -1,0 +1,23 @@
+[RH8pkFsbIDVV6it57By7vlIDve3qEh6GNkkNpMX9D1E]
+nonce: 9aMQn1I1E11Z7IiOOG4h5j7ilQ7vd3Pb5Rr5noHHIdk, timestamp: 2027-01-01T03:50:54.167Z
+lww: { label: "contraption", name: "Contraption" }, member: system:model
+
+[k5iQ6XVFA8GqTtZVMGdK_7C4vWamjOjm1uebb-BZ9ns]
+nonce: 8sl6JjID7zzUF8lVTR4x4bV82Xu31S7LegHmDLnhSmo, timestamp: 2027-01-01T03:50:54.167Z
+lww: {
+    name: "state"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $contraption
+    target_model: none
+}
+member: system:property
+
+[lhzN9VqzLyWTOHWvZ4OqJhJY1gWfdMDBxn8CmPwFaZM]
+nonce: qpA2Yx1ky54N3dt13d799lNH8fc-dDHh71XapdYlOSw, timestamp: 2027-01-01T03:50:54.167Z
+lww: {
+    model: $contraption
+    property: $state
+    optional: false
+}
+member: system:model-property

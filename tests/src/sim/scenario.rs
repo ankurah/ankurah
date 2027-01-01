@@ -396,7 +396,6 @@ where
                 node.connect_to(durable).await;
                 durable.connect_to(node).await;
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
-                super::node::seed_sim_schema(node).expect("seed the ephemeral node's schema");
                 let synced = node.node.wait_ready();
                 tokio::pin!(synced);
                 loop {

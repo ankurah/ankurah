@@ -134,29 +134,51 @@ where
     async fn fetch_entities_with_node(
         &self,
         node: NodeRef<'_, SE, PA>,
-        mut args: MatchArgs<Resolved>,
+        mut args: FetchArgs<Resolved>,
     ) -> Result<Vec<Entity>, RetrievalError> {
         let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
         let cdata = policy.credentials();
+        if args.read_policy == ReadPolicy::LocalOnly {
+            node.policy_agent.wait_local_policy().await;
+        }
         args.selection.predicate = policy.filter_predicate(args.selection.predicate)?;
 
-        // TODO honor CachePolicy::Local for fetch; Tracked currently behaves like Durable.
-        let entities = if !node.durable {
-            node.fetch_from_peer(args.selection, &cdata).await
-        } else {
-            let states = node.storage.fetch_states(&args.selection).await?;
-
-            let mut entities = Vec::new();
-            let state_getter = crate::retrieval::LocalStateGetter::new(node.storage.clone());
-            let event_getter = CachedEventGetter::new(node.as_ref(), &cdata);
-            for state in states {
-                let (_, entity) =
-                    node.entities.with_state(&state_getter, &event_getter, state.payload.entity_id, state.payload.state).await?;
-                entities.push(entity);
+        let readable = |mut entities: Vec<Entity>| {
+            entities.retain(|entity| policy.can_read(entity));
+            entities
+        };
+        let entities = match args.read_policy {
+            ReadPolicy::LocalOnly => node.fetch_entities_from_local(&args.selection).await?,
+            ReadPolicy::LocalFirst => {
+                let local = readable(node.fetch_entities_from_local(&args.selection).await?);
+                if node.durable || !local.is_empty() {
+                    return Ok(local);
+                }
+                node.fetch_from_peer(args.selection, &cdata).await?
             }
-            Ok(entities)
-        }?;
-        Ok(entities.into_iter().filter(|entity| policy.can_read(entity)).collect())
+            ReadPolicy::Durable => Self::fetch_durable(&node, args.selection, cdata).await?,
+        };
+        Ok(readable(entities))
+    }
+
+    async fn fetch_durable(
+        node: &Node<SE, PA>,
+        selection: ankql::ast::Selection<Resolved>,
+        cdata: Vec<PA::ContextData>,
+    ) -> Result<Vec<Entity>, RetrievalError> {
+        if !node.durable {
+            return node.fetch_from_peer(selection, &cdata).await;
+        }
+
+        let states = node.storage.fetch_states(&selection).await?;
+        let mut entities = Vec::new();
+        let state_getter = crate::retrieval::LocalStateGetter::new(node.storage.clone());
+        let event_getter = CachedEventGetter::new(node, &cdata);
+        for state in states {
+            let (_, entity) = node.entities.with_state(&state_getter, &event_getter, state.payload.entity_id, state.payload.state).await?;
+            entities.push(entity);
+        }
+        Ok(entities)
     }
 }
 
@@ -190,6 +212,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
 
     /// Return the node's identity, even if its weak handle can no longer upgrade.
     fn node_id(&self) -> proto::EntityId { self.node.node_id() }
+    fn node_epoch(&self) -> NodeEpoch { self.node.epoch() }
 
     /// Check whether this context may write the entity.
     fn check_write(&self, entity: &Entity) -> Result<(), AccessDenied> {
@@ -209,7 +232,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
 
     /// Fetch a resolved selection with this context's read restrictions.
     /// Shared by `Context::fetch` and livequery gap filling.
-    async fn fetch_entities(&self, args: MatchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
+    async fn fetch_entities(&self, args: FetchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
         let node = self.node.upgrade()?;
         self.fetch_entities_with_node(node, args).await
     }
@@ -222,7 +245,7 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
     }
 
     /// Construct a livequery, resolving its selection now or scheduling asynchronous resolution.
-    fn query(self: Arc<Self>, components: Vec<RequestedComponent>, args: MatchArgs<Parsed>) -> Result<EntityLiveQuery, RetrievalError> {
+    fn query(self: Arc<Self>, components: Vec<RequestedComponent>, args: QueryArgs<Parsed>) -> Result<EntityLiveQuery, RetrievalError> {
         let resolution = self.resolve_query_selection(components, args.selection)?;
         EntityLiveQuery::new(self, args.cache_policy, resolution)
     }

@@ -1,0 +1,43 @@
+[9pPt2onGWhgrnVFiBFtkE9ILZOk9taOqlhFhjTQkQKw]
+nonce: ItrGmWMlDRi8lEpUeGmGi9qgFkIb-2nHyU6fA6pJLKk, timestamp: 2027-01-01T03:50:53.869Z
+lww: { label: "testconfig", name: "TestConfig" }, member: system:model
+
+[eZf4CJwL-_IGCTmQdUIKbsv0lMOK1UzPF9l5UMTfMO8]
+nonce: xCKHt12Bb8jFiqqj7IjElcnXs2h28J5cLIcjDASWIkc, timestamp: 2027-01-01T03:50:53.869Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $testconfig
+    target_model: none
+}
+member: system:property
+
+[dSPyQnmcaNXrQ-R2Balkhj-ieMectXARvVtbraxq0Cw]
+nonce: BhZlnCuKs5rXwkNlzGEERgC4B75MRMpOfcPS_HOBMM0, timestamp: 2027-01-01T03:50:53.869Z
+lww: {
+    model: $testconfig
+    property: $name
+    optional: false
+}
+member: system:model-property
+
+[IEeiPLhLpSv3_BEELf7iyf3a4NE88pzLz4yP5xy2qU4]
+nonce: mWa0IL2Hd1ncPUyMQ4YhtCcYWcyUPG-6zV5_O1ddEdc, timestamp: 2027-01-01T03:50:53.870Z
+lww: {
+    name: "settings"
+    backend: "lww"
+    value_type: "json"
+    minted_for: $testconfig
+    target_model: none
+}
+member: system:property
+
+[HLISO4j1KR_Ii-MfkX7QoUPvP_sankeEQS-wFHsq4Tk]
+nonce: B7qVINSkhln_E3SrZA64Vc4MkVTmFe_l8zAMwxWPv-g, timestamp: 2027-01-01T03:50:53.870Z
+lww: {
+    model: $testconfig
+    property: $settings
+    optional: false
+}
+member: system:model-property

@@ -12,6 +12,7 @@ use ankurah_proto as proto;
 use ankurah_storage_sled::SledStorageEngine;
 
 #[derive(Component, Debug, serde::Serialize, serde::Deserialize)]
+#[component(mint = "membership_permissions_document.evpack")]
 pub struct Document {
     #[active_type(LWW)]
     pub owner: String,

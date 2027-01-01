@@ -2,10 +2,9 @@
 mod access_policy;
 
 use access_policy::{Access, AccessAgent};
-use ankurah::core::schema::{ComponentDescriptorExt, StructPropertyExt};
-use ankurah::core::stream::{bindings, ConversionError, StreamEntityExt};
-use ankurah::stream::{Bindings, Error as StreamError, Graph, ReadEntity, Reader, SigningKey, Writer};
-use ankurah::{error::MutationError, error::RetrievalError, BaseComponent, Component, EntityId, Mutable, Node, PropertyId, Ref};
+use ankurah::core::stream::{ConversionError, StreamEntityExt};
+use ankurah::stream::{Error as StreamError, Graph, ReadEntity, Reader, SigningKey, Writer};
+use ankurah::{error::MutationError, error::RetrievalError, Component, EntityId, Mutable, Node, Ref};
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
@@ -27,22 +26,6 @@ pub struct Album {
 #[component(mint = "minted/stream_label.evpack")]
 struct Label {
     pub text: String,
-}
-
-// These declarations get their IDs from the node that registers them.
-#[derive(Component, Debug, PartialEq)]
-struct LocalArtist {
-    pub name: String,
-}
-
-#[derive(Component, Debug)]
-struct LocalLabel {
-    pub text: String,
-}
-
-#[derive(Component, Debug)]
-struct LocalAlbum {
-    pub artist: Ref<LocalArtist>,
 }
 
 async fn node() -> anyhow::Result<Node<SledStorageEngine, AccessAgent>> {
@@ -414,88 +397,41 @@ async fn duplicate_component_selection_does_not_initialize_text_twice_or_stage_a
 }
 
 #[tokio::test]
-async fn inserting_a_view_uses_the_source_nodes_ids_even_after_registration_elsewhere() -> anyhow::Result<()> {
-    let first = node().await?;
-    let second = node().await?;
-    let ctx = first.context_async(Access::Full).await?;
-    let other = second.context_async(Access::Full).await?;
-    let trx = ctx.begin();
-    let id = trx.create(&LocalArtist { name: "Muse".into() }).await?.id();
-    trx.commit().await?;
-    let artist = ctx.get::<LocalArtist>(id).await?;
-    let epoch = artist.node_epoch();
-    let descriptor = LocalArtist::descriptor();
-    let model = descriptor.component_id(epoch)?;
-    let field = descriptor.properties[0].resolved_id(epoch)?;
-    let first_ids = bindings::<(LocalArtist,)>(&ctx).await?;
-    let second_ids = bindings::<(LocalArtist,)>(&other).await?;
-    assert_ne!(model, other.resolve_model_id::<LocalArtist>().await?);
-
-    let stream = writer();
-    let handle = stream.insert(&artist).await?;
-    stream.set_entry_point(&handle).await?;
-    handle.add_components(LocalArtist { name: "Radiohead".into() }).await?;
-    let bytes = stream.finish().await?;
-
-    // Inspect the wire identities without supplying any local schema.
-    let (raw, _) = Reader::new(bytes.as_slice()).read_all().await?;
-    let entry = raw.entry_point()?;
-    let component = entry.with_entity(|entity| entity.components().next().unwrap());
-    assert_eq!(Some(&component.id), model.as_entity_id());
-    assert_eq!(PropertyId::EntityId(*component.properties.keys().next().unwrap()), field);
-    assert!(matches!(entry.get::<(LocalArtist,)>(), Err(StreamError::Unbound(_))));
-
-    let (graph, _) = Reader::new(bytes.as_slice()).with_bindings(first_ids)?.read_all().await?;
-    let entry = graph.entry_point()?;
-    assert!(entry.has::<LocalArtist>()?);
-    assert_eq!(entry.get::<(LocalArtist,)>()?.0.name, "Radiohead");
-    let wrong = Reader::new(bytes.as_slice()).with_bindings(second_ids.clone())?;
-    assert!(matches!(wrong.entry_point::<LocalArtist>().await, Err(StreamError::MissingComponent(_))));
-
-    let conflicting = writer().with_bindings(second_ids)?;
-    assert!(matches!(conflicting.insert(&artist).await, Err(ConversionError::Stream(StreamError::Invalid(_)))));
-    conflicting.insert_entry_point((id, LocalArtist { name: "Other".into() })).await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_view_tuple_carries_the_bindings_of_every_component() -> anyhow::Result<()> {
+async fn a_view_tuple_keeps_every_component() -> anyhow::Result<()> {
     let node = node().await?;
     let ctx = node.context_async(Access::Full).await?;
     let trx = ctx.begin();
-    let artist = trx.create(&LocalArtist { name: "Muse".into() }).await?;
-    artist.add_components(LocalLabel { text: "Indie".into() }).await?;
+    let artist = trx.create(&Artist { name: "Muse".into() }).await?;
+    artist.add_components(Label { text: "Indie".into() }).await?;
     let id = artist.id();
     trx.commit().await?;
 
-    let artist = ctx.get::<LocalArtist>(id).await?;
-    let views = artist.cast::<(LocalArtistView, LocalLabelView)>()?;
+    let artist = ctx.get::<Artist>(id).await?;
+    let views = artist.cast::<(ArtistView, LabelView)>()?;
     let writer = writer();
     writer.insert_entry_point(&views).await?;
     let bytes = writer.finish().await?;
-    let ids = bindings::<(LocalArtist, LocalLabel)>(&ctx).await?;
-    let (graph, _) = Reader::new(bytes.as_slice()).with_bindings(ids)?.read_all().await?;
+    let (graph, _) = Reader::new(bytes.as_slice()).read_all().await?;
     let entry = graph.entry_point()?;
     assert_eq!(entry.entity_id(), Some(id));
-    let (artist, label) = entry.get::<(LocalArtist, LocalLabel)>()?;
+    let (artist, label) = entry.get::<(Artist, Label)>()?;
     assert_eq!(artist.name, "Muse");
     assert_eq!(label.text, "Indie");
     Ok(())
 }
 
 #[tokio::test]
-async fn registered_components_support_live_traversal_and_save() -> anyhow::Result<()> {
+async fn minted_components_support_live_traversal_and_save() -> anyhow::Result<()> {
     let node = node().await?;
     let ctx = node.context_async(Access::Full).await?;
-    let ids = bindings::<(LocalArtist, LocalAlbum)>(&ctx).await?;
-    let stream = writer().with_bindings(ids.clone())?;
-    let artist = stream.insert(LocalArtist { name: "Muse".into() }).await?;
-    stream.insert_entry_point(LocalAlbum { artist: artist.r() }).await?;
-    artist.add_components(LocalArtist { name: "Radiohead".into() }).await?;
+    let stream = writer();
+    let artist = stream.insert(Artist { name: "Muse".into() }).await?;
+    stream.insert_entry_point(Album { name: "Absolution".into(), artist: artist.r() }).await?;
+    artist.add_components(Artist { name: "Radiohead".into() }).await?;
     let bytes = stream.finish().await?;
 
-    let reader = Reader::new(bytes.as_slice()).with_bindings(ids)?;
-    let album = reader.entry_point::<LocalAlbum>().await?;
+    let reader = Reader::new(bytes.as_slice());
+    let album = reader.entry_point::<Album>().await?;
     let artist = album.artist()?.await?;
     assert_eq!(artist.name()?, "Muse");
     while reader.events().next().await?.is_some() {}
@@ -503,51 +439,42 @@ async fn registered_components_support_live_traversal_and_save() -> anyhow::Resu
     assert_eq!(album.materialize()?.artist.get(&reader).await?.name()?, "Radiohead");
 
     let trx = ctx.begin();
-    let saved = artist.save_with::<LocalArtist>(&trx, never).await?;
+    let saved = artist.save_with::<Artist>(&trx, never).await?;
     trx.commit().await?;
-    assert_eq!(ctx.get::<LocalArtist>(saved.id()).await?.name()?, "Radiohead");
+    assert_eq!(ctx.get::<Artist>(saved.id()).await?.name()?, "Radiohead");
     Ok(())
 }
 
 #[tokio::test]
-async fn inserting_core_and_reader_views_preserves_ids_and_registered_references() -> anyhow::Result<()> {
+async fn inserting_core_and_reader_views_preserves_ids_and_minted_references() -> anyhow::Result<()> {
     let node = node().await?;
     let ctx = node.context_async(Access::Full).await?;
     let trx = ctx.begin();
-    let artist_id = trx.create(&LocalArtist { name: "Muse".into() }).await?.id();
-    let album_id = trx.create(&LocalAlbum { artist: artist_id.into() }).await?.id();
+    let artist_id = trx.create(&Artist { name: "Muse".into() }).await?.id();
+    let album_id = trx.create(&Album { name: "Absolution".into(), artist: artist_id.into() }).await?.id();
     trx.commit().await?;
-    let artist = ctx.get::<LocalArtist>(artist_id).await?;
-    let album = ctx.get::<LocalAlbum>(album_id).await?;
+    let artist = ctx.get::<Artist>(artist_id).await?;
+    let album = ctx.get::<Album>(album_id).await?;
     let source = writer();
     source.insert(&artist).await?;
     source.insert_entry_point(&album).await?;
     let bytes = source.finish().await?;
 
-    let ids = bindings::<(LocalArtist, LocalAlbum)>(&ctx).await?;
-    let reader = Reader::new(bytes.as_slice()).with_bindings(ids.clone())?;
-    let album = reader.entry_point::<LocalAlbum>().await?;
+    let reader = Reader::new(bytes.as_slice());
+    let album = reader.entry_point::<Album>().await?;
     let artist = album.artist()?.await?;
     let relay = writer();
     relay.insert(&artist).await?;
     relay.insert_entry_point(&album).await?;
     let bytes = relay.finish().await?;
 
-    let reader = Reader::new(bytes.as_slice()).with_bindings(ids)?;
-    let copy = reader.entry_point::<LocalAlbum>().await?;
+    let reader = Reader::new(bytes.as_slice());
+    let copy = reader.entry_point::<Album>().await?;
     assert_eq!(copy.entity_id(), Some(album_id));
     let target = copy.artist()?.await?;
     assert_eq!(target.entity_id(), Some(artist_id));
     assert_eq!(target.name()?, "Muse");
     Ok(())
-}
-
-#[test]
-fn registration_cannot_override_a_mint() {
-    let mut ids = Bindings::default();
-    let artist = Artist::descriptor();
-    assert!(ids.bind_component(artist, EntityId::random()).is_err());
-    assert!(ids.bind_property(&artist.properties[0], EntityId::random()).is_err());
 }
 
 #[derive(Component)]

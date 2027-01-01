@@ -1,0 +1,43 @@
+[k1DImBbyGSc2AetdT33LTvDQpSapD8-lqwP9yM_beb4]
+nonce: 9qdHoLPS__ygJ3pkJsEblL9XWlZ3QCvBDUYFWe_K0rc, timestamp: 2027-01-01T03:50:53.531Z
+lww: { label: "assignment", name: "Assignment" }, member: system:model
+
+[AWkj2Ob_SgFvdSwpu5jQVngAJP4NGoWJekyNF3rxIu8]
+nonce: ONg9FTtcGW2Es9W-xJjivVuc0ZlrlRCUCb6ZeQ9gi38, timestamp: 2027-01-01T03:50:53.531Z
+lww: {
+    name: "role_key"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $assignment
+    target_model: none
+}
+member: system:property
+
+[sa6_v6CQpNVeDr4DL8hE3q5RDs-KXxAodB21ONCRym0]
+nonce: su8Dgfej04cCC9rjLZWT89_TQiWyAinbzrB5Q7mCqmo, timestamp: 2027-01-01T03:50:53.531Z
+lww: {
+    model: $assignment
+    property: $role_key
+    optional: false
+}
+member: system:model-property
+
+[C1e04JXdJv3SmmDbdanJSMlMalKs6FHoH41rF8A6OT0]
+nonce: Gx1yhwTdgYu7JaYPhlBWNWQf90B6OIJDFfl5eG9p9dY, timestamp: 2027-01-01T03:50:53.532Z
+lww: {
+    name: "label"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $assignment
+    target_model: none
+}
+member: system:property
+
+[1_Zi5k4jm2dTqG-tYcsevEPee1iPxx4ItOZzt3jue3U]
+nonce: jXWLy0mPzJq2z-Ob8XUeRIiImfeh4TgU_--PrpLvvPk, timestamp: 2027-01-01T03:50:53.532Z
+lww: {
+    model: $assignment
+    property: $label
+    optional: false
+}
+member: system:model-property

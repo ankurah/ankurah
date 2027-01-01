@@ -128,7 +128,7 @@ async fn halted_node_stops_queries_and_new_operations_but_retained_views_remain_
             .create(&Album { name: "must not create".into(), year: "2026".into() })
             .await
             .err()
-            .expect("schema registration still requires a functioning node");
+            .expect("creation still requires a functioning node");
         assert!(create_error.to_string().contains(&halt_reason.to_string()), "{create_error}");
         assert!(matches!(
             new_transaction.commit().await,
@@ -143,40 +143,6 @@ async fn halted_node_stops_queries_and_new_operations_but_retained_views_remain_
         assert!(query.ids().is_empty());
         assert!(!query.loaded());
         assert_eq!(retained.name()?, "retained");
-        Ok(())
-    })
-    .await?
-}
-
-#[tokio::test]
-async fn retained_views_keep_their_bindings_when_another_node_registers_the_same_model() -> anyhow::Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), async {
-        let first = durable_sled_setup().await?;
-        let context = first.context(DEFAULT_CONTEXT)?;
-        let transaction = context.begin();
-        let id = transaction.create(&Album { name: "first node".into(), year: "2026".into() }).await?.id();
-        transaction.commit().await?;
-        let retained = context.get::<Album>(id).await?;
-        let name_field = Album::descriptor().field_by_name("name").unwrap();
-        let old_property = name_field.resolved.get(retained.entity().node_epoch()).unwrap();
-
-        let second = durable_sled_setup().await?;
-        let context = second.context(DEFAULT_CONTEXT)?;
-        let transaction = context.begin();
-        let id = transaction.create(&Album { name: "second node".into(), year: "2026".into() }).await?.id();
-        transaction.commit().await?;
-        let fresh = context.get::<Album>(id).await?;
-
-        assert_ne!(fresh.entity().node_epoch(), retained.entity().node_epoch());
-        assert_ne!(name_field.resolved.get(fresh.entity().node_epoch()).unwrap(), old_property);
-        assert_eq!(retained.name()?, "first node");
-        assert_eq!(fresh.name()?, "second node");
-        let transaction = context.begin();
-        assert!(retained.edit(&transaction).is_err(), "a view from another Node cannot enter this transaction");
-        let model = first.catalog.model_by_label("album").unwrap().unwrap().0;
-        let catalog_row = first.context(DEFAULT_CONTEXT)?.get::<ankurah::core::schema::catalog::SysModelRow>(model).await?;
-        let error = catalog_row.edit(&transaction).err().expect("pinned property IDs do not exempt catalog entities");
-        assert!(matches!(error, RetrievalError::MutationError(error) if matches!(*error, MutationError::ForeignEntity)));
         Ok(())
     })
     .await?

@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use ankql::ast::{Expr, Parsed, PathExpr, Predicate, Resolved};
 use ankurah::proto::{ComponentId, PropertyId};
 use ankurah::transaction::Transaction;
-use ankurah::{CachePolicy, Context, Ref};
+use ankurah::{Context, Ref};
 use ankurah_core::schema::catalog::CatalogManager;
-use ankurah_core::schema::registration::RegistrationPlan;
+use ankurah_core::schema::mint::MintDefinitions;
 use ankurah_core::schema::resolver::{resolve_selection, ModelResolutionError, ModelResolver, ResolvedProperty};
 use ankurah_core_types::ValueType;
 
@@ -13,7 +13,7 @@ use crate::{bound_predicate::BoundPredicate, graph::PolicyGraph, model::*, Polic
 
 /// Replace rule entities in one transaction, retaining role/privilege identities and retiring old rules.
 pub(crate) async fn set_policy(context: &Context, catalog: &CatalogManager, config: &PolicyConfig, pem: String) -> anyhow::Result<()> {
-    let mut graph = PolicyGraph::fetch(context, CachePolicy::Durable).await?;
+    let mut graph = PolicyGraph::fetch(context).await?;
     let transaction = context.begin();
     for (id, rule) in &mut graph.grants {
         if rule.status == RuleStatus::Active {
@@ -120,31 +120,31 @@ pub(crate) async fn set_policy(context: &Context, catalog: &CatalogManager, conf
 }
 
 /// Fill only pending bindings, in the same transaction that creates their schema identities.
-pub(crate) async fn schema_registered(
+pub(crate) async fn installing_mint(
     context: &Context,
     catalog: &CatalogManager,
     transaction: &Transaction,
-    plan: &RegistrationPlan,
+    plan: &MintDefinitions,
 ) -> anyhow::Result<()> {
-    let mut graph = PolicyGraph::fetch(context, CachePolicy::Durable).await?;
+    let mut graph = PolicyGraph::fetch(context).await?;
     for (id, policy) in &mut graph.models {
         if policy.status != RuleStatus::Active || policy.model.id().is_some() {
             continue;
         }
         if let Some((model, _)) = plan.creates_models.iter().find(|(_, model)| model.label == policy.label) {
-            policy.model = Binding::AtRegistration(ComponentId::EntityId(*model));
+            policy.model = Binding::AtInstallation(ComponentId::EntityId(*model));
             transaction.get::<ModelPolicy>(id).await?.model()?.set(&policy.model)?;
-            tracing::warn!(policy = %id, model = %model, "JWT policy bound by first matching schema registration");
+            tracing::warn!(policy = %id, model = %model, "JWT policy bound by first matching mint installation");
         }
     }
-    bind_properties_and_scopes(transaction, &mut graph, &RegistrationCatalog { catalog, plan }, true).await
+    bind_properties_and_scopes(transaction, &mut graph, &MintCatalog { catalog, plan }, true).await
 }
 
 async fn bind_properties_and_scopes(
     transaction: &Transaction,
     graph: &mut PolicyGraph,
     catalog: &dyn PolicyCatalog,
-    at_registration: bool,
+    at_installation: bool,
 ) -> anyhow::Result<()> {
     for (id, property) in &mut graph.properties {
         if property.property.id().is_some() {
@@ -154,7 +154,7 @@ async fn bind_properties_and_scopes(
         let Some(policy) = graph.models.get(&policy_id).filter(|policy| policy.status == RuleStatus::Active) else { continue };
         let Some(model) = policy.model.id() else { continue };
         let Some(resolved) = catalog.property(&model, &property.label).map_err(anyhow::Error::msg)? else { continue };
-        property.property = if at_registration { Binding::AtRegistration(resolved.id) } else { Binding::AtPolicySet(resolved.id) };
+        property.property = if at_installation { Binding::AtInstallation(resolved.id) } else { Binding::AtPolicySet(resolved.id) };
         property.value_type = Some(type_label(resolved.value_type).into());
         let edit = transaction.get::<PolicyProperty>(id).await?;
         edit.property()?.set(&property.property)?;
@@ -245,13 +245,13 @@ impl PolicyCatalog for StoredBindings<'_> {
     }
 }
 
-/// The registration transaction's new rows overlay the committed catalog until commit.
-struct RegistrationCatalog<'a> {
+/// The mint transaction's new rows overlay the committed catalog until commit.
+struct MintCatalog<'a> {
     catalog: &'a CatalogManager,
-    plan: &'a RegistrationPlan,
+    plan: &'a MintDefinitions,
 }
 
-impl ModelResolver for RegistrationCatalog<'_> {
+impl ModelResolver for MintCatalog<'_> {
     fn resolve_model(&self, name: &str) -> Result<Option<ComponentId>, ModelResolutionError> {
         Ok(self
             .plan
@@ -262,18 +262,6 @@ impl ModelResolver for RegistrationCatalog<'_> {
             .or(self.catalog.model_id_for(name)?))
     }
     fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
-        if let ComponentId::EntityId(model_id) = model {
-            for update in &self.plan.updates {
-                if update.collection == ComponentId::System(ankurah::proto::SystemComponent::Property)
-                    && update.field == "name"
-                    && update.to.as_ref() == Some(&ankurah::value::Value::String(name.into()))
-                    && self.catalog.membership(model_id, &update.entity)?.is_some()
-                {
-                    let id = PropertyId::EntityId(update.entity);
-                    return Ok(Some(ResolvedProperty { id, value_type: self.catalog.registered_value_type(model, &id)? }));
-                }
-            }
-        }
         for membership in &self.plan.creates_memberships {
             if *model != ComponentId::EntityId(membership.model) {
                 continue;
@@ -294,7 +282,7 @@ impl ModelResolver for RegistrationCatalog<'_> {
     }
 }
 
-impl PolicyCatalog for RegistrationCatalog<'_> {
+impl PolicyCatalog for MintCatalog<'_> {
     fn model_labels(&self) -> Vec<(ComponentId, String)> { self.catalog.model_labels() }
     fn property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, String> {
         self.resolve_property(model, name).map_err(|error| error.to_string())

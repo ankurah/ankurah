@@ -1,0 +1,23 @@
+[qKxMcBak_TJkloHvOZdqSXEXdGNBDTOWZ3VhVTp7U6c]
+nonce: wnQjUaJbdXVFXAN6aAJanQOOH3a55vDIqd0P663nP58, timestamp: 2027-01-01T03:50:53.218Z
+lww: { label: "metric", name: "Metric" }, member: system:model
+
+[YoIcS0UJhLaaaMwqt28J56fRI9zRcB0TSQvBERvqOYE]
+nonce: OeZ7vN6oHZqHYboEcNMPktBrkW6mAcEhiZTKmgg_eMk, timestamp: 2027-01-01T03:50:53.218Z
+lww: {
+    name: "count"
+    backend: "lww"
+    value_type: "i32"
+    minted_for: $metric
+    target_model: none
+}
+member: system:property
+
+[Rhs4qZ8n8nn827ae28nL9gf29L0BopAL2pMEjW1z9S8]
+nonce: 2sc4HFUovjIAmmNomcGSHYqUo8ziXnYNCYfl9Xh5rK8, timestamp: 2027-01-01T03:50:53.218Z
+lww: {
+    model: $metric
+    property: $count
+    optional: false
+}
+member: system:model-property

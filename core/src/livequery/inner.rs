@@ -44,7 +44,7 @@ impl LiveQueryInner {
     /// Create the shared inner before its resolved selection is installed.
     pub(super) fn new(context: Arc<dyn DynContextInner>, subscription: ReactorSubscription, cache_policy: CachePolicy) -> Self {
         let query_id = proto::QueryId::new();
-        let gap_fetcher: Arc<dyn GapFetcher<Entity>> = Arc::new(QueryGapFetcher::new(Context(context.clone())));
+        let gap_fetcher: Arc<dyn GapFetcher<Entity>> = Arc::new(QueryGapFetcher::for_live_query(Context(context.clone()), cache_policy));
 
         Self {
             query_id,
@@ -187,15 +187,10 @@ impl LiveQueryInner {
         if !self.is_current(version) {
             return;
         }
-        if self.error.with(Option::is_some) {
-            self.error.set_before_notify(None, || {
-                self.initialized_version.fetch_max(version, Ordering::AcqRel);
-                drop(state);
-            });
-        } else {
-            self.initialized_version.fetch_max(version, Ordering::AcqRel);
-            drop(state);
-        }
+        // Local results can arrive after a permanent subscription error for this version.
+        // Only advancing the selection clears that error.
+        self.initialized_version.fetch_max(version, Ordering::AcqRel);
+        drop(state);
         self.initialized_notify.notify_waiters();
     }
 }
@@ -299,6 +294,7 @@ mod tests {
         assert!(futures::poll!(&mut initialized).is_pending());
         assert!(futures::poll!(&mut durable).is_pending());
         query.fail_resolution(1, RetrievalError::AccessDenied(crate::policy::AccessDenied::ByPolicy("denied")));
+        query.0.mark_initialized(1);
         for result in [initialized.await, durable.await, query.wait_initialized().await] {
             assert!(matches!(result, Err(RetrievalError::AccessDenied(crate::policy::AccessDenied::ByPolicy("denied")))));
         }

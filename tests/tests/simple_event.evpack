@@ -1,0 +1,43 @@
+[qE0nDoaAFkPJERo67AxVc_qQkc66U-qOfnJzwV83R90]
+nonce: uLC9ZiMC-0lq8ze5qMtW3tbzGqW67h3O24GnDHrXyrw, timestamp: 2027-01-01T03:50:54.012Z
+lww: { label: "simpleevent", name: "SimpleEvent" }, member: system:model
+
+[_rkLpZvHtokDSKdJdGsiCMt1UIt8QMeUJNfQ7LQF3zY]
+nonce: NDyGLAhypkGPQWDVKfJtutNTmjrLmTqXtYsduBsjn6o, timestamp: 2027-01-01T03:50:54.012Z
+lww: {
+    name: "timestamp"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $simpleevent
+    target_model: none
+}
+member: system:property
+
+[Ypd1SBUS1cZ11VBK8Xh64EPJ4zIrkg8uRySmGvqdUFE]
+nonce: CIyGLGX3qT3EOTmyHzNNjLnQVp9tcIGS8IhVBks9kvc, timestamp: 2027-01-01T03:50:54.012Z
+lww: {
+    model: $simpleevent
+    property: $timestamp
+    optional: false
+}
+member: system:model-property
+
+[SJKq_Q_BghPqVfIoTUw9gQtj4dHLJHyr_SHZtmYaHB4]
+nonce: eVZ1TOeMJTNgKa2pipV7IuPQOkl_kHGpu-ZYSMmGS4w, timestamp: 2027-01-01T03:50:54.012Z
+lww: {
+    name: "data"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $simpleevent
+    target_model: none
+}
+member: system:property
+
+[NcRac6uG1KCjh4RodDAiOFLa10CcsHkEIEbEeo_DLno]
+nonce: erI3Xixad7n1OPSJpOciKFwGy__n0mTtp4pEdiPBJvg, timestamp: 2027-01-01T03:50:54.012Z
+lww: {
+    model: $simpleevent
+    property: $data
+    optional: false
+}
+member: system:model-property

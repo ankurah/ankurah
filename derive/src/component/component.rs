@@ -17,13 +17,6 @@ pub fn component_impl(model: &crate::component::description::ComponentDescriptio
         Err(e) => return e.into_compile_error(),
     };
 
-    // Shared by registration and accessors inside this model's private derive module.
-    let schema = match crate::component::schema::schema_impl(model) {
-        Ok(tokens) => tokens,
-        Err(e) => return e.into_compile_error(),
-    };
-    let validate_mint = model.mint().map(|_| quote! { __ankurah_validate_mint()?; });
-
     let core_impl = model.core_path().map(|core| {
         quote! {
         use #core::schema::{ComponentDescriptorExt as _, StructPropertyExt as _};
@@ -49,14 +42,13 @@ pub fn component_impl(model: &crate::component::description::ComponentDescriptio
 
             fn prepare_fields(
                 &self,
-                epoch: #core::schema::NodeEpoch,
             ) -> Result<
                 impl FnOnce(&#core::entity::LocalTrxEntity) -> Result<(), #core::property::PropertyAccessError>,
                 #core::property::PropertyAccessError,
             > {
                 #(
                     let #prepared_names = __ANKURAH_COMPONENT_PROPERTIES[#active_field_indices]
-                        .prepare::<#active_field_types, _>(epoch, &self.#active_field_names)?;
+                        .prepare::<#active_field_types, _>(&self.#active_field_names)?;
                 )*
                 Ok(move |_entity: &#core::entity::LocalTrxEntity| {
                     #( #prepared_names(_entity)?; )*
@@ -68,19 +60,15 @@ pub fn component_impl(model: &crate::component::description::ComponentDescriptio
     });
 
     quote! {
-        #schema
-
         impl #core_types::BaseComponent for #name {
             fn descriptor() -> &'static #core_types::ComponentStructDescriptor { &__ANKURAH_COMPONENT_DESCRIPTOR }
 
             fn write_properties(&self, writer: &mut dyn #core_types::PropertyWriter) -> Result<(), #core_types::PropertyError> {
-                #validate_mint
                 #( __ANKURAH_COMPONENT_PROPERTIES[#active_field_indices].write_to(writer, &self.#active_field_names)?; )*
                 Ok(())
             }
 
             fn read_properties(reader: &dyn #core_types::PropertyReader) -> Result<Self, #core_types::PropertyError> {
-                #validate_mint
                 Ok(Self {
                     #( #active_field_names: __ANKURAH_COMPONENT_PROPERTIES[#active_field_indices].read_from(reader)?, )*
                     #( #ephemeral_field_names: ::core::default::Default::default(), )*

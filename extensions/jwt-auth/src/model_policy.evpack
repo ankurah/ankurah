@@ -1,0 +1,143 @@
+[T-Se8IwfFlPS2wiMwDoBoaXjzViBN_-r18wtmqWzUJY]
+nonce: 4bbXf5EPM1RHwzs2u_K-SkuF0HMULcyX6GtpYvHOqsQ, timestamp: 2027-01-01T03:50:53.343Z
+lww: { label: "jwtagent_model_policy", name: "ModelPolicy" }, member: system:model
+
+[vLhBkSddFztZWzHNeB_s9EolOln44Q4IoN_MyIKzoJA]
+nonce: 4GzVuxUpqQKoQILzBOigBOdhpu1UIUmmIwK69c4fX7k, timestamp: 2027-01-01T03:50:53.343Z
+lww: {
+    name: "label"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_model_policy
+    target_model: none
+}
+member: system:property
+
+[BD9ajQJ3X73Gxb3ygAHtZJjHJaGwd9AgNk-I_i7JpTY]
+nonce: tTyah2knBVWqNGX_WRBBbBA_NSQnq8Km9eNxt497Ob0, timestamp: 2027-01-01T03:50:53.343Z
+lww: {
+    model: $jwtagent_model_policy
+    property: $label
+    optional: false
+}
+member: system:model-property
+
+[wLCIraUOdjwtJbJ-nOcdjOVK55Z72gpiyekItvEmN6I]
+nonce: dpjuVlxLePfSfE-c1k6PTSyKaNePyxtXIOxgL2ZarTQ, timestamp: 2027-01-01T03:50:53.343Z
+lww: {
+    name: "model"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_model_policy
+    target_model: none
+}
+member: system:property
+
+[zjqIe_yma--i-KhCgO0gbMciv2Le5DY0q66AUNRQF-w]
+nonce: LYbwilZS_LDi1auf_tyKNffdTL9XMH3zzColzJ0Yuqk, timestamp: 2027-01-01T03:50:53.343Z
+lww: {
+    model: $jwtagent_model_policy
+    property: $model
+    optional: false
+}
+member: system:model-property
+
+[-1VD-1-pd5_O0sVxYm-mh-rn-8YNyHcLLzmr1O5_jBY]
+nonce: 7A4P9f7T7j9ZQmHEaJ5MDTGNU8D1VRNe3Z7lTBUxckQ, timestamp: 2027-01-01T03:50:53.343Z
+lww: {
+    name: "read"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $jwtagent_model_policy
+    target_model: none
+}
+member: system:property
+
+[gFCwCZ6wCZsm9y07mNJ6BVOrPyC0NNdsxEuaHmCVMn4]
+nonce: ug3r5UeLx-MzuVCWWzNyvmgX7ZEwFY2aVOd3h7iyYHc, timestamp: 2027-01-01T03:50:53.343Z
+lww: {
+    model: $jwtagent_model_policy
+    property: $read
+    optional: true
+}
+member: system:model-property
+
+[VOFdQaF5lZGiVxwT6kxalPKzdAqX9v7rC6jo3HaQs34]
+nonce: 2ybGTkFtPQK7LaIqr6VwO7nktp1idD3f7yZVSgoSfmI, timestamp: 2027-01-01T03:50:53.343Z
+lww: {
+    name: "retrieve"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $jwtagent_model_policy
+    target_model: none
+}
+member: system:property
+
+[Qx69Wq7eYFqABM3_aUVM-6ODW_Kp6COHWOCg5SshpJg]
+nonce: UvWIgWz2Z5zmWFQ66fxY3ZQLDk1yD1IocCrEmDNOBio, timestamp: 2027-01-01T03:50:53.344Z
+lww: {
+    model: $jwtagent_model_policy
+    property: $retrieve
+    optional: true
+}
+member: system:model-property
+
+[Pey9pwWXrk2r6VsWzQrB-GvTPuJnbB8KnchiV1Lgk90]
+nonce: HjedtVIhiszqo2nENodTCU-TrgPGAma5uoldbP4qZeo, timestamp: 2027-01-01T03:50:53.344Z
+lww: {
+    name: "write"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $jwtagent_model_policy
+    target_model: none
+}
+member: system:property
+
+[jZH8H2dHGwp-8vbWgHR0LkdEDmTPGJtAX_v_hMznZPs]
+nonce: GpwrXVcrojtahY6T1n0T-6fvqktgLDpVLBr7OxKBRz4, timestamp: 2027-01-01T03:50:53.344Z
+lww: {
+    model: $jwtagent_model_policy
+    property: $write
+    optional: true
+}
+member: system:model-property
+
+[Siw6otaDw6N_5lDBEyQ0Iye6qHbwPJaMw2S-9zyuAwg]
+nonce: XpYwj-S6eD-PaWSRJEtTd0mvQZIHTkRtaFRZDvz7lSA, timestamp: 2027-01-01T03:50:53.344Z
+lww: {
+    name: "scope_count"
+    backend: "lww"
+    value_type: "i32"
+    minted_for: $jwtagent_model_policy
+    target_model: none
+}
+member: system:property
+
+[MiXzuvUBNXX6c6ZmgmZ7RgD75iZkgebe4t3gf25JsGQ]
+nonce: tPMxST6t98X-eiOGsJ_h034bI5nFDHcdr7v2pPHl_T0, timestamp: 2027-01-01T03:50:53.344Z
+lww: {
+    model: $jwtagent_model_policy
+    property: $scope_count
+    optional: false
+}
+member: system:model-property
+
+[Y9U4gGxwA7SdZuEq3vbwIanuBvhg5_TALRZcXzvW0sE]
+nonce: doC2zJ_zi_txyugf8wbppfJZwAKQQ5EbN8Y_gOuaV6k, timestamp: 2027-01-01T03:50:53.344Z
+lww: {
+    name: "status"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_model_policy
+    target_model: none
+}
+member: system:property
+
+[HptGElBAuSggOqcK1TuiQ3PG1ORdIplbxQFBCa1Ojf0]
+nonce: o2nR0dPHFDdLmG9LdihaDCxLE2olabYovUQWR81UxOE, timestamp: 2027-01-01T03:50:53.344Z
+lww: {
+    model: $jwtagent_model_policy
+    property: $status
+    optional: false
+}
+member: system:model-property

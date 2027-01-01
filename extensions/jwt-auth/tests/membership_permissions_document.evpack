@@ -1,0 +1,23 @@
+[_GXhMjK4BwbsQMeBHGOO7PTexmbeTAJq_mtU4k5UYsY]
+nonce: o3xrZZEXNJDSKYLNzMGRFNS7bHuSEJT3kX2eDSgBLLA, timestamp: 2027-01-01T03:50:53.424Z
+lww: { label: "document", name: "Document" }, member: system:model
+
+[KvKGROanZzsDQljC9DfBVjE3P8yEUIZNNo2odP1ZV7U]
+nonce: X5MMdAAICnGfw20TJpXWKCq8yTKLUBfcJiUUj9GA83w, timestamp: 2027-01-01T03:50:53.424Z
+lww: {
+    name: "owner"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $document
+    target_model: none
+}
+member: system:property
+
+[G9ZNlZk_dxqRbYnxC2WoHDi93b_ZQIZXE5MyJ6pWG5E]
+nonce: _KJAeiWcLUXp3KTNPkhT5a3wW3tuaXmRJZeBK62E2UM, timestamp: 2027-01-01T03:50:53.425Z
+lww: {
+    model: $document
+    property: $owner
+    optional: false
+}
+member: system:model-property

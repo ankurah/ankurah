@@ -1,0 +1,23 @@
+[Pg_mADZm4XhKogLelC8r8RBuE-qpoRv5Wco8Lsi6xXg]
+nonce: vJGb1OreS2uRd6_TGe1naP4Z1Q7DKXH9ay_zw18Wx_A, timestamp: 2027-01-01T03:50:54.207Z
+lww: { label: "descref", name: "DescRef" }, member: system:model
+
+[6abiX8tuGxfAyxgFnR_ve8liNEX8Jwu5wO0C-o8wRyE]
+nonce: iV4mOB_ij3lYTIINzKEshWJGBvh2qSbBJPgUBSt6GcE, timestamp: 2027-01-01T03:50:54.207Z
+lww: {
+    name: "artist"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $descref
+    target_model: none
+}
+member: system:property
+
+[Ix-e2QXDZP6q_A_7ga69w_MaVLwX6fua0j6kn1MIIqY]
+nonce: YaquoFoZeAN3RA8s284jxGILG7GmSBvH8ZlW3PBdGtk, timestamp: 2027-01-01T03:50:54.207Z
+lww: {
+    model: $descref
+    property: $artist
+    optional: false
+}
+member: system:model-property

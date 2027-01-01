@@ -1,0 +1,43 @@
+[a08wLLBC7_hF_2URVB5BEAjaAF6G3-l0JFZFa6YjRVw]
+nonce: FoCLxnFCN6AiGc07VGM9Ausz_IuGRx6BX1oA1Y_IV84, timestamp: 2027-01-01T03:50:54.258Z
+lww: { label: "book", name: "Book" }, member: system:model
+
+[PQ2VjxtHSelVfgHPZfFoQiEOAl43mh2eDNUVuILkW_A]
+nonce: h6mXU-xzvRrVMsRTYV6BNgfFaHZV8r3t0InjZk5BvUY, timestamp: 2027-01-01T03:50:54.259Z
+lww: {
+    name: "name"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $book
+    target_model: none
+}
+member: system:property
+
+[FdKbTih6AIRmr4awXZpgTZgwPHh05r_8sKUQC0Ak-jU]
+nonce: 1eoXNuBXBx43JjfZd7ZSn0OBZ15ZS3AuH7a_2pNpxtc, timestamp: 2027-01-01T03:50:54.259Z
+lww: {
+    model: $book
+    property: $name
+    optional: false
+}
+member: system:model-property
+
+[gW53vwzEkikFEXu5G1nzUdBHIOhjXpd0VhZu7AcWZO0]
+nonce: XSXIeUL4GZbBodm002Zn0ctf4yotue2XFgTkOfT5fBY, timestamp: 2027-01-01T03:50:54.259Z
+lww: {
+    name: "year"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $book
+    target_model: none
+}
+member: system:property
+
+[6TCdDKr4XAWiYewp9hdY4wLApSce0LMu-qBd7MjVGfg]
+nonce: 5HmrUy50DzPGXhqNHT9Q8VGZDHFcg6BSVAiDcXzpglw, timestamp: 2027-01-01T03:50:54.259Z
+lww: {
+    model: $book
+    property: $year
+    optional: false
+}
+member: system:model-property

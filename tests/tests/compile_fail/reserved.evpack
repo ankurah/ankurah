@@ -1,0 +1,23 @@
+[Q0bwR1Mh2ItmbrWuuXITH4yU78eYVrTfVuVlLotkGk0]
+nonce: 2VAc1Z3LUDL_BHn-GSt7b-WG1Cj8qVNnk-WaAC6vHg8, timestamp: 2027-01-01T03:55:02.246Z
+lww: { label: "_ankurah_evil", name: "Reserved" }, member: system:model
+
+[WTrId2RKB7G0Hczs6-tUNYVxBh5OtQ05fl3XBXBJXhU]
+nonce: kVwY6W-YyNqWWw6VOcA_XI-Gazgs7ZXsCnDbwXHHk9Y, timestamp: 2027-01-01T03:55:02.246Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $_ankurah_evil
+    target_model: none
+}
+member: system:property
+
+[M_o-QX1svEsIq1aTQJmpQuXWpW-3qHizW2N7V3Ris8U]
+nonce: yrbwFyvNhKOy1ROKutg46ecDrYO3K-Mnf0UULYDZnaE, timestamp: 2027-01-01T03:55:02.246Z
+lww: {
+    model: $_ankurah_evil
+    property: $name
+    optional: false
+}
+member: system:model-property

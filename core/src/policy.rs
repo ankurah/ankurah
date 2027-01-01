@@ -52,10 +52,7 @@ impl From<AccessDenied> for wasm_bindgen::JsValue {
 
 impl AccessDenied {}
 
-// The registration plan vocabulary (RegistrationPlan and friends) lives
-// with its builder in crate::schema::registration and is re-exported here
-// because it is part of this trait's surface.
-pub use crate::schema::registration::{PlannedModelPropertyMembership, PlannedUpdate, RegistrationPlan};
+pub use crate::schema::mint::{MintDefinitions, PlannedModelPropertyMembership};
 
 /// PolicyAgents control access to resources, by:
 /// - signing requests which are sent to other nodes - this may come in the form of a bearer token, or a signature, or some other arbitrary method of authentication as defined by the PolicyAgent
@@ -72,12 +69,22 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
     /// This will typically represent a user or service account.
     type ContextData: ContextData;
 
-    /// Initialize policy after the catalog loads, before ordinary contexts are issued.
+    /// Initialize policy after the local catalog loads, before ordinary contexts are issued.
     /// Load existing policy; installing or updating shared policy is a separate bootstrap operation.
     /// Bootstrap work must not wait for the node to finish this startup step.
     async fn start<SE: StorageEngine + Send + Sync + 'static>(&self, _node: WeakNode<SE, Self>) -> anyhow::Result<()> { Ok(()) }
 
-    /// Load policy bindings for a registered model before synchronous access checks.
+    /// Wait for the initial local policy snapshot, even when no peer is connected.
+    /// An empty snapshot must still complete. Access checks decide what it permits.
+    async fn wait_local_policy(&self) {}
+
+    /// Wait for local policy unless this component is needed to load it.
+    async fn wait_local_policy_for(&self, _model: proto::ComponentId) { self.wait_local_policy().await; }
+
+    /// Can the current policy filter this component without asynchronous preflight?
+    fn policy_loaded(&self, _model: proto::ComponentId) -> bool { false }
+
+    /// Load policy bindings for a component before synchronous access checks.
     /// This prepares policy data; it neither resolves names nor grants access.
     async fn preflight<SE: StorageEngine + Send + Sync + 'static>(
         &self,
@@ -112,26 +119,14 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
         Self: Sized,
         A: Iterable<proto::AuthData> + Send + Sync;
 
-    /// Authorize the complete registration plan; the executor commits privileged.
-    fn check_schema_registration<SE: StorageEngine>(
-        &self,
-        _node: &Node<SE, Self>,
-        _cdata: &Self::ContextData,
-        _plan: &RegistrationPlan,
-    ) -> Result<(), AccessDenied> {
-        Ok(())
-    }
-
-    /// Stage policy bindings alongside an authorized schema registration, before its transaction commits.
-    /// Local installation of build-supplied definitions also calls this hook, without
-    /// `check_schema_registration`. Its writes commit atomically with those definitions.
+    /// Author policy bindings in the same local transaction as newly installed mint definitions.
     /// Receiving replicated events does not run this hook.
     /// The executor retains any returned authoring guard through the commit.
-    async fn schema_registered<SE: StorageEngine + Send + Sync + 'static>(
+    async fn installing_mint<SE: StorageEngine + Send + Sync + 'static>(
         &self,
         _node: &Node<SE, Self>,
         _transaction: &Transaction,
-        _plan: &RegistrationPlan,
+        _plan: &MintDefinitions,
     ) -> anyhow::Result<Option<tokio::sync::OwnedMutexGuard<()>>> {
         Ok(None)
     }
@@ -231,6 +226,8 @@ impl PermissiveAgent {
 #[async_trait]
 impl PolicyAgent for PermissiveAgent {
     type ContextData = &'static DefaultContext;
+
+    fn policy_loaded(&self, _model: proto::ComponentId) -> bool { true }
 
     /// Create relevant auth data for a given request
     fn sign_request<SE: StorageEngine, C>(

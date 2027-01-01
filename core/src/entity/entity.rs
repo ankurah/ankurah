@@ -87,9 +87,7 @@ impl Entity {
     /// Read the entity, one component or a tuple of views through the supplied context.
     /// References on each view use that same context.
     ///
-    /// A missing component returns `MissingComponent`. Casting does not register components.
-    /// If a binding is missing at this entity's epoch, the cast returns `UnboundDeclaration`.
-    /// Use a query or `Context::resolve_model_id` to bind it first. A rolled-back creation
+    /// A missing component returns `MissingComponent`. A rolled-back creation
     /// returns a `TransactionClosed` property error.
     pub fn cast<V: Views>(&self, context: &Context) -> Result<V, RetrievalError> {
         V::views_of(EntityAndContext::new(self.clone(), context.clone()))

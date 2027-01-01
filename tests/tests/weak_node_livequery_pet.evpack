@@ -1,0 +1,23 @@
+[oprq3O-KYOIduy0UGbRzy_iTxjzvesXdrRgszG_NpKU]
+nonce: 1TkBIz49tT7ZGm0tKgfAL4tLKsWLfrkLVOgpM33MMLs, timestamp: 2027-01-01T03:50:54.476Z
+lww: { label: "pet", name: "Pet" }, member: system:model
+
+[qT3pG3KFb_LaVobAusAf3scHicPCgl1KOaGnExV878U]
+nonce: oNYMzij3e3lidxPVytIW9fmFYjdriC0SxObewEXrSF8, timestamp: 2027-01-01T03:50:54.476Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $pet
+    target_model: none
+}
+member: system:property
+
+[yXcnFXApPcVfYRSvHR5dm2VUOPQRERjFfhodCosFlZ8]
+nonce: DjlIwgMdCAgZjZcqPsvBFnKh5RXEA4s4tfJKsiqbYcg, timestamp: 2027-01-01T03:50:54.476Z
+lww: {
+    model: $pet
+    property: $name
+    optional: false
+}
+member: system:model-property

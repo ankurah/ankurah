@@ -1,0 +1,83 @@
+[P4AaNcZIbXeeo8abcRjqkvkManZHfUFO4TIV5HcbbN0]
+nonce: 6-AnQVLEVh1TM7f94U60nkT-t_g0G3J0yNYNUGJqSzk, timestamp: 2027-01-01T03:50:53.389Z
+lww: { label: "jwtagent_claim_parameter", name: "ClaimParameter" }, member: system:model
+
+[jzx-JIjkqMWeQZw1tZ2Qo3-_3lzUL2JT3VFxdmirMq8]
+nonce: cscnnIICXJcARes3Rln0G47U0lAL1GpZ6qeYGgh4_pw, timestamp: 2027-01-01T03:50:53.389Z
+lww: {
+    name: "scope"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $jwtagent_claim_parameter
+    target_model: none
+}
+member: system:property
+
+[ksB8kiPx1uP1XWksHuBIygse8cVfoTDUHngmPtX-Jwo]
+nonce: fc7Brbc40tvGcgHE6lmZGM25PUyq0oYf8QOApPc0yaA, timestamp: 2027-01-01T03:50:53.389Z
+lww: {
+    model: $jwtagent_claim_parameter
+    property: $scope
+    optional: false
+}
+member: system:model-property
+
+[RVBW_QXrZuYI7JBqYUJe3OOs9gfqTUGey6f-BBzr1I4]
+nonce: Bl88bCHT3UTQxbUN6APCONKFu-Z5bb23-5Ykv1B0C-k, timestamp: 2027-01-01T03:50:53.389Z
+lww: {
+    name: "position"
+    backend: "lww"
+    value_type: "i32"
+    minted_for: $jwtagent_claim_parameter
+    target_model: none
+}
+member: system:property
+
+[J0vIJvm0zLfklEyuozztzItFlb8a9SSUFq8saMEMzj0]
+nonce: 5_b0F5NNxjR-NpiegxZDb0GAKCJ5sAXct2Eis_O6bYw, timestamp: 2027-01-01T03:50:53.389Z
+lww: {
+    model: $jwtagent_claim_parameter
+    property: $position
+    optional: false
+}
+member: system:model-property
+
+[AoGRgSbErzYwdiEdKEDgKk-tVPIODg_SaMRhnTX23GI]
+nonce: uA5bIO7dQ33LskiBVkpazswGNdwWs9EMpIwbcjAzEuQ, timestamp: 2027-01-01T03:50:53.389Z
+lww: {
+    name: "variable"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_claim_parameter
+    target_model: none
+}
+member: system:property
+
+[Zss-i1Wvira2ZcKF1NrTp4KuJwg-MovTR-CVUTUthCI]
+nonce: 4flXUy0mTEwDEHRQzAMb_3IiLotnCNu5KpWht-Tr3pE, timestamp: 2027-01-01T03:50:53.389Z
+lww: {
+    model: $jwtagent_claim_parameter
+    property: $variable
+    optional: false
+}
+member: system:model-property
+
+[kCzUz7HC6txJEaRKem9VZrHx86COiENOtL7SSYCG_9I]
+nonce: 8ikJN_j54zMLqykYtMwosACGMA2S9IhNvLyPcgvBeiA, timestamp: 2027-01-01T03:50:53.389Z
+lww: {
+    name: "value_type"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_claim_parameter
+    target_model: none
+}
+member: system:property
+
+[sHiFrI_g_daI3ySk1J5ZOtCUQ8ANEkwlUSR1RYoUsks]
+nonce: 8pZ9El6NTD-U5yEMiNsTlr-3uHP71-loCTP7uXKIRTI, timestamp: 2027-01-01T03:50:53.389Z
+lww: {
+    model: $jwtagent_claim_parameter
+    property: $value_type
+    optional: true
+}
+member: system:model-property

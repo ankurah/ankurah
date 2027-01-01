@@ -1,0 +1,63 @@
+[S28mItqo49k6aNrgigl-ZcGTZKSP5ZkuF18ajk0kNTk]
+nonce: wA4Ksn0rk6E1iV6K-2HELRJBOJyCcW3H8J13Cf9u4n4, timestamp: 2027-01-01T03:50:53.620Z
+lww: { label: "logevent", name: "LogEvent" }, member: system:model
+
+[5t4erlc81mA6anCmRE2ByqTXihjwNvi2xN2DrZBbkL4]
+nonce: gkbjwFx8VGHLSRCM3JDcVth-dlbpRA4UAjGutzZUtck, timestamp: 2027-01-01T03:50:53.620Z
+lww: {
+    name: "category"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $logevent
+    target_model: none
+}
+member: system:property
+
+[NJXmLDcaZyL_mfKwTGCVHswKF8FRfHSO3war75U2VbE]
+nonce: 7U_Z6TA41Vllxs4YKo8AhMwWtYkfx0AlxyIewFkcsNo, timestamp: 2027-01-01T03:50:53.620Z
+lww: {
+    model: $logevent
+    property: $category
+    optional: false
+}
+member: system:model-property
+
+[HclWNqsMPtlMcAR8BxyQfOeO2QX_OypfdZ9NFcd3coQ]
+nonce: BXlV0zjD3XqvVkQx1uBEo2r9BKrDxeF8sb55QfDAV5c, timestamp: 2027-01-01T03:50:53.620Z
+lww: {
+    name: "timestamp"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $logevent
+    target_model: none
+}
+member: system:property
+
+[nocFSrlrJuJ3qTBIqw4QV_k4WK3xOO4ClHbxmaY3iJE]
+nonce: w_vA84afC8URzpuupYzFxoJ7CR21QrY_JgpEHD20q-8, timestamp: 2027-01-01T03:50:53.620Z
+lww: {
+    model: $logevent
+    property: $timestamp
+    optional: false
+}
+member: system:model-property
+
+[lL5_Cmu8p23f32SBrdlrfZ8cvlA5TA4zxnKRqLejyAk]
+nonce: PaJk-hmewuLhFMVrnx2mLO7OBa-pEza3ZZPtkuezzVc, timestamp: 2027-01-01T03:50:53.620Z
+lww: {
+    name: "level"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $logevent
+    target_model: none
+}
+member: system:property
+
+[vzttWyQ18y0GSp0Hnr14Ja98SBXfW1jdYejPuRlaxm4]
+nonce: ewET8QmiZefPtMan2ggxg61mXnP6G0R9m7iW7xXPjT0, timestamp: 2027-01-01T03:50:53.620Z
+lww: {
+    model: $logevent
+    property: $level
+    optional: false
+}
+member: system:model-property

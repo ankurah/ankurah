@@ -68,6 +68,10 @@
 //!
 //! ## Component views
 //!
+//! Each derived Component uses a mint file beside its Rust source. For example,
+//! `Artist` uses `artist.evpack` unless `#[component(mint = "...")]` selects another path.
+//! Commit the file with the component so every node uses the same identities.
+//!
 //! With the default features, `#[derive(Component)]` on `Artist` generates both kinds of views.
 //!
 //! - `core` generates `ArtistView` and `ArtistMut` for queries and transactions.
@@ -202,7 +206,7 @@ pub use ankurah_core::{
     entity::{Entity, EntityMutable, EntitySnapshot, EntityView},
     error,
     livequery::LiveQuery,
-    node::{CachePolicy, MatchArgs, Node, NodeState},
+    node::{CachePolicy, FetchArgs, Node, NodeState, QueryArgs, ReadPolicy},
     policy::{self, PermissiveAgent},
     property::{self, ActiveValueRegistry, ActiveValues, BuiltinActiveValue, LWWValue},
     query_value::QueryValue,

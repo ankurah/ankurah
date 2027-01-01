@@ -1,0 +1,23 @@
+[D-DmLm-8mpuGvKgf79AFKvAp9998QgxEW4Jtd_6Y4Uo]
+nonce: qHr-fmY_bNqKndls67q-uApqhDp0yH0fFm_JT_j_T_A, timestamp: 2027-01-01T03:50:53.403Z
+lww: { label: "jwtagent_verification_key", name: "JwtVerificationKey" }, member: system:model
+
+[wWntEnX5AQaTe56PXu8jz1Zku3RaNjuDua2ChVURu1Y]
+nonce: xUUIlc2o7R0QPtAa_RCHuFFPbCp0Tn3Lq3Te42EMFSg, timestamp: 2027-01-01T03:50:53.403Z
+lww: {
+    name: "public_key_pem"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_verification_key
+    target_model: none
+}
+member: system:property
+
+[l0fOjiV3W4rBbi1x7XwAr6ZMC5b1HxO7nJe_HUwzbV4]
+nonce: QSr6rP2U5Ju1SPVY-FG5N1DxggpdbhSocsM_zWCPqdk, timestamp: 2027-01-01T03:50:53.403Z
+lww: {
+    model: $jwtagent_verification_key
+    property: $public_key_pem
+    optional: false
+}
+member: system:model-property

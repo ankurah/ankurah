@@ -9,7 +9,6 @@
 
 mod common;
 
-use ankurah::core::schema::ComponentDescriptorExt;
 use ankurah::{BaseComponent, Component, Node, Ref};
 use ankurah_jwt_auth::{JwtAgent, JwtClaims, JwtContext, JwtKeys, PolicyConfig};
 use ankurah_storage_sled::SledStorageEngine;
@@ -116,7 +115,7 @@ async fn ref_scope_rule_receives_live_updates() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn first_use_fetch_registers_schema_without_granting_write_access() -> anyhow::Result<()> {
+async fn first_use_fetch_installs_mint_without_granting_write_access() -> anyhow::Result<()> {
     let keys = common::test_keys();
     let agent = JwtAgent::new_ephemeral();
     agent.update_config(serde_json::from_str::<PolicyConfig>(CONFIG_JSON)?);
@@ -134,14 +133,13 @@ async fn first_use_fetch_registers_schema_without_granting_write_access() -> any
     let token = keys.sign(&member_claims, Duration::from_hours(1))?;
     let member_ctx = node.context_async(JwtContext::from_claims(member_claims, token)).await?;
 
-    let epoch = node.epoch();
-    assert!(ScopeItem::descriptor().bind_local(&node.catalog, epoch).is_err());
+    assert!(node.catalog.model_by_label(ScopeItem::descriptor().label)?.is_none());
     assert!(member_ctx.fetch::<ScopeItem>("label = 'x'").await?.is_empty());
-    assert!(ScopeItem::descriptor().bind_local(&node.catalog, epoch).is_ok());
+    assert!(node.catalog.model_by_label(ScopeItem::descriptor().label)?.is_some());
     let transaction = member_ctx.begin();
     assert!(
         transaction.create(&ScopeItem { owner: ankurah::proto::EntityId::random().into(), label: "x".into() }).await.is_err(),
-        "schema registration does not grant CRUD permissions"
+        "installing a mint does not grant CRUD permissions"
     );
 
     Ok(())
@@ -168,7 +166,7 @@ async fn first_use_live_query_grants_nothing_for_an_invalid_scope_claim() -> any
     let token = keys.sign(&member_claims, Duration::from_hours(1))?;
     let member_ctx = node.context_async(JwtContext::from_claims(member_claims, token)).await?;
 
-    assert!(ScopeItem::descriptor().bind_local(&node.catalog, node.epoch()).is_err());
+    assert!(node.catalog.model_by_label(ScopeItem::descriptor().label)?.is_none());
     let query = member_ctx.query::<ScopeItem>("label = 'x'")?;
     query.wait_initialized().await?;
 

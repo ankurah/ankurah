@@ -21,11 +21,13 @@ pub struct AgentState {
     pub(crate) config_loaded: bool,
     pub(crate) policy: Option<Arc<BoundPolicy>>,
     pub(crate) policy_models: BTreeSet<ComponentId>,
+    /// The first local snapshot has been evaluated, even if no policy was usable.
+    pub(crate) local_loaded: bool,
 }
 
 impl AgentState {
     pub(crate) fn new(config: PolicyConfig, keys: Option<JwtKeys>, config_loaded: bool) -> Self {
-        Self { config: Arc::new(config), keys, config_loaded, policy: None, policy_models: BTreeSet::new() }
+        Self { config: Arc::new(config), keys, config_loaded, policy: None, policy_models: graph::policy_models(), local_loaded: false }
     }
 
     pub(crate) fn ready(&self) -> bool { self.config_loaded && self.keys.is_some() }
@@ -39,22 +41,9 @@ pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>
 ) {
     let initialize = async {
         let owner = node.upgrade().ok_or(ankurah_core::error::NodeDropped)?;
-        let catalog = owner.catalog.clone();
-        let epoch = owner.epoch();
-        let changed = Mut::new(());
-        let subscription = owner.catalog.subscribe_changes({
-            let changed = changed.clone();
-            move || changed.set(())
-        });
-        drop(owner);
-        let models = changed.wait_for(move |_| graph::bind_models(&catalog, epoch).ok()).await;
-        drop(subscription);
-        state.update(|state| state.policy_models = models);
-
-        let owner = node.upgrade().ok_or(ankurah_core::error::NodeDropped)?;
         let queries = Arc::new(PolicyQueries::new(&Context::new_weak(&owner, JwtContext::NoUser))?);
         drop(owner);
-        queries.wait_durable_answered().await?;
+        queries.wait_initialized().await?;
         let refresh = {
             let queries = Arc::downgrade(&queries);
             let state = state.clone();
@@ -77,27 +66,30 @@ pub(crate) async fn start_policy_sync<SE: StorageEngine + Send + Sync + 'static>
                     tracing::debug!("JWT policy graph is not ready: {error}");
                 }
                 // Write only the fields this refresh owns, so a concurrent `set_keys` or `update_config` is not lost.
-                state.update_before_notify(|state| match loaded {
-                    Ok((policy, pem, verify_keys)) => {
-                        let signing_matches = match &state.keys {
-                            Some(JwtKeys::Signing(signing)) => signing.public_key_pem().is_ok_and(|local| local == pem),
-                            _ => false,
-                        };
-                        if !signing_matches {
-                            if matches!(state.keys, Some(JwtKeys::Signing(_))) {
-                                tracing::warn!(
-                                    "JWT signing key does not match the stored verification key; this node now verifies tokens but can no longer sign them"
-                                );
+                state.update_before_notify(|state| {
+                    state.local_loaded = true;
+                    match loaded {
+                        Ok((policy, pem, verify_keys)) => {
+                            let signing_matches = match &state.keys {
+                                Some(JwtKeys::Signing(signing)) => signing.public_key_pem().is_ok_and(|local| local == pem),
+                                _ => false,
+                            };
+                            if !signing_matches {
+                                if matches!(state.keys, Some(JwtKeys::Signing(_))) {
+                                    tracing::warn!(
+                                        "JWT signing key does not match the stored verification key; this node now verifies tokens but can no longer sign them"
+                                    );
+                                }
+                                state.keys = Some(verify_keys);
                             }
-                            state.keys = Some(verify_keys);
+                            state.config = policy.config();
+                            state.policy = Some(Arc::new(policy));
+                            state.config_loaded = true;
                         }
-                        state.config = policy.config();
-                        state.policy = Some(Arc::new(policy));
-                        state.config_loaded = true;
-                    }
-                    Err(_) => {
-                        state.policy = None;
-                        state.config_loaded = false;
+                        Err(_) => {
+                            state.policy = None;
+                            state.config_loaded = false;
+                        }
                     }
                 }, || drop(guard));
             })

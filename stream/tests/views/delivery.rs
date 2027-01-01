@@ -220,10 +220,10 @@ async fn queued_writes_keep_one_live_entity_until_the_last_delivery() -> Result<
     drop((artist, second));
     let lookup = Ref::<Artist>::new(id);
     assert!(lookup.get(&reader).now_or_never().is_none());
-    writer.insert((id, Credit { credited_as: "New".into() })).await?;
+    writer.insert((id, Credit { name: "New".into() })).await?;
     let next = drainer.next().await?.unwrap();
     assert!(!next.has::<Artist>()?);
-    assert_eq!(next.get::<Credit>()?.credited_as, "New");
+    assert_eq!(next.get::<Credit>()?.name, "New");
     drop(next);
     writer.finish().await?;
     assert!(drainer.next().await?.is_none());

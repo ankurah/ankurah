@@ -1,0 +1,63 @@
+[NzJPu1ppP02-JgGeTJbXyD9sPQfMx5ahBzzllvDPQyA]
+nonce: N7IFfIllvbtd5oloBO8cZHSvap29x2ikGCei6-3UeXE, timestamp: 2027-01-01T03:50:54.044Z
+lww: { label: "draft", name: "Draft" }, member: system:model
+
+[VeaXgoHDIE_CGSt9lxAdYVH-kIIvHkrhQ4ojptHRuow]
+nonce: XQgMcF5aZxZQeB1Rr_rxNzogr08sRVEIAiKXSQIE9M8, timestamp: 2027-01-01T03:50:53.108Z
+lww: {
+    name: "project"
+    backend: "lww"
+    value_type: "string"
+    minted_for: zKDitJJv97P6I3UKPd7HYDZqAzzL_qL-qu5BwofSDdE
+    target_model: none
+}
+member: system:property
+
+[MJP9KAkOOWdJe2EjiDMd5gK2HWx0aPlbxAt9GNvqCc8]
+nonce: fp1JTuJc09shURNH4qIFxIkNTCBWQkbhqtpS-nTcKZE, timestamp: 2027-01-01T03:50:54.044Z
+lww: {
+    model: $draft
+    property: $project
+    optional: true
+}
+member: system:model-property
+
+[cz1Wn9-6iPYjXuqFPRm43d62NFo4eXxJVNK_IzY7Wz0]
+nonce: Zby9EFGDOxe7cg4kN1jLbnEkXAPUDsbRQPWMGE-4PvU, timestamp: 2027-01-01T03:50:54.044Z
+lww: {
+    name: "comment"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $draft
+    target_model: none
+}
+member: system:property
+
+[987WxFtVVfhPxGWU0v4OA8ol1NvNqeBRy33ykA8OStU]
+nonce: y9vbIK9uV78LH0H8bOvo8j07RSJxo_YxdBvqZTtxOD0, timestamp: 2027-01-01T03:50:54.044Z
+lww: {
+    model: $draft
+    property: $comment
+    optional: true
+}
+member: system:model-property
+
+[fvIsUxzwQq_INsE2fj6UmriK9yxAFEDAOmW5HVlt3N8]
+nonce: 9mo_aFq1w8NQnAtRpKuE-y2-709ODi_tzL2wGVbtUFg, timestamp: 2027-01-01T03:50:54.044Z
+lww: {
+    name: "text"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $draft
+    target_model: none
+}
+member: system:property
+
+[8j-omYSGmPJwlP_ipLEgcqwMmmIHCZOnU_j0KXygmsY]
+nonce: erKYQijPYvmu1NVsSgxrNxNopCH_fJc7xJX4bVkO-j8, timestamp: 2027-01-01T03:50:54.044Z
+lww: {
+    model: $draft
+    property: $text
+    optional: true
+}
+member: system:model-property

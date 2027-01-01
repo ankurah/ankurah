@@ -91,6 +91,8 @@ async fn heard(writer: Writer, concurrent_query: bool) -> Result<Heard> {
     let watching = ctx_d.query_wait::<Album>("year = '2020'").await?;
     let (changes, _guard) = record(&watching);
 
+    // Keep the writer's local mint installation outside the timed publication window.
+    ctx_w.resolve_model_id::<Album>().await?;
     let create = tokio::spawn(async move {
         let trx = ctx_w.begin();
         let id = trx.create(&Album { name: "the question".into(), year: "2020".into() }).await?.id();

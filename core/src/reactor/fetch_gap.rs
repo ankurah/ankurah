@@ -27,10 +27,19 @@ pub trait GapFetcher<E: AbstractEntity>: Send + Sync + 'static {
 /// Fills query gaps through the same node and live credential source as the query.
 pub struct QueryGapFetcher {
     context: crate::context::Context,
+    read_policy: ReadPolicy,
 }
 
 impl QueryGapFetcher {
-    pub fn new(context: crate::context::Context) -> Self { Self { context } }
+    pub fn new(context: crate::context::Context, read_policy: ReadPolicy) -> Self { Self { context, read_policy } }
+
+    pub(crate) fn for_live_query(context: crate::context::Context, cache_policy: CachePolicy) -> Self {
+        // The peer subscription fills its own gaps, so a local refill needs no extra request.
+        match cache_policy {
+            CachePolicy::Local => Self::new(context, ReadPolicy::LocalOnly),
+            CachePolicy::Durable | CachePolicy::Tracked => Self::new(context, ReadPolicy::Durable),
+        }
+    }
 }
 
 #[async_trait]
@@ -60,7 +69,7 @@ impl GapFetcher<crate::entity::Entity> for QueryGapFetcher {
             }
         };
 
-        self.context.0.fetch_entities(MatchArgs { selection: gap_selection, cache_policy: CachePolicy::Durable }).await
+        self.context.0.fetch_entities(FetchArgs { selection: gap_selection, read_policy: self.read_policy }).await
     }
 }
 

@@ -1,0 +1,43 @@
+[-Cond3PCsLFNFV6pIvOto1Am3x3ewL78AVccqfSh5-c]
+nonce: B-ZET1FeKQsV0T1ijfkvUnLiq3NbyDjwwm2xWHGT3cY, timestamp: 2027-01-01T03:50:54.142Z
+lww: { label: "refpredmessage", name: "RefPredMessage" }, member: system:model
+
+[n1fgtFxrlEhdQ32uQglN8yEt4iDjtOmRoQCLmBgmqaU]
+nonce: bMNT4mSrNeZKtoUsLkLYxXVhl2-RivtqcEbWDRK5BWE, timestamp: 2027-01-01T03:50:54.142Z
+lww: {
+    name: "room"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $refpredmessage
+    target_model: none
+}
+member: system:property
+
+[vS4AA1XkVKITWgbElBV9jDF_K-2z-aMPp6NnsOYG34k]
+nonce: IgGf_-XYGflvi2jqwh9Cw-gTiET3m9-2xMpP7yrybX8, timestamp: 2027-01-01T03:50:54.142Z
+lww: {
+    model: $refpredmessage
+    property: $room
+    optional: false
+}
+member: system:model-property
+
+[H0So4RINwH3Dzf--CIGzDZCEQQme7l7PmEl_tznp-sg]
+nonce: UHVNBhO2ESHJusD6vkhxMVGto8-mp960hKU8TxA9e20, timestamp: 2027-01-01T03:50:54.142Z
+lww: {
+    name: "text"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $refpredmessage
+    target_model: none
+}
+member: system:property
+
+[eSCj1yOgQ4CiPVW2W2wj458XWRYtIi5YAZkuId5tjvQ]
+nonce: g4cWwXKl0jkph0E4wRXgPKnMztgyRsnDYPWBF_mbBQw, timestamp: 2027-01-01T03:50:54.142Z
+lww: {
+    model: $refpredmessage
+    property: $text
+    optional: false
+}
+member: system:model-property

@@ -2,9 +2,9 @@
 
 `evpack mint` creates a component's model, property and membership definitions as
 creation events in an `.evpack` file. Mint a component once and keep the file in
-source control: running the command again creates different entity IDs.
+source control. Running the command again creates different entity IDs.
 
-For example, to mint an `Album` with a required title and an optional year:
+This command mints an `Album` with a required title and an optional year.
 
 ```sh
 cargo run -p ankurah-evpack-cli -- mint \
@@ -14,14 +14,15 @@ cargo run -p ankurah-evpack-cli -- mint \
   --out album.evpack
 ```
 
-The mint path is relative to the Rust source file declaring the component.
-For this example, place `album.evpack` beside that file:
+Every derived `Component` needs a mint. By default the derive looks for the
+snake-case struct name followed by `.evpack` beside the Rust source file.
+For this example, place `album.evpack` beside the file declaring `Album`.
+Use `#[component(mint = "mints/album.evpack")]` to override that relative path.
 
 ```rust
 use ankurah::Component;
 
 #[derive(Component)]
-#[component(mint = "album.evpack")]
 pub struct Album {
     #[active_type(LWW)]
     pub title: String,
@@ -32,7 +33,7 @@ pub struct Album {
 
 Give `--property NAME:BACKEND:VALUE_TYPE[:optional]` once for each field, in
 field order. Property names use the derive's lowercase spelling. The file
-supplies the label and IDs; do not also declare them in Rust attributes.
+supplies the label and IDs. The derive rejects inline labels, IDs and rename hints.
 
 Without `--out`, the command prints the file to standard output. With `--out`,
 it writes a temporary file beside the destination and publishes the completed

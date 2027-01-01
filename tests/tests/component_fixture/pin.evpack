@@ -1,0 +1,23 @@
+[m0uYtmocz5CgV99lMZrXINz9yK6CLA9Ed1TJbqrp4R0]
+nonce: j_GRVH68y6uBWaPJbu-_mXcORO7zhutmkpiJoC9Alm8, timestamp: 2027-01-01T03:50:53.147Z
+lww: { label: "pin", name: "Pin" }, member: system:model
+
+[BgHsdQd5H_RQV1r7z8lDjsQkOHb2T-ywK2qSWo-HwDo]
+nonce: QDY_TAHzwGKpgcrtjci8_fmBFN7ERFntQ4-HLUhTKIQ, timestamp: 2027-01-01T03:50:53.147Z
+lww: {
+    name: "owner"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $pin
+    target_model: none
+}
+member: system:property
+
+[e6GZ0ljm7_0zMcC9g7I3kQ1dczNe7bLjyu7TMdbdeDk]
+nonce: y9-Z1jME6izFYyMyIobbh9VSUG_VDea91XB8O4fKwpk, timestamp: 2027-01-01T03:50:53.147Z
+lww: {
+    model: $pin
+    property: $owner
+    optional: false
+}
+member: system:model-property

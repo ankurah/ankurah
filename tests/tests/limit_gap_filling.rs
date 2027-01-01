@@ -85,7 +85,11 @@ async fn test_inter_node_gap_filling() -> Result<(), Box<dyn std::error::Error +
     let ids = create_albums(&server, 2020..=2025).await?;
 
     let watcher = TestWatcher::changeset();
-    let query = client.query_wait::<Album>(nocache("year >= '2020' ORDER BY year ASC LIMIT 3")?).await?;
+    let query = client.query::<Album>("year >= '2020' ORDER BY year ASC LIMIT 3")?;
+    query.wait_durable_answered().await?;
+    // The peer must supply the replacement through the subscription, even with local caching enabled.
+    let next = ankurah::FetchArgs::local_only(ankurah::selection!("year = '2023'"));
+    assert!(client.fetch::<Album>(next).await?.is_empty());
     let _handle = query.subscribe(&watcher);
 
     // Initial state should have the first 3 albums (2020, 2021, 2022)

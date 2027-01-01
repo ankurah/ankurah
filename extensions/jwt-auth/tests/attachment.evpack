@@ -1,0 +1,23 @@
+[QWPeE9Cm-ZMzARFHAYQCdQJFOVtRDl2qS2pz7iXLVCQ]
+nonce: ku3_eP5QmN_EZM5lg2z5ubVVbLH8y_L29razQh9wXT8, timestamp: 2027-01-01T03:50:53.435Z
+lww: { label: "attachment", name: "Attachment" }, member: system:model
+
+[Sc2gw3oP9eWPabUKWXj438h4iDYVDuZg3KI-R1FEhh4]
+nonce: 4crGI-1ijnjfT9Z0D6Gp_6jPKMiuOFwl6oLaAOKF2jE, timestamp: 2027-01-01T03:50:53.435Z
+lww: {
+    name: "caption"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $attachment
+    target_model: none
+}
+member: system:property
+
+[CqFsBoGbvzkBY35hKDpk0lTsGH_6cWMQJ7x_7cDtdWk]
+nonce: Yv-iotRY8YbkgUdBXiOhbNrpb5ZZIz5lLV6brPk-iP0, timestamp: 2027-01-01T03:50:53.436Z
+lww: {
+    model: $attachment
+    property: $caption
+    optional: true
+}
+member: system:model-property

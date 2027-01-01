@@ -336,24 +336,12 @@ you can also reopen that stream and resolve the slot there.
 When creating a record, Core rejects duplicate components and shared
 property IDs, even if the values agree.
 
-### Components registered at runtime
+### Component identity
 
-The sender and receiver must agree on the entity IDs of each component
-and its stored properties. The mints in the examples supply these IDs.
-When Core assigns them at registration, inserting a Core view automatically
-uses the IDs from the source entity’s node.
-
-For direct inserts or typed reads, call
-`ankurah::core::stream::bindings::<(Album, Artist)>(&ctx).await?`.
-This registers missing definitions through the context. Pass the result
-to `writer.with_bindings(ids.clone())?` or `reader.with_bindings(ids)?`
-before using either one. Include the components you’ll reach through
-references, too.
-
-Independent catalogs can assign different IDs to the same Rust type.
-Use a catalog that knows the sender’s IDs or share a mint. Without an
-ID for a required definition, a typed read or write returns `Error::Unbound`.
-You can still inspect the raw IDs and values without a catalog.
+Share each component’s mint file between the sender and receiver. Readers
+and writers take component and property IDs directly from the compiled
+descriptors. They need no node or catalog. You can also inspect raw IDs and
+values without having the component declarations.
 
 ## Stream to a file or connection
 

@@ -15,7 +15,7 @@
 use ankurah::core::property::backend::{lww::LWWBackend, PropertyBackend};
 use ankurah::core::value::Value;
 use ankurah::proto::{self, Attested};
-use ankurah::Component;
+use ankurah::{BaseComponent, Component};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -76,39 +76,10 @@ fn content_nonce(mint_seq: u64, parts: &[&[u8]]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-/// The deterministic runtime model identity used by forged simulation data.
-pub fn sim_model() -> proto::ComponentId { proto::ComponentId::EntityId(sim_model_id()) }
+/// The simulation and the typed views use the same checked-in definitions.
+pub fn sim_model() -> proto::ComponentId { SimRecord::descriptor().id() }
 
-/// The deterministic model id shared by every simulated node.
-pub fn sim_model_id() -> proto::EntityId { forged_catalog_rows().model }
-
-/// The catalog identity of each simulated property, derived like
-/// [`sim_model_id`].
-pub fn sim_property_id(field: Field) -> proto::EntityId {
-    let rows = forged_catalog_rows();
-    match field {
-        Field::Title => rows.properties[0],
-        Field::Body => rows.properties[1],
-    }
-}
-
-/// The membership identity binding each simulated property to the model,
-/// derived like [`sim_model_id`].
-pub fn sim_membership_id(field: Field) -> proto::EntityId {
-    let rows = forged_catalog_rows();
-    match field {
-        Field::Title => rows.memberships[0],
-        Field::Body => rows.memberships[1],
-    }
-}
-
-/// Deterministic catalog rows planted before the simulated node starts.
-pub fn forged_catalog_rows() -> &'static crate::catalog_forge::ForgedCatalog {
-    static FORGED: std::sync::OnceLock<crate::catalog_forge::ForgedCatalog> = std::sync::OnceLock::new();
-    FORGED.get_or_init(|| {
-        crate::catalog_forge::forge_catalog("simrecord", "SimRecord", &[("title", "lww", "string"), ("body", "lww", "string")], b"sim")
-    })
-}
+pub fn sim_model_id() -> proto::EntityId { *sim_model().as_entity_id().unwrap() }
 
 /// Decode the `(title, body)` LWW field values from a materialized `proto::State`
 /// as a subscriber would read them, for the C5 coherence checks that compare a
@@ -141,10 +112,7 @@ impl Field {
         }
     }
 
-    /// The forged durable identity this field writes under: the same seeded
-    /// id `seed_registered_schema` binds into every node's catalog, so
-    /// harness writes and the compiled binding address one identity.
-    pub fn property_id(self) -> proto::PropertyId { proto::PropertyId::EntityId(sim_property_id(self)) }
+    pub fn property_id(self) -> proto::PropertyId { SimRecord::descriptor().field_by_name(self.name()).unwrap().id }
 }
 
 /// Build the LWW `OperationSet` for setting one field to a value.

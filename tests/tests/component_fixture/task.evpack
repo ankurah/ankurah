@@ -1,0 +1,83 @@
+[zKDitJJv97P6I3UKPd7HYDZqAzzL_qL-qu5BwofSDdE]
+nonce: V4DUb10AekG7RMCFuCyLKsvVNdQPnYqCXOGkEqzcOOk, timestamp: 2027-01-01T03:50:53.107Z
+lww: { label: "task", name: "Task" }, member: system:model
+
+[wAzXjxJrzxskG2fSDa1OplVmHeR7MruuqB_0ySJoEQQ]
+nonce: k5bjIf5KDkpQ_JhA3o8dHbTzmhAi9baVsVijYMar8mE, timestamp: 2027-01-01T03:50:53.107Z
+lww: {
+    name: "status"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $task
+    target_model: none
+}
+member: system:property
+
+[4XxWZPAXmgYzVwCqPafzNhi4ev5a0XROyoQo0G3_cpw]
+nonce: e0OtuXQ-LO27I8Fl3FGQ5Q5DIUlmOeSnoR1Ql45aCfg, timestamp: 2027-01-01T03:50:53.107Z
+lww: {
+    model: $task
+    property: $status
+    optional: false
+}
+member: system:model-property
+
+[_hXbsMNaVkun1z_cCWyhRCepqZOsrjMigGx3gFYKe58]
+nonce: 004oqQQRYTUprx5ToUb4F3HVbsofgIqD1KisBrMyCd4, timestamp: 2027-01-01T03:50:53.107Z
+lww: {
+    name: "title"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $task
+    target_model: none
+}
+member: system:property
+
+[lbM2cSyFA5c48-RWPcOUnR2pyw1U2wyLTBFjzIEEiJQ]
+nonce: lUmGR9bYMjS_2EiIDkXpbykU9D75nH5BMTIvEROVw3Y, timestamp: 2027-01-01T03:50:53.108Z
+lww: {
+    model: $task
+    property: $title
+    optional: false
+}
+member: system:model-property
+
+[VeaXgoHDIE_CGSt9lxAdYVH-kIIvHkrhQ4ojptHRuow]
+nonce: XQgMcF5aZxZQeB1Rr_rxNzogr08sRVEIAiKXSQIE9M8, timestamp: 2027-01-01T03:50:53.108Z
+lww: {
+    name: "project"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $task
+    target_model: none
+}
+member: system:property
+
+[4F0J98rKmW6BHbjHZsnTZe2GGPVGAf0_KGSJS7FxEHA]
+nonce: zJA7Fp3ASp6habMjqNYAtf1qE7ed1cuisATWCMhXGKc, timestamp: 2027-01-01T03:50:53.108Z
+lww: {
+    model: $task
+    property: $project
+    optional: false
+}
+member: system:model-property
+
+[Hoan_nhUMN1yci-B99Cf4rUAC7cQRR8_0qYtDBuGESo]
+nonce: PMGeJMlBa4MaPQJuMdhV15wbKZw26ILoQabIK5_v-Hc, timestamp: 2027-01-01T03:50:53.108Z
+lww: {
+    name: "note"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $task
+    target_model: none
+}
+member: system:property
+
+[vci3YmYno8dHxEa-D5JlQwStShozNVvYkkqL6ObxrS8]
+nonce: yBH0nppE4JqMISHBYYhqArFvkxNwBG28W3qKAZRuvPI, timestamp: 2027-01-01T03:50:53.108Z
+lww: {
+    model: $task
+    property: $note
+    optional: false
+}
+member: system:model-property

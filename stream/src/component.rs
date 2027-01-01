@@ -1,4 +1,4 @@
-use crate::{Bindings, EntityView, Error};
+use crate::{EntityView, Error};
 use ankurah_core_types::{
     BaseComponent, ComponentSet, ComponentStructDescriptor, EntityId, Property, PropertyError, PropertyReader, PropertyWriter,
     StructProperty, Value, ValueType,
@@ -54,26 +54,26 @@ impl<C: BaseComponent> IntoComponentTuple<(C,)> for C {
 pub(crate) mod sealed {
     use super::*;
     pub trait Sealed: ComponentSet<Tuple = Self> {
-        fn collect(&self, bindings: &Bindings, out: &mut Vec<ComponentData>) -> Result<(), Error>;
-        fn names(bindings: &Bindings, out: &mut Vec<EntityId>) -> Result<(), Error>;
+        fn collect(&self, out: &mut Vec<ComponentData>) -> Result<(), Error>;
+        fn names(out: &mut Vec<EntityId>) -> Result<(), Error>;
         fn read(entity: &EntityView) -> Result<Self, Error>;
     }
 }
 impl sealed::Sealed for () {
-    fn collect(&self, _: &Bindings, _: &mut Vec<ComponentData>) -> Result<(), Error> { Ok(()) }
-    fn names(_: &Bindings, _: &mut Vec<EntityId>) -> Result<(), Error> { Ok(()) }
+    fn collect(&self, _: &mut Vec<ComponentData>) -> Result<(), Error> { Ok(()) }
+    fn names(_: &mut Vec<EntityId>) -> Result<(), Error> { Ok(()) }
     fn read(_: &EntityView) -> Result<Self, Error> { Ok(()) }
 }
 macro_rules! tuples {
     ($($name:ident),+) => {
         impl<$($name: BaseComponent),+> sealed::Sealed for ($($name,)+) {
             #[allow(non_snake_case)]
-            fn collect(&self, bindings: &Bindings, out: &mut Vec<ComponentData>) -> Result<(), Error> {
+            fn collect(&self, out: &mut Vec<ComponentData>) -> Result<(), Error> {
                 let ($($name,)+) = self;
-                $(out.push(collect(bindings, $name)?);)+
+                $(out.push(collect($name)?);)+
                 Ok(())
             }
-            fn names(bindings: &Bindings, out: &mut Vec<EntityId>) -> Result<(), Error> { $(out.push(bindings.component_id($name::descriptor())?);)+ Ok(()) }
+            fn names(out: &mut Vec<EntityId>) -> Result<(), Error> { $(out.push(component_id($name::descriptor())?);)+ Ok(()) }
             fn read(entity: &EntityView) -> Result<Self, Error> {
                 Ok(($(read_component::<$name>(entity)?,)+))
             }
@@ -93,48 +93,58 @@ tuples!(A, B, C, D, E, F, G, H, I, J);
 tuples!(A, B, C, D, E, F, G, H, I, J, K);
 tuples!(A, B, C, D, E, F, G, H, I, J, K, L);
 
-pub(crate) fn written<C: ComponentTuple>(bindings: &Bindings, components: &C) -> Result<Vec<ComponentData>, Error> {
+pub(crate) fn written<C: ComponentTuple>(components: &C) -> Result<Vec<ComponentData>, Error> {
     let mut out = Vec::new();
-    components.collect(bindings, &mut out)?;
+    components.collect(&mut out)?;
     out.sort_unstable_by_key(|c| c.id);
     if let Some(pair) = out.windows(2).find(|pair| pair[0].id == pair[1].id) {
         return Err(Error::DuplicateComponent(pair[0].id));
     }
     Ok(out)
 }
-fn collect<C: BaseComponent>(bindings: &Bindings, component: &C) -> Result<ComponentData, Error> {
+pub(crate) fn component_id(descriptor: &ComponentStructDescriptor) -> Result<EntityId, Error> {
+    descriptor.id().as_entity_id().copied().ok_or(Error::Unbound(descriptor.name))
+}
+
+fn property_id(property: &StructProperty) -> Result<EntityId, Error> {
+    match property.id {
+        ankurah_core_types::PropertyId::EntityId(id) => Ok(id),
+        _ => Err(Error::Unbound(property.name)),
+    }
+}
+
+fn collect<C: BaseComponent>(component: &C) -> Result<ComponentData, Error> {
     let descriptor = C::descriptor();
-    let id = bindings.component_id(descriptor)?;
-    let mut collector = Collector { bindings, descriptor, seen: BTreeSet::new(), properties: BTreeMap::new(), error: None };
+    let id = component_id(descriptor)?;
+    let mut collector = Collector { descriptor, seen: BTreeSet::new(), properties: BTreeMap::new(), error: None };
     let result = component.write_properties(&mut collector);
     if let Some(error) = collector.error {
         return Err(error);
     }
     result?;
     for property in descriptor.properties {
-        let id = bindings.property_id(property)?;
+        let id = property_id(property)?;
         if !property.optional && !collector.properties.contains_key(&id) {
             return Err(Error::Property(PropertyError::Missing));
         }
     }
     Ok(ComponentData { id, must_understand: descriptor.must_understand, properties: collector.properties })
 }
-struct Collector<'a> {
-    bindings: &'a Bindings,
+struct Collector {
     descriptor: &'static ComponentStructDescriptor,
     seen: BTreeSet<EntityId>,
     properties: BTreeMap<EntityId, Value>,
     error: Option<Error>,
 }
-impl Collector<'_> {
+impl Collector {
     fn put(&mut self, property: &StructProperty, value: Option<Value>) -> Result<(), Error> {
         let declared = self
             .descriptor
             .properties
             .iter()
-            .find(|p| p.field == property.field && p.explicit_id == property.explicit_id && p.value_type == property.value_type)
+            .find(|p| p.field == property.field && p.id == property.id && p.value_type == property.value_type)
             .ok_or(Error::Invalid("component wrote an undeclared property"))?;
-        let id = self.bindings.property_id(declared)?;
+        let id = property_id(declared)?;
         if !self.seen.insert(id) {
             return Err(Error::DuplicateProperty(id));
         }
@@ -147,7 +157,7 @@ impl Collector<'_> {
         Ok(())
     }
 }
-impl PropertyWriter for Collector<'_> {
+impl PropertyWriter for Collector {
     fn write(&mut self, property: &StructProperty, value: Option<Value>) -> Result<(), PropertyError> {
         if self.error.is_some() {
             return Err(PropertyError::Missing);
@@ -178,27 +188,20 @@ fn field_value(entity: &EntityView, property: &StructProperty, id: EntityId) -> 
 struct Fields<'a>(&'a EntityView);
 impl PropertyReader for Fields<'_> {
     fn read(&self, property: &StructProperty) -> Result<Option<Value>, PropertyError> {
-        let id = self
-            .0
-            .bindings
-            .property_id(property)
+        let id = property_id(property)
             .map_err(|_| PropertyError::InvalidValue { value: property.name.to_owned(), ty: "property entity ID".to_owned() })?;
         field_value(self.0, property, id)
     }
 }
 pub(crate) fn read_property<T: Property>(entity: &EntityView, property: &StructProperty) -> Result<T, Error> {
-    let id = entity.bindings.property_id(property)?;
+    let id = property_id(property)?;
     Ok(T::from_value(field_value(entity, property, id)?)?)
 }
 fn read_component<C: BaseComponent>(entity: &EntityView) -> Result<C, Error> {
     let descriptor = C::descriptor();
-    let id = entity.bindings.component_id(descriptor)?;
+    let id = component_id(descriptor)?;
     if !entity.components.contains_key(&id) {
         return Err(Error::MissingComponent(id));
-    }
-    // Report the missing binding by name before entering the narrower PropertyReader API.
-    for property in descriptor.properties {
-        entity.bindings.property_id(property)?;
     }
     Ok(C::read_properties(&Fields(entity))?)
 }
@@ -209,7 +212,7 @@ pub(crate) fn read<C: ComponentTuple>(entity: &EntityView) -> Result<C, Error> {
 /// Refuse a reader that would act on an entity without understanding all of its required components.
 pub(crate) fn require_understood<C: ComponentTuple>(entity: &EntityView) -> Result<(), Error> {
     let mut understood = Vec::new();
-    C::names(&entity.bindings, &mut understood)?;
+    C::names(&mut understood)?;
     check_required(&entity.components, &understood)
 }
 pub(crate) fn check_required(components: &Memberships, understood: &[EntityId]) -> Result<(), Error> {

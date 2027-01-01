@@ -1,7 +1,7 @@
 //! Property and component references used through the query pipeline.
 
 use crate::ast::{ComponentId, PathExpr, PropertyPath};
-use ankurah_core_types::{BaseComponent, ComponentStructDescriptor, PerEpochOnceCell};
+use ankurah_core_types::{BaseComponent, ComponentStructDescriptor};
 
 /// Fixes property and component reference representations for an entire query tree.
 pub trait Stage: Clone + std::fmt::Debug + PartialEq + 'static {
@@ -18,23 +18,18 @@ pub enum ParsedComponentRef {
     Id(ComponentId),
     #[strum(transparent)]
     Label(String),
-    /// Keep the declaration even when a mint fixes the ID. A required `MEMBEROF`
-    /// can guide property name resolution elsewhere in the selection, and the
-    /// node may still need to register the component's property definitions.
+    /// The declaration also provides property names for a required membership
+    /// and carries the mint for local installation.
     #[strum(transparent)]
     Declaration(&'static ComponentStructDescriptor),
 }
 
 impl ParsedComponentRef {
-    /// The ID known without a node, including minted, explicit, and built-in IDs.
-    /// Reading it leaves the declaration available for registration and property lookup.
-    pub fn as_id(&self) -> Option<&ComponentId> {
+    /// Only a label needs a catalog lookup.
+    pub fn as_id(&self) -> Option<ComponentId> {
         match self {
-            Self::Id(id) => Some(id),
-            Self::Declaration(component) => match &component.resolved {
-                PerEpochOnceCell::Pinned(id) => Some(id),
-                PerEpochOnceCell::PerEpoch(_) => None,
-            },
+            Self::Id(id) => Some(*id),
+            Self::Declaration(component) => Some(component.id()),
             Self::Label(_) => None,
         }
     }

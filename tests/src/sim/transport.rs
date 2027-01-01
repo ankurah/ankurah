@@ -131,18 +131,12 @@ fn request_descriptor(body: &proto::NodeRequestBody) -> String {
         }
         proto::NodeRequestBody::Fetch { selection, .. } => format!("fetch {}", selection),
         proto::NodeRequestBody::SubscribeQuery { selection, .. } => format!("subscribe {}", selection),
-        proto::NodeRequestBody::RegisterSchema { model } => {
-            format!("registerschema {} {}p", model.label, model.properties.len())
-        }
     }
 }
 
 fn response_descriptor(body: &proto::NodeResponseBody) -> String {
     match body {
         proto::NodeResponseBody::CommitComplete { .. } => "commitcomplete".to_string(),
-        proto::NodeResponseBody::SchemaRegistered { model } => {
-            format!("schemaregistered {} {}p", model.label, model.properties.len())
-        }
         proto::NodeResponseBody::Fetch(deltas) => format!("fetch {}", deltas.len()),
         proto::NodeResponseBody::Get(results) => {
             let mut ss: Vec<String> = results

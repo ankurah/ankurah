@@ -186,7 +186,7 @@ fn sink_is_returned_for_the_next_stream_and_reader_stops_at_boundary() {
 }
 
 #[test]
-fn unbound_portable_declarations_cannot_invent_wire_ids() {
+fn system_components_have_no_stream_entity_id() {
     block_on(async {
         struct Unbound;
         impl BaseComponent for Unbound {
@@ -194,8 +194,7 @@ fn unbound_portable_declarations_cannot_invent_wire_ids() {
                 static D: std::sync::OnceLock<ankurah_core_types::ComponentStructDescriptor> = std::sync::OnceLock::new();
                 D.get_or_init(|| {
                     let mut d = descriptor("unbound", 11, 12, "string", false, true);
-                    d.explicit_id = None;
-                    d.resolved = ankurah_core_types::PerEpochOnceCell::per_epoch();
+                    d.definition = ankurah_core_types::ComponentDefinition::System(ankurah_core_types::SystemComponent::Model);
                     d
                 })
             }

@@ -121,12 +121,12 @@ fn text(definition: &Genesis, property: SystemProperty) -> String {
     }
 }
 
-/// Minting `Album` states the definitions that registering it writes, but for the ids.
+/// The CLI and the bundled mint describe the same schema.
 #[tokio::test]
-async fn minted_definitions_hold_what_registering_the_struct_writes_but_for_the_ids() -> anyhow::Result<()> {
-    let registrar = node().await?;
-    registrar.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<Album>().await?;
-    assert_eq!(stated(&minted()), held(&registrar)?);
+async fn minted_definitions_match_the_installed_schema() -> anyhow::Result<()> {
+    let catalog_node = node().await?;
+    catalog_node.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<Album>().await?;
+    assert_eq!(stated(&minted()), held(&catalog_node)?);
     Ok(())
 }
 

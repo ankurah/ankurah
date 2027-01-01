@@ -2,37 +2,11 @@
 
 mod common;
 use ankurah::core::storage::StorageEngine;
-use ankurah::PropertyId;
+use ankurah::{BaseComponent, PropertyId};
 use common::*;
 use std::{sync::Arc, time::Duration};
 
 type TestNode = Node<SledStorageEngine, PermissiveAgent>;
-
-fn album_entry(name: &str, backend: &str, value_type: &str, optional: bool) -> proto::RegisterModel {
-    proto::RegisterModel {
-        label: "album".into(),
-        name: "Album".into(),
-        explicit_id: None,
-        build_id: [0u8; 16],
-        properties: vec![proto::RegisterProperty {
-            name: name.into(),
-            renamed_from: None,
-            backend: backend.into(),
-            value_type: value_type.into(),
-            explicit_id: None,
-            build_id: [0u8; 16],
-            optional,
-        }],
-    }
-}
-
-fn album_request() -> proto::NodeRequestBody {
-    proto::NodeRequestBody::RegisterSchema { model: album_entry("name", "yrs", "string", false) }
-}
-
-fn album_year_request() -> proto::NodeRequestBody {
-    proto::NodeRequestBody::RegisterSchema { model: album_entry("year", "lww", "i64", true) }
-}
 
 async fn connected_pair(
 ) -> anyhow::Result<(TestNode, TestNode, LocalProcessConnection<SledStorageEngine, PermissiveAgent, SledStorageEngine, PermissiveAgent>)> {
@@ -41,13 +15,6 @@ async fn connected_pair(
     let conn = LocalProcessConnection::new(&server, &client).await?;
     client.wait_ready().await?;
     Ok((server, client, conn))
-}
-
-fn expect_registered(resp: proto::NodeResponseBody) -> proto::RegisteredModel {
-    match resp {
-        proto::NodeResponseBody::SchemaRegistered { model } => model,
-        other => panic!("expected SchemaRegistered, got {other}"),
-    }
 }
 
 async fn wait_resolve<SE>(node: &Node<SE, PermissiveAgent>, collection: &str, name: &str) -> Option<EntityId>
@@ -67,16 +34,15 @@ where SE: StorageEngine + Send + Sync + 'static {
 }
 
 #[tokio::test]
-async fn durable_map_resolves_after_registration() -> anyhow::Result<()> {
-    let (server, client, _conn) = connected_pair().await?;
-
-    server.wait_ready().await?;
-
-    let models = expect_registered(client.request(server.id, &DEFAULT_CONTEXT, album_request()).await?);
-    let (model_id, property_id, membership_id) = (models.id, models.properties[0].id, models.properties[0].membership_id);
+async fn durable_map_resolves_after_installation() -> anyhow::Result<()> {
+    let server = durable_sled_setup().await?;
+    let ctx = server.context_async(DEFAULT_CONTEXT).await?;
+    let model = ctx.resolve_model_id::<Album>().await?;
+    let model_id = *model.as_entity_id().unwrap();
+    let PropertyId::EntityId(property_id) = common::resolved_prop(Album::descriptor(), "name") else { unreachable!() };
 
     let resolved = wait_resolve(&server, "album", "name").await.expect("catalog should resolve album.name on the durable node");
-    assert_eq!(resolved, property_id, "resolution lands on the allocated property id");
+    assert_eq!(resolved, property_id, "resolution lands on the minted property ID");
 
     let prop = server.catalog.property_by_id(&property_id).unwrap().expect("property def present");
     assert_eq!(prop.name, "name");
@@ -88,8 +54,7 @@ async fn durable_map_resolves_after_registration() -> anyhow::Result<()> {
     assert_eq!(found_model_id, model_id);
     assert_eq!(model.name, "Album");
 
-    let (found_membership_id, membership) = server.catalog.membership(&model_id, &property_id).unwrap().expect("membership present");
-    assert_eq!(found_membership_id, membership_id);
+    let (_, membership) = server.catalog.membership(&model_id, &property_id).unwrap().expect("membership present");
     assert!(!membership.optional, "a required field's membership is not optional");
 
     Ok(())
@@ -102,7 +67,7 @@ async fn durable_map_resolves_after_reconstruction() -> anyhow::Result<()> {
         let node = Node::new_durable(engine.clone(), PermissiveAgent::new());
         node.wait_ready().await?;
         let model_id = node.context_async(DEFAULT_CONTEXT).await.unwrap().resolve_model_id::<Album>().await?;
-        wait_resolve(&node, "album", "name").await.expect("catalog should resolve the registered model");
+        wait_resolve(&node, "album", "name").await.expect("catalog should resolve the installed model");
         model_id
     };
 
@@ -115,39 +80,19 @@ async fn durable_map_resolves_after_reconstruction() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn durable_map_updates_incrementally() -> anyhow::Result<()> {
-    let (server, client, _conn) = connected_pair().await?;
-    server.wait_ready().await?;
-
-    let models = expect_registered(client.request(server.id, &DEFAULT_CONTEXT, album_request()).await?);
-    let model_id = models.id;
-    let name_property_id = models.properties[0].id;
-    wait_resolve(&server, "album", "name").await.expect("name resolves");
-
-    let year = expect_registered(client.request(server.id, &DEFAULT_CONTEXT, album_year_request()).await?);
-    let year_property_id = year.properties[0].id;
-    let year_id = wait_resolve(&server, "album", "year").await.expect("year resolves incrementally");
-    assert_eq!(year_id, year_property_id, "resolution answers year with the allocated id");
-
-    assert!(server.catalog.membership(&model_id, &name_property_id).unwrap().is_some(), "name remains a membership of album");
-    assert!(server.catalog.membership(&model_id, &year_property_id).unwrap().is_some(), "year joined album's membership set");
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn an_answered_ephemeral_carries_the_catalog_it_never_registered() -> anyhow::Result<()> {
+async fn an_answered_ephemeral_carries_the_catalog_it_never_installed() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
     server.wait_ready().await?;
     server.context_async(DEFAULT_CONTEXT).await.unwrap().resolve_model_id::<Album>().await?;
-    let model = server.catalog.model_id_for("album").unwrap().expect("the durable registered album");
+    let model = server.catalog.model_id_for("album").unwrap().expect("the durable installed album");
 
     let client = ephemeral_sled_setup().await?;
     let _conn = LocalProcessConnection::new(&server, &client).await?;
     client.wait_ready().await?;
 
-    assert_eq!(client.catalog.model_id_for("album").unwrap(), Some(model), "an answered catalog carries what the durable holds");
-    assert!(client.catalog.property_id(&model, "name").unwrap().is_some(), "and resolves its properties without registering them");
+    let property = wait_resolve(&client, "album", "name").await.expect("the catalog subscription delivers album.name");
+    assert_eq!(client.catalog.model_id_for("album").unwrap(), Some(model));
+    assert_eq!(PropertyId::EntityId(property), common::resolved_prop(Album::descriptor(), "name"));
 
     Ok(())
 }
@@ -224,33 +169,6 @@ async fn starting_durable_does_not_retain_catalog_manager() -> anyhow::Result<()
     })
     .await
     .expect("pending catalog queries must release storage after the node drops");
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn rename_updates_resolution() -> anyhow::Result<()> {
-    let (server, client, _conn) = connected_pair().await?;
-    server.wait_ready().await?;
-
-    let first = expect_registered(client.request(server.id, &DEFAULT_CONTEXT, album_request()).await?);
-    let property_id = first.properties[0].id;
-    wait_resolve(&server, "album", "name").await.expect("resolves under original name");
-
-    let mut rename_entry = album_entry("title", "yrs", "string", false);
-    rename_entry.properties[0].renamed_from = Some("name".into());
-    let rename = proto::NodeRequestBody::RegisterSchema { model: rename_entry };
-    let renamed = expect_registered(client.request(server.id, &DEFAULT_CONTEXT, rename).await?);
-    assert_eq!(renamed.properties[0].id, property_id, "the hint preserves the lineage id");
-
-    let renamed_id = wait_resolve(&server, "album", "title").await.expect("resolves under new name after rename");
-    assert_eq!(renamed_id, property_id, "rename keeps the allocated id (hint-moved lineage)");
-    let model_id = server.catalog.model_id_for("album").unwrap().expect("album remains registered");
-    assert!(server.catalog.property_id(&model_id, "name").unwrap().is_none(), "old display name no longer resolves");
-
-    let ankurah::ComponentId::EntityId(model_eid) = model_id else { panic!("album is catalog-backed") };
-    assert_eq!(server.catalog.property_by_name(&model_eid, "title").unwrap().map(|(id, _)| id), Some(property_id));
-    assert!(server.catalog.property_by_name(&model_eid, "name").unwrap().is_none(), "old name removed from the name lookup");
 
     Ok(())
 }

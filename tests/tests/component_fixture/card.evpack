@@ -1,0 +1,23 @@
+[pY4CM0Icd9Jl9FyfD77CYH0C5qKv7Fdh-nxZm9Eau2k]
+nonce: 5emTNqb9MvPKMaxvp0MQr5dz7AD6Urk1iz38h8eL7MA, timestamp: 2027-01-01T03:50:53.138Z
+lww: { label: "card", name: "Card" }, member: system:model
+
+[JQDipHozLn9QaoO0MqapcXMTqkNw1iGU8AvlFtRG7_c]
+nonce: 8y23pjh6fVcYHC0sNEMlIYcLEFJFuE_embPaEQvAF20, timestamp: 2027-01-01T03:50:53.138Z
+lww: {
+    name: "pin"
+    backend: "lww"
+    value_type: "json"
+    minted_for: $card
+    target_model: none
+}
+member: system:property
+
+[zLo4vb0kJA0oLiOaz-cIiA-UMaoUabPwaSO89gxgptY]
+nonce: dL_NvTFXQURFol3khB1vdkr0Sl2G7kzaPNv0v-UJ1ik, timestamp: 2027-01-01T03:50:53.138Z
+lww: {
+    model: $card
+    property: $pin
+    optional: false
+}
+member: system:model-property

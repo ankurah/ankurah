@@ -63,8 +63,8 @@ async fn test_event_only_multi_event_wire_order_is_untrusted() -> Result<()> {
     let view = ctx_c.get::<Record>(rec_id).await?;
     assert_eq!(view.title().unwrap(), "t0");
 
-    let title_prop = common::resolved_prop(&server, Record::descriptor(), "title");
-    let artist_prop = common::resolved_prop(&server, Record::descriptor(), "artist");
+    let title_prop = common::resolved_prop(Record::descriptor(), "title");
+    let artist_prop = common::resolved_prop(Record::descriptor(), "artist");
 
     // Forge parent (writes artist) then child (writes title), and put the
     // CHILD first on the wire.
@@ -145,7 +145,7 @@ async fn test_event_only_unknown_entity_does_not_poison_batch() -> Result<()> {
     assert_eq!(view_a.title().unwrap(), "a0");
     assert_eq!(view_b.title().unwrap(), "b0");
 
-    let title_prop = common::resolved_prop(&server, Record::descriptor(), "title");
+    let title_prop = common::resolved_prop(Record::descriptor(), "title");
 
     // Forge the batch: valid events for A and B (parented on their current
     // heads), and a non-creation event for an entity the client knows nothing

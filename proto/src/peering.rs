@@ -16,8 +16,9 @@ use crate::id::EntityId;
 ///
 /// History:
 /// - absent: 0.9.x and earlier carried no version in Presence and are unsupported.
-/// - 1: the initial unreleased 0.10 development wire.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// - 1: 0.10.
+/// - 2: 0.11 removes schema registration requests and responses.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Whether a peer advertising `remote` can interoperate with this binary.
 ///

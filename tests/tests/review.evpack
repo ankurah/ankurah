@@ -1,0 +1,23 @@
+[pNY2m5DZhGA8LP89pj7TWPymrFG40jIpXeIqDbAmWqA]
+nonce: i7O-dyDeClHDUO_NsFjRDw6p27mL2Wflg_Srhnai14Y, timestamp: 2027-01-01T03:50:54.056Z
+lww: { label: "review", name: "Review" }, member: system:model
+
+[xOfEi4LPEW-9TJt0i9oPdtU5XAanei700MKs-zWY11Q]
+nonce: UjAg5EmpNmcMXVMgeB5tMxs9P6ZYRNmIGYLkmpS6VUY, timestamp: 2027-01-01T03:50:54.056Z
+lww: {
+    name: "verdict"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $review
+    target_model: none
+}
+member: system:property
+
+[Ox-F2nDdp2C_u2S4qJZGBzP-kpxJAoT3DR7RyF773LU]
+nonce: Syr-Pr1FmnD0Y8sJH6xiX-itFF3jdn4GNOlZt7o8ng8, timestamp: 2027-01-01T03:50:54.056Z
+lww: {
+    model: $review
+    property: $verdict
+    optional: true
+}
+member: system:model-property

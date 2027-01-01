@@ -1,5 +1,4 @@
 #![doc = include_str!("../README.md")]
-mod bindings;
 mod component;
 mod entity;
 mod error;
@@ -22,7 +21,6 @@ pub use ankurah_core_types::{BaseComponent, EntityId, Property, Ref, StreamId, V
 #[cfg(feature = "signals")]
 #[doc(hidden)]
 pub use ankurah_signals as signals;
-pub use bindings::Bindings;
 pub use component::{ComponentData, ComponentTuple, IntoComponentTuple};
 pub use ed25519_dalek::{SigningKey, VerifyingKey};
 pub use entity::{EntityAccess, EntityIdentity, StreamEntity};

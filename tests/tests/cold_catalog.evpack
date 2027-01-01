@@ -1,0 +1,23 @@
+[OcusjDIL4W_NZopfJuYdRuvgJecBHRa7RkfSNWnHnFk]
+nonce: 3Vr83U42Y-yhNZ-oGsTAMOKJ5OHDopiEZ58oHjaSDbI, timestamp: 2027-01-01T03:50:54.186Z
+lww: { label: "coldcatalog", name: "ColdCatalog" }, member: system:model
+
+[xtdI0C3H-mllW-i27sdRYBwEcvdDdbhJa5-CK3cWZQ8]
+nonce: gkcKxvMKOd9phlHqpTjSVVyfuKNaxvj6F4WevcjmTOk, timestamp: 2027-01-01T03:50:54.186Z
+lww: {
+    name: "value"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $coldcatalog
+    target_model: none
+}
+member: system:property
+
+[raoBMjtRukGyvZxwnpJ8pjDAnlLlMfqMtrKsTomCPbE]
+nonce: zXlAa3-77D9djrkKfmdXcFUyBPFtJ9ITcrJN48EKnRg, timestamp: 2027-01-01T03:50:54.187Z
+lww: {
+    model: $coldcatalog
+    property: $value
+    optional: false
+}
+member: system:model-property

@@ -3,7 +3,7 @@ use crate::{
     component::{self, ComponentData, ComponentTuple, Membership, Memberships},
     signal::{Changes, EntitySignal},
     target::SlotScope,
-    Bindings, Boundary, EntityIdentity, Error, Event, ReadAccess, StreamEntity, StreamId, VerifiedSignature,
+    Boundary, EntityIdentity, Error, Event, ReadAccess, StreamEntity, StreamId, VerifiedSignature,
 };
 use ankurah_core_types::{BaseComponent, ComponentSet, EntityId, Ref, RefTarget, Value};
 pub(crate) use delivery::Cursor;
@@ -22,7 +22,6 @@ pub struct Graph {
 
 #[derive(Default)]
 pub(crate) struct GraphInner {
-    pub(crate) bindings: Bindings,
     scope: SlotScope,
     first_batch_applied: bool,
     entities: HashMap<RefTarget, Resident>,
@@ -42,7 +41,6 @@ struct Resident {
 }
 #[derive(Clone)]
 pub struct EntityView {
-    pub(crate) bindings: Bindings,
     identity: EntityIdentity,
     pub(crate) components: Memberships,
     pub(crate) properties: BTreeMap<EntityId, Value>,
@@ -83,7 +81,7 @@ impl EntityView {
     /// Check that `C` includes every required component, without decoding property values.
     pub fn require_understood<C: ComponentTuple>(&self) -> Result<(), Error> { component::require_understood::<C>(self) }
     pub fn has<C: BaseComponent>(&self) -> Result<bool, Error> {
-        Ok(self.components.contains_key(&self.bindings.component_id(C::descriptor())?))
+        Ok(self.components.contains_key(&component::component_id(C::descriptor())?))
     }
     /// Return each component with the current values of the properties it supplied.
     pub fn components(&self) -> impl Iterator<Item = ComponentData> + '_ {
@@ -230,12 +228,7 @@ impl GraphInner {
                         sequence,
                         taken: false,
                         pins: 0,
-                        entity: Arc::new(EntityView {
-                            bindings: self.bindings.clone(),
-                            identity: entity,
-                            components: BTreeMap::new(),
-                            properties: BTreeMap::new(),
-                        }),
+                        entity: Arc::new(EntityView { identity: entity, components: BTreeMap::new(), properties: BTreeMap::new() }),
                         signal: EntitySignal::default(),
                     }
                 });

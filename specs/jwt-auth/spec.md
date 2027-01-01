@@ -2,12 +2,12 @@
 
 ## Overview
 
-The JWT auth extension provides role-based access control (RBAC) for ankurah nodes via RS256 JSON Web Tokens. It implements the `PolicyAgent` trait (`core/src/policy.rs`), which core consults for requests between nodes, reads, writes, and schema registrations.
+The JWT auth extension provides role-based access control (RBAC) for ankurah nodes via RS256 JSON Web Tokens. It implements the `PolicyAgent` trait (`core/src/policy.rs`), which core consults for requests between nodes, reads, writes, and mint installation.
 
-The policy is stored in the system as entities of nine policy models (labels prefixed `jwtagent_`) and replicates like any other data. Every node, durable or ephemeral, loads it through one livequery per policy model run as `NoUser`, so all nodes enforce the same stored policy. Enforcement reads only those stored records; it never reads a file or the catalog.
+Nine components with labels prefixed `jwtagent_` represent policy as entities. Each node runs one live query per component under `NoUser`. The JWT agent evaluates the locally available policy and refreshes it when those queries change. A disconnected node can enforce a revocation only after it receives it. A durable peer independently authorizes what it sends.
 
 - **Durable nodes** hold the RSA signing key pair and are the only place policy is authored. `JwtAgent::set_policy` (or `set_policy_from_file`) turns a `PolicyConfig` into stored records and publishes the agent's public key as the system's verification key. The agent does not watch the policy file; an application may start `PolicyWatcher` to do so.
-- **Ephemeral nodes** (WASM/mobile clients) start with no keys and a deny-all config. They become ready once the stored policy and the verification key have arrived from a durable peer.
+- **Ephemeral nodes** can become ready without a peer if local storage holds a usable policy and its verification key. A fresh node needs to obtain them before ordinary contexts become available.
 
 ## Permission Model
 
@@ -168,7 +168,7 @@ node.wait_ready().await?;
 
 `new_durable` reads and parses the policy file once, synchronously, and fails on a missing or invalid file. The parsed config is held in memory for `set_policy`; nothing enforces it and nothing watches the file.
 
-`set_policy(&node, &config)` requires a durable node and keys. It registers the nine policy models if they are missing (only policy installation registers them), records their IDs, and writes the stored policy under a weak `Root` context, using the agent's public key as the verification key. It does not wait for node readiness; on a fresh durable node the caller must not wait either, because `start` completes only after a stored policy exists. `set_policy_from_file(&node, path)` reads a JSON file with `tokio::fs`, parses it, and calls `set_policy` once; it is not compiled for `wasm32`. When replacing an existing stored policy, pass the new config explicitly or use `set_policy_from_file`: `config()` reflects the stored policy once it has loaded.
+`set_policy(&node, &config)` requires a durable node and keys. It reads the current policy graph, installing the nine bundled mints locally as needed, and writes the policy under a weak `Root` context using the agent's public verification key. It does not wait for node readiness; on a fresh durable node the caller must not wait either, because `start` completes only after a stored policy exists. `set_policy_from_file(&node, path)` reads a JSON file with `tokio::fs`, parses it, and calls `set_policy` once; it is not compiled for `wasm32`. When replacing an existing stored policy, pass the new config explicitly or use `set_policy_from_file`: `config()` reflects the stored policy once it has loaded.
 
 **Durable node, restart:** construct the agent the same way, or with `new_ephemeral`, and skip `set_policy`; `start` loads the stored policy and key from local storage. A policy file that differs from the stored policy changes nothing until `set_policy` is called.
 
@@ -177,7 +177,7 @@ node.wait_ready().await?;
 let agent = JwtAgent::new_ephemeral();
 let node = Node::new(storage, agent.clone());
 ```
-`new_ephemeral` gives an agent with no keys and a deny-all config. Once the node is connected to a durable peer, `start` completes when the stored policy and verification key have arrived; `node.wait_ready()` and `context_async` wait for it.
+`new_ephemeral` starts with no keys and a deny-all configuration. A node created over existing storage loads the policy and verification key locally. Its live queries remain subscribed, including after reconnecting. An incomplete scope cannot authorize a read. A missing or invalid policy grants no access to application entities.
 
 ### Runtime Methods
 
@@ -206,11 +206,11 @@ let node = Node::new(storage, agent.clone());
 
 #### `start`
 
-Core calls `start` after the catalog loads. The node reports ready through `Node::wait_ready` and `context_async` once `start` succeeds. An error halts the node. `JwtAgent::start` spawns `start_policy_sync` (see Loading under Stored Policy) and returns once the first policy load completes. Dropping the last `JwtAgent` clone cancels the task and releases its live queries.
+Core calls `start` after the local catalog queries initialize. `JwtAgent::start` spawns `start_policy_sync` and returns once the agent has a bound policy and a verification key. `Node::wait_ready` and `context_async` wait for this point. A startup error halts the node. Dropping the last agent clone releases its live queries.
 
 #### `preflight`
 
-Core calls `preflight(node, model)` from `ensure_registered` for every non-privileged context before a model is used, so that synchronous access checks see current policy bindings. `JwtAgent` fetches every policy record (`PolicyGraph::fetch` as `NoUser` with `CachePolicy::Tracked`, which waits for a durable answer) when the policy models are known, the model is not itself a policy model, and the bound policy holds no fully bound rules for it (no rules, or a scope whose binding has not arrived). Applying the fetched records refreshes the policy livequeries before the access check runs. It resolves no names and grants nothing.
+Core checks policy readiness for all selected components, including optional views. Installing a mint alone does not prepare policy. When a component lacks bound rules or a required scope binding, preflight can request the policy graph from a durable peer. While disconnected, an unbound component grants nothing and other components can still authorize a read. Policy components themselves need no preflight. A `LocalOnly` fetch waits only for the first local policy snapshot and applies the same access checks without a peer request.
 
 #### `sign_request`
 
@@ -225,17 +225,12 @@ Requires keys; without them every request fails with `No keys configured for JWT
 - Empty bytes -> `NoUser`
 - Non-empty bytes -> verifies the JWT signature with the current keys and extracts claims -> `User`
 
-#### `check_schema_registration`
+#### `installing_mint`
 
-Core calls it with the registering credential and the complete plan, only for plans that change the catalog and only when a credential (not core's privileged context) registers. `JwtAgent`:
-- allows `Root`;
-- refuses `NoUser` (`Anonymous contexts cannot change the catalog`);
-- refuses any other credential whose plan touches the policy schema (`Only privileged contexts may change JWT policy schema`): creating a model whose label starts with `jwtagent_`, creating a property minted for a policy model, creating a membership on a policy model, or updating a catalog row that belongs to one (a model-property row whose membership belongs to a policy model, or whose membership cannot be found; a policy model's own row; a property minted for a policy model);
-- allows everything else.
-
-#### `schema_registered`
-
-Core calls it inside the registration transaction, after `check_schema_registration` passes and before commit, and holds the returned guard through the commit. Core also calls it inside the transaction that installs a component's minted definitions, which the node authorizes itself without `check_schema_registration`. `JwtAgent` fills the policy's pending bindings for the models and properties the plan creates; see Binding at schema registration under Stored Policy.
+A durable node binds pending rules in the transaction that installs a mint.
+Install the component on the durable node before the first peer write that
+depends on its rules. Installing a mint on an ephemeral node only installs
+it locally. The ephemeral node receives policy bindings from the durable node.
 
 #### `query_predicate` / `retrieval_predicate`
 
@@ -244,9 +239,8 @@ selection or where core evaluates the predicate. Query grants require a named
 `read` or `write` privilege; known-ID retrieval also accepts `retrieve`.
 
 - `Root` returns `True`. Policy-record memberships remain readable for bootstrap.
-- Until the stored policy has loaded, the predicate is the union of the policy
-  models' memberships; if their IDs are not yet known, the call fails with
-  `policy has not loaded`.
+- Before the stored policy loads, the predicate allows only policy memberships.
+  Their IDs come from the bundled mints.
 - Each configured component contributes `MemberOf(id) AND scope`, where scope is
   the union of its authorized credentials' slices. One actual membership granting
   access is sufficient; an unconfigured membership contributes nothing.
@@ -276,7 +270,7 @@ state rejection rolls back the storage transaction.
 - Until the stored policy has loaded: refused (`policy has not loaded`).
 - `NoUser`: all writes refused.
 - An entity with a policy-model membership: only `Root` may write it.
-- Catalog entities: core permits only its internal privileged context to write them; schema-registration permissions are checked before that context is used.
+- Only the internal privileged context may write catalog entities.
 - Otherwise `BoundPolicy::check_write` walks the entity's memberships, skipping any the original state lacked. For each, the model's stored rules must grant the writer the `write` privilege, and every write-applicable scope rule (`applies_to` covering writes, minus any whose `unless_privilege` the writer holds), populated from the writer's claims, must evaluate true against the original state (when there is one) and the resulting state. The first membership that passes allows the write; otherwise the last denial is returned.
 - Asymmetry with the read side, on purpose: a write-scope filter naming a claim the token does not carry refuses the write rather than skipping the credential. On reads a skipped credential merely contributes nothing to the union; on writes skipping would drop the constraint and fail open.
 
@@ -310,9 +304,9 @@ All nine models carry labels prefixed `jwtagent_` and are `no_ffi`.
 | `ClaimParameter` | `jwtagent_claim_parameter` | `scope: Ref<ResolvedPolicyScope>`, `position: i32`, `variable`, `value_type: Option<String>` |
 | `JwtVerificationKey` | `jwtagent_verification_key` | `public_key_pem` |
 
-`RuleStatus` (`Active` or `Retired`) says whether a rule is configured, independently of whether its bindings are ready; the scopes of a retired `ModelPolicy` are ignored. `Binding<T>` records how a label was bound to a durable identity: `Pending` (no model or property with that label existed), `AtPolicySet(id)` (bound when the policy was set), or `AtRegistration(id)` (bound by the first matching schema registration, kept so a policy review can see it). `ScopePredicate` stores a `Predicate<Resolved>` whose placeholders stand for claim parameters. `ModelPolicy::scope_count` and `PolicyScope::resolved` exist so a partially arrived policy cannot grant unscoped access: a rule is unusable until that many active scope rows have arrived, and `resolved = None` means not yet bound, never an absent restriction.
+`RuleStatus` (`Active` or `Retired`) says whether a rule is configured, independently of whether its bindings are ready; the scopes of a retired `ModelPolicy` are ignored. `Binding<T>` records how a label was bound to a durable identity: `Pending` (no model or property with that label existed), `AtPolicySet(id)` (bound when the policy was set), or `AtInstallation(id)` (bound by the first matching mint installation, kept so a policy review can see it). `ScopePredicate` stores a `Predicate<Resolved>` whose placeholders stand for claim parameters. `ModelPolicy::scope_count` and `PolicyScope::resolved` exist so a partially arrived policy cannot grant unscoped access: a rule is unusable until that many active scope rows have arrived, and `resolved = None` means not yet bound, never an absent restriction.
 
-`PolicyGraph` (`graph.rs`) is the in-memory snapshot of every record of the nine models, keyed by entity ID; `PolicyGraph::fetch` reads all nine through a context. `PolicyQueries` holds one livequery per model, combines their current results with `snapshot()`, and forwards their changes with `subscribe()`. `bind_models` binds all nine from the local catalog without registering; `register_models` registers any that are missing.
+`PolicyGraph` holds the nine sets of policy entities keyed by entity ID. `PolicyGraph::fetch` reads them through a context. `PolicyQueries` combines the live results in `snapshot()` and forwards changes through `subscribe()`.
 
 ### Authoring (`authoring.rs`)
 
@@ -328,28 +322,26 @@ All nine models carry labels prefixed `jwtagent_` and are `no_ffi`.
 
 `PolicyCatalog` (`catalog.rs`) is the catalog lookup used while authoring (`model_labels`, `property`, `property_type`, `resolve_predicate`), implemented for `CatalogManager`. Enforcement never consults a catalog.
 
-### Binding at schema registration
+### Binding during mint installation
 
-A policy may name a collection or property before its model is registered. `schema_registered` fills those bindings inside the registration transaction, so the rules are enforceable from the moment the schema exists:
+When a mint adds catalog rows on a durable node, `installing_mint` binds
+pending model and property references against those rows and the current
+catalog. The first matching label wins. `AtInstallation` records that choice
+for policy review. If scope resolution fails, the transaction rolls back
+both the definitions and the policy bindings.
 
-- Core calls the hook on the registering durable node after `check_schema_registration` passes and before the transaction commits; replicas apply the committed records and do not run it.
-- A durable node that installs a component's minted definitions at the component's first use calls the hook in the transaction that installs them, with a plan of the rows they create, and does not call `check_schema_registration`.
-- `JwtAgent` returns early if the nine policy models do not bind in the node's catalog. Otherwise it takes the authoring lock and calls `authoring::schema_registered` under a weak `Root` context.
-- For each active `ModelPolicy` whose `model` is `Pending` and whose label matches a model the plan creates, it sets `Binding::AtRegistration(model)` and logs a warning, because the first registration with that label wins.
-- It then binds pending properties and scopes exactly as `set_policy` does, resolving names against the plan's new rows overlaid on the committed catalog (`RegistrationCatalog`), and records those bindings as `AtRegistration`.
-- A scope that cannot be bound against the new schema aborts the registration transaction; the catalog stays unchanged.
-- The hook returns the authoring lock's guard and the executor holds it through commit, so `set_policy` cannot run between the binding and the commit and leave the new rules pending. `set_policy` takes the same lock after registering the policy models.
-
-Bindings persist: a restart does not rebind, and setting a new policy creates new `ModelPolicy` rows that bind afresh.
+The agent holds the authoring lock through commit to serialize binding with
+`set_policy`. Restarting preserves stored bindings. Setting a new policy
+creates new rows and binds them afresh.
 
 ### Loading (`agent_state.rs`)
 
 `start_policy_sync` runs once per agent, spawned by `start`:
 
-1. Wait until all nine policy models bind from the local catalog (`bind_models`), watching catalog changes while waiting. On a fresh durable node this completes only after `set_policy` registers the models, so installing the first policy is a bootstrap step that runs before the node is ready.
-2. Record the policy model IDs in `AgentState::policy_models`.
-3. Open one livequery per policy model (`PolicyQueries`), selection `true`, under a weak `NoUser` context, and wait for a durable answer from each. A durable node answers from its own storage; an ephemeral node waits for a durable peer.
-4. Subscribe the refresh to all nine queries, run it once, and wait until the state holds a config, keys, and a bound policy. `start` then returns.
+1. The agent already knows the nine policy component IDs from their descriptors. Open a live query for each under a weak `NoUser` context. The queries install their mints locally.
+2. Wait for all nine local result sets to initialize.
+3. Subscribe to their changes and evaluate the current snapshot. Local-only fetches can now evaluate access, even if the snapshot grants no access.
+4. Complete startup once the state holds a configuration, keys and a bound policy. Keep processing updates.
 
 The refresh installs a consistent policy from the current query results, or none:
 
@@ -390,7 +382,7 @@ One `JwtVerificationKey` record carries the public PEM every node uses to verify
 4. **Injection prevention** -- Claim values are populated into the stored predicate's placeholders as literal expressions, never spliced into query text. Metacharacters in claim values (quotes, operators) are inert and cannot alter the filter's structure.
 5. **Token expiry** -- JWT expiration is enforced by the `jwt_simple` library during verification.
 6. **Atomic policy updates** -- One refresh installs the bound policy, its config, and the verification key in a single state update, and refreshes are serialized so an older snapshot cannot replace a newer one.
-7. **Policy records protected** -- Non-privileged contexts cannot write any policy record (`check_write`) or change the policy models' schema (`check_schema_registration`), and `NoUser` cannot change the catalog at all. Every context can read the policy records, so a node can load policy before it holds any credential.
+7. **Policy records protected** — Only privileged contexts can write policy entities. Every context can read them so a node can initialize policy before it has credentials.
 
 ## Crate Structure
 
@@ -399,7 +391,7 @@ extensions/jwt-auth/src/
   lib.rs              module declarations and public exports
   agent.rs            JwtAgent: construction, set_policy, and the PolicyAgent implementation
   agent_state.rs      AgentState and start_policy_sync, the livequery-driven load and refresh
-  authoring.rs        set_policy and schema_registered: writing policy records and binding them to schema
+  authoring.rs        set_policy and installing_mint: writing policy records and binding them to schema
   bound_policy.rs     BoundPolicy: the synchronous evaluator built from stored records
   bound_predicate.rs  BoundPredicate: a resolved scope predicate with typed claim parameters
   catalog.rs          PolicyCatalog: catalog lookups used only while authoring
@@ -407,7 +399,7 @@ extensions/jwt-auth/src/
   config.rs           PolicyConfig, CollectionRules, ScopeRule, ScopeRuleOp
   context.rs          JwtContext (User, Root, NoUser)
   error.rs            AuthError
-  graph.rs            PolicyGraph, PolicyQueries, bind_models, register_models
+  graph.rs            PolicyGraph, PolicyQueries, policy_models
   keys.rs             SigningKeys and JwtKeys
   model.rs            the nine policy models, RuleStatus, Binding, ScopePredicate
   variables.rs        $jwt.* template parsing and claim resolution

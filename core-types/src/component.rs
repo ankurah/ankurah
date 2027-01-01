@@ -1,12 +1,12 @@
 //! Component descriptors and property values shared by Core and streams.
 
-use crate::{ComponentId, EntityId, NodeEpoch, PerEpochOnceCell, Property, PropertyError, PropertyId, SystemComponent, Value};
+use crate::{ComponentId, EntityId, Property, PropertyError, PropertyId, SystemComponent, Value};
 use std::cmp::Ordering;
 
 /// Read and write a component's properties and inspect its descriptor.
 /// Every derived component implements this trait, even when neither kind of view is enabled.
 pub trait BaseComponent: Sized {
-    /// The descriptor shared by Core and streams, including IDs bound by each node.
+    /// The descriptor shared by Core and streams.
     fn descriptor() -> &'static ComponentStructDescriptor;
     /// Contribute the component's flat properties to a destination.
     fn write_properties(&self, writer: &mut dyn PropertyWriter) -> Result<(), PropertyError>;
@@ -44,35 +44,40 @@ macro_rules! component_sets {
 }
 component_sets!(A, B, C, D, E, F, G, H, I, J, K, L);
 
-/// A component's field definitions and the component ID resolved for each node.
+/// A component's identity and the definitions a node needs to install.
+#[derive(Debug, Clone, Copy)]
+pub enum ComponentDefinition {
+    /// A built-in component known to every node.
+    System(SystemComponent),
+    /// A component defined by a mint file.
+    Minted {
+        /// The component entity created by the mint.
+        id: EntityId,
+        /// Serialized creation events for local installation.
+        events: &'static [u8],
+    },
+}
+
+/// A component's fixed identity and field definitions.
 #[derive(Debug)]
 pub struct ComponentStructDescriptor {
-    /// Source-level catalog registration label.
+    /// Catalog label.
     pub label: &'static str,
     /// Display name.
     pub name: &'static str,
     /// Fields in source declaration order; wire identity is each field's full property ID.
     pub properties: &'static [StructProperty],
-    /// An existing built-in component, when this is a system declaration.
-    pub system: Option<SystemComponent>,
-    /// Component ID as specified by the `id` attribute or the mint file.
-    pub explicit_id: Option<EntityId>,
-    /// Bundled serialized definition events. Only Core installs them into a node.
-    pub minted: Option<&'static [u8]>,
-    /// Per-build declaration correlation, never a portable identity.
-    pub build_id: [u8; 16],
+    /// The system definition or bundled mint for this component.
+    pub definition: ComponentDefinition,
     /// Whether a reader must understand this component before acting on its representation.
     pub must_understand: bool,
-    /// A fixed component ID or a catalog binding per node epoch.
-    /// Pin built-in and explicit IDs here. For per-epoch bindings, set all property IDs first.
-    pub resolved: PerEpochOnceCell<ComponentId>,
 }
 
 impl std::fmt::Display for ComponentStructDescriptor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.name) }
 }
 
-// Each declaration has one static descriptor. Its address stays fixed as nodes bind IDs.
+// Each declaration has one static descriptor.
 impl PartialEq for &'static ComponentStructDescriptor {
     fn eq(&self, other: &Self) -> bool { std::ptr::eq(*self, *other) }
 }
@@ -88,12 +93,11 @@ impl Ord for &'static ComponentStructDescriptor {
 }
 
 impl ComponentStructDescriptor {
-    /// Whether the catalog still needs to supply a component or property ID for this epoch.
-    pub fn needs_resolution(&self, epoch: NodeEpoch) -> bool {
-        match self.resolved {
-            // Registration binds every property before publishing the component ID.
-            PerEpochOnceCell::PerEpoch(_) => self.resolved.get(epoch).is_err(),
-            PerEpochOnceCell::Pinned(_) => self.properties.iter().any(|field| field.resolved.get(epoch).is_err()),
+    /// The component ID is known before installation on any node.
+    pub const fn id(&self) -> ComponentId {
+        match self.definition {
+            ComponentDefinition::System(system) => ComponentId::System(system),
+            ComponentDefinition::Minted { id, .. } => ComponentId::EntityId(id),
         }
     }
 
@@ -101,7 +105,7 @@ impl ComponentStructDescriptor {
     pub fn field_by_name(&self, name: &str) -> Option<&'static StructProperty> { self.properties.iter().find(|f| f.name == name) }
 }
 
-/// A field's definition and the property ID resolved for each node.
+/// A field's definition and fixed property ID.
 #[derive(Debug)]
 pub struct StructProperty {
     /// The declaring component's catalog label.
@@ -110,21 +114,14 @@ pub struct StructProperty {
     pub field: &'static str,
     /// Catalog and display name.
     pub name: &'static str,
-    /// Previous catalog name used during registration.
-    pub renamed_from: Option<&'static str>,
-    /// Storage backend name used for catalog registration.
+    /// Storage backend for this property.
     pub backend: &'static str,
     /// Canonical persistent value type name.
     pub value_type: &'static str,
     /// Whether the component may omit the property.
     pub optional: bool,
-    /// Property ID as specified by the `id` attribute or the mint file.
-    pub explicit_id: Option<EntityId>,
-    /// Per-build correlation, never a portable property identity.
-    pub build_id: [u8; 16],
-    /// A fixed property ID or a catalog binding per node epoch.
-    /// Pin built-in and explicit IDs here, including IDs from a mint file.
-    pub resolved: PerEpochOnceCell<PropertyId>,
+    /// The property's system or minted identity.
+    pub id: PropertyId,
 }
 
 impl StructProperty {

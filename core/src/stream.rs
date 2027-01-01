@@ -2,17 +2,16 @@
 
 use crate::{
     component::{Component, Components, View},
-    context::Context,
     entity::Entity,
     error::{MutationError, RetrievalError},
     property::PropertyAccessError,
-    schema::{ComponentDescriptorExt, ComponentStructDescriptor, NodeEpoch, StructPropertyExt},
+    schema::ComponentStructDescriptor,
     transaction::Transaction,
     BaseComponent,
 };
 use ankurah_core_types::{ComponentSet, PropertyError, PropertyReader, StructProperty, Value};
-use ankurah_proto::{ComponentId, PropertyId};
-use ankurah_stream::{Bindings, Borrowed, ComponentTuple, EntityView, Insert, IntoEntity, ReadEntity};
+use ankurah_proto::PropertyId;
+use ankurah_stream::{Borrowed, ComponentTuple, EntityView, Insert, IntoEntity, ReadEntity};
 use std::collections::BTreeMap;
 use std::future::Future;
 
@@ -31,45 +30,13 @@ pub enum ConversionError {
     Property(#[from] PropertyAccessError),
 }
 
-/// Resolve the component and property IDs for `T` in this context's catalog.
-/// This registers missing definitions under the same rules as a Core lookup.
-///
-/// Pass the result to [`ankurah_stream::Writer::with_bindings`] or [`ankurah_stream::Reader::with_bindings`].
-/// Components with fixed IDs need no setup.
-pub async fn bindings<T: Components>(context: &Context) -> Result<Bindings, ConversionError> {
-    let mut bindings = Bindings::default();
-    for descriptor in T::descriptors() {
-        let (model, epoch) = context.0.schema_resolver().ensure_registered(descriptor).await.map_err(RetrievalError::from)?;
-        bind_descriptor(&mut bindings, descriptor, model, epoch)?;
-    }
-    Ok(bindings)
-}
-
-fn bind_descriptor(
-    bindings: &mut Bindings,
-    descriptor: &ComponentStructDescriptor,
-    model: ComponentId,
-    epoch: NodeEpoch,
-) -> Result<(), ConversionError> {
-    let id = model.as_entity_id().ok_or(ankurah_stream::Error::Unbound(descriptor.name))?;
-    bindings.bind_component(descriptor, *id)?;
-    for property in descriptor.properties {
-        let PropertyId::EntityId(id) = property.resolved_id(epoch)? else {
-            return Err(ankurah_stream::Error::Unbound(property.name).into());
-        };
-        bindings.bind_property(property, id)?;
-    }
-    Ok(())
-}
-
 struct ExportFields {
-    epoch: NodeEpoch,
     values: BTreeMap<(&'static str, PropertyId), Option<Value>>,
 }
 
 impl PropertyReader for ExportFields {
     fn read(&self, property: &StructProperty) -> Result<Option<Value>, PropertyError> {
-        let id = property.resolved_id(self.epoch).map_err(|error| PropertyError::DeserializeError(Box::new(error)))?;
+        let id = property.id;
         self.values.get(&(property.backend, id)).cloned().ok_or(PropertyError::Missing)
     }
 }
@@ -79,21 +46,18 @@ fn entity_insert<C: ComponentTuple>(
     descriptors: impl IntoIterator<Item = &'static ComponentStructDescriptor>,
     decode: impl FnOnce(&ExportFields) -> Result<C, PropertyError>,
 ) -> Result<Insert<C>, ConversionError> {
-    let epoch = entity.node_epoch();
-    let mut bindings = Bindings::default();
     let mut components = Vec::new();
-    let mut fields = ExportFields { epoch, values: BTreeMap::new() };
+    let mut fields = ExportFields { values: BTreeMap::new() };
     for descriptor in descriptors {
-        let id = descriptor.component_id(epoch)?;
-        bind_descriptor(&mut bindings, descriptor, id, epoch)?;
+        let id = descriptor.id();
         components.push(id);
         for property in descriptor.properties {
-            fields.values.insert((property.backend, property.resolved_id(epoch)?), None);
+            fields.values.insert((property.backend, property.id), None);
         }
     }
     entity.read_components(&components, &mut fields.values)?;
     let components = decode(&fields).map_err(PropertyAccessError::from)?;
-    Ok(Insert { id: Some(entity.id()), components, bindings: Some(bindings) })
+    Ok(Insert { id: Some(entity.id()), components })
 }
 
 // A local marker lets Core implement the stream trait for views and tuples.
@@ -250,11 +214,8 @@ mod tests {
         type View = RejectingView;
         type Mutable = RejectingMut;
         fn from_entity(entity: &Entity) -> Result<Self, RetrievalError> { SysModelRow::from_entity(entity).map(Self) }
-        fn prepare_fields(
-            &self,
-            epoch: NodeEpoch,
-        ) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError> {
-            self.0.prepare_fields(epoch)
+        fn prepare_fields(&self) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError> {
+            self.0.prepare_fields()
         }
     }
     struct RejectingMut(crate::entity::EntityAndContext<LocalTrxEntity>);

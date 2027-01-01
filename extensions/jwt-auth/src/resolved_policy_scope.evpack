@@ -1,0 +1,23 @@
+[KPFesSb29CudqDjb5Mi4yaXK7SaDc0hwRsAU37YrgLA]
+nonce: BMlqHXtyeqrn9Ik5Z8l9IQO-b_XJN97clL6fcYGHboU, timestamp: 2027-01-01T03:50:53.378Z
+lww: { label: "jwtagent_resolved_policy_scope", name: "ResolvedPolicyScope" }, member: system:model
+
+[twp0u0jgwbQ1nVJ2UZGympSJHDTLfVcv0VSjHC_kj-c]
+nonce: GxMs0hz9xBzjvj8lojzYwE-kOHY196ARqmJdOpJcVtU, timestamp: 2027-01-01T03:50:53.378Z
+lww: {
+    name: "predicate"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_resolved_policy_scope
+    target_model: none
+}
+member: system:property
+
+[UTgR2iTxCusKNOgsQBwQF26DujYPcj7fFqHg4s2mv-Y]
+nonce: r-C1zGxQ9uPbqzpKb_D3xTy0Egj9BqbNi1eYq2-ULlk, timestamp: 2027-01-01T03:50:53.378Z
+lww: {
+    model: $jwtagent_resolved_policy_scope
+    property: $predicate
+    optional: false
+}
+member: system:model-property

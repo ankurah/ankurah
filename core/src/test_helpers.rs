@@ -4,27 +4,8 @@
 pub mod map_conformance;
 
 use crate::internal::prelude::*;
-use crate::schema::compiled::DescriptorRegistrant;
-use crate::schema::registration::RegistrationError;
 
 pub use crate::node::handler::commit_transaction;
-
-/// Bind `schema`'s cells from a hand-built definition under the node's
-/// current epoch, bypassing registration and the catalog: deterministic
-/// harnesses seed identical ids on every node this way.
-pub fn seed_registered_schema<SE, PA>(
-    node: &Node<SE, PA>,
-    schema: &'static ComponentStructDescriptor,
-    model: &proto::RegisteredModel,
-) -> Result<(), RegistrationError>
-where
-    SE: StorageEngine + Send + Sync + 'static,
-    PA: PolicyAgent + Send + Sync + 'static,
-{
-    node.lifecycle.check_not_halted()?;
-    let epoch = node.entities.node_epoch();
-    crate::schema::catalog::register::accept(&mut DescriptorRegistrant::new(schema, epoch), model)
-}
 
 /// Apply a fixture event as a direct extension of its parent clock, using the
 /// same comparison and layer construction as entity application. No storage I/O.

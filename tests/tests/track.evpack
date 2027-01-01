@@ -1,0 +1,43 @@
+[nQL8iG7EggcbCdk3ZuEFqfLqB1-Zgf-IinkWY2tkyes]
+nonce: S0sYT2FyYBSiCPbZxG2oFVuWD0szbuUnYHlGyeMumgk, timestamp: 2027-01-01T03:50:54.340Z
+lww: { label: "track", name: "Track" }, member: system:model
+
+[zBWTv4B4JNoswuN_FZFy8s6BC1P5zSM6ZgPVkHQN9ko]
+nonce: NAnUBKX6Ufolf7NnExGnhTXTkz1RVkJORQDCMkGmlpg, timestamp: 2027-01-01T03:50:54.340Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $track
+    target_model: none
+}
+member: system:property
+
+[ol4QCfRJgXfyKCEM2KCXz0TTxlQ8erDOPRDhOJFjdWE]
+nonce: eTXpDdyIxnwZU2ufqTrQ7YwrsivqzcT6OUbxC_sJqes, timestamp: 2027-01-01T03:50:54.340Z
+lww: {
+    model: $track
+    property: $name
+    optional: false
+}
+member: system:model-property
+
+[K7Ka0ghgGm_U17XdUTWTEKAxMYRzy0dAZdWk6Kkmqmg]
+nonce: ba_3WluP08JBWyihPfFCl5MgxXAYDYocEmzhh7J-jf8, timestamp: 2027-01-01T03:50:54.340Z
+lww: {
+    name: "licensing"
+    backend: "lww"
+    value_type: "json"
+    minted_for: $track
+    target_model: none
+}
+member: system:property
+
+[IacQ57TsS-nNtIpCgJ3KefSOK2yyQdDQYEFdy1LZPcQ]
+nonce: 43kamw0AB3Ln397W98zA34-mM3Qnkxvh1j_eGL3bCtE, timestamp: 2027-01-01T03:50:54.340Z
+lww: {
+    model: $track
+    property: $licensing
+    optional: false
+}
+member: system:model-property

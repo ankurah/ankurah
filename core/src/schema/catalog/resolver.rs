@@ -1,6 +1,5 @@
 //! Resolves property names to durable identities and canonical values.
 
-use crate::schema::{ComponentDescriptorExt, StructPropertyExt};
 use ankql::ast::{
     Expr, OrderByItem, Parsed, ParsedComponentRef, PathExpr, Predicate, PropertyPath, Resolved, Selection, ValueOrPlaceholder,
 };
@@ -78,11 +77,6 @@ pub trait ModelResolver {
     /// selection by display name, and for a leading dotted label (`album.name`) in a one-model selection.
     fn resolve_model(&self, _name: &str) -> Result<Option<ComponentId>, ModelResolutionError> { Ok(None) }
 
-    /// A declaration needs the node's own binding, even when a label also exists in the catalog.
-    fn resolve_declaration(&self, schema: &'static ComponentStructDescriptor) -> Result<ComponentId, ModelResolutionError> {
-        Err(RetrievalError::UnboundDeclaration { label: schema.label.into() }.into())
-    }
-
     fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError>;
 
     /// Optional local metadata for displaying a property and coercing comparison literals.
@@ -148,32 +142,24 @@ impl ModelResolver for CatalogManager {
     }
 }
 
-/// Resolves names through the fixed or epoch-bound IDs of a query's components, falling back to
-/// the catalog for any other component and while those bindings have not yet been populated.
+/// Resolve names against the query's declarations and the local catalog.
 pub(crate) struct DescriptorResolver<'a> {
     pub components: &'a [RequestedComponent],
     pub predicate_components: Vec<&'static ComponentStructDescriptor>,
-    pub epoch: NodeEpoch,
     pub catalog: &'a CatalogManager,
 }
 
 impl ModelResolver for DescriptorResolver<'_> {
     fn resolve_model(&self, name: &str) -> Result<Option<ComponentId>, ModelResolutionError> {
         if let Some(component) = self.components.iter().find(|component| component.schema.label == name) {
-            if let Ok(model) = component.schema.component_id(self.epoch) {
-                return Ok(Some(model));
-            }
+            return Ok(Some(component.schema.id()));
         }
         self.catalog.resolve_model(name)
     }
 
-    fn resolve_declaration(&self, schema: &'static ComponentStructDescriptor) -> Result<ComponentId, ModelResolutionError> {
-        Ok(schema.bind_local(self.catalog, self.epoch)?)
-    }
-
     fn resolve_property(&self, model: &ComponentId, name: &str) -> Result<Option<ResolvedProperty>, ModelResolutionError> {
         // Several of the query's descriptors may declare one model, and any of them may declare the property.
-        let of_model = |schema: &&ComponentStructDescriptor| schema.component_id(self.epoch).ok().as_ref() == Some(model);
+        let of_model = |schema: &&ComponentStructDescriptor| schema.id() == *model;
         let mut requested = self.components.iter().map(|c| c.schema).filter(of_model).peekable();
         let field = if requested.peek().is_some() {
             requested.find_map(|schema| schema.field_by_name(name))
@@ -185,15 +171,13 @@ impl ModelResolver for DescriptorResolver<'_> {
             self.predicate_components.iter().copied().filter(of_model).find_map(|schema| schema.field_by_name(name))
         };
         let Some(field) = field else { return Ok(None) };
-        if let Ok(id) = field.resolved_id(self.epoch) {
-            let value_type = ValueType::from_property_str(field.value_type).ok_or_else(|| ModelResolutionError::ValueTypeLookup {
-                model: *model,
-                property: id,
-                message: format!("unparseable compiled type '{}'", field.value_type),
-            })?;
-            return Ok(Some(ResolvedProperty { id, value_type }));
-        }
-        self.catalog.resolve_property(model, name)
+        let id = field.id;
+        let value_type = ValueType::from_property_str(field.value_type).ok_or_else(|| ModelResolutionError::ValueTypeLookup {
+            model: *model,
+            property: id,
+            message: format!("unparseable compiled type '{}'", field.value_type),
+        })?;
+        Ok(Some(ResolvedProperty { id, value_type }))
     }
 
     fn property_record(&self, property: &EntityId) -> Result<Option<PropertyRecord>, ModelResolutionError> {
@@ -206,19 +190,18 @@ impl ModelResolver for DescriptorResolver<'_> {
 pub(crate) fn resolve_component_selection(
     requested: &[RequestedComponent],
     catalog: &CatalogManager,
-    epoch: NodeEpoch,
     selection: &Selection<Parsed>,
 ) -> Result<Selection<Resolved>, RetrievalError> {
     let components = requested
         .iter()
         .map(|component| {
-            let model = component.schema.bind_local(catalog, epoch)?;
+            let model = component.schema.id();
             let resolved = ComponentRef { model, names: Some(ComponentNames::from(component.schema)) };
-            Ok(QueryComponent { component: resolved, required: component.required })
+            QueryComponent { component: resolved, required: component.required }
         })
-        .collect::<Result<Vec<_>, RetrievalError>>()?;
+        .collect::<Vec<_>>();
     let predicate_components = selection.predicate.component_descriptors()?;
-    let resolver = DescriptorResolver { components: requested, predicate_components, epoch, catalog };
+    let resolver = DescriptorResolver { components: requested, predicate_components, catalog };
     let scope = ComponentScope::new(&components, &resolver, &selection.predicate)?;
     let selection = resolve_names_across(&scope, &resolver, selection)?;
     // The first required component's `MemberOf` ends up outermost: the reactor watches the query under that membership,
@@ -305,7 +288,7 @@ fn resolve_membership<R: ModelResolver + ?Sized>(
     match reference {
         ParsedComponentRef::Id(id) => Ok(*id),
         ParsedComponentRef::Label(label) => resolver.resolve_model(label)?.ok_or_else(|| ModelResolutionError::UnknownModel(label.clone())),
-        ParsedComponentRef::Declaration(component) => resolver.resolve_declaration(component),
+        ParsedComponentRef::Declaration(component) => Ok(component.id()),
     }
 }
 

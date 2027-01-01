@@ -6,7 +6,7 @@ use crate::{
     signature::{self, Transcript},
     target::{encode_target, SlotScope},
     wire::{self, Limits},
-    Bindings, EntityAccess, Error, FinishError, Insert, IntoEntity, StreamEntity, StreamId,
+    EntityAccess, Error, FinishError, Insert, IntoEntity, StreamEntity, StreamId,
 };
 use ankurah_core_types::{Ref, RefTarget};
 use ed25519_dalek::SigningKey;
@@ -46,7 +46,6 @@ struct Shared<S> {
     state: Mutex<State<S>>,
 }
 struct State<S> {
-    bindings: Bindings,
     scope: SlotScope,
     sink: Option<S>,
     // Entity handles may trigger a checkpoint but must not keep the signing key alive.
@@ -98,7 +97,6 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
             shared: Arc::new(Shared {
                 lifecycle: AtomicU8::default(),
                 state: Mutex::new(State {
-                    bindings: Bindings::default(),
                     scope: SlotScope::default(),
                     sink: Some(sink),
                     signer: Arc::downgrade(&signer),
@@ -116,17 +114,6 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
             }),
             signer,
         }
-    }
-    /// Use these component and property IDs for inserts and subsequent updates.
-    pub fn with_bindings(self, bindings: Bindings) -> Result<Self, Error> {
-        {
-            let mut state = self.shared.try_lock().ok_or(Error::Invalid("writer is busy"))?;
-            if state.bytes != 0 {
-                return Err(Error::Invalid("bindings must precede output"));
-            }
-            state.bindings = bindings;
-        }
-        Ok(self)
     }
     /// Set resource budgets before the first operation.
     pub fn with_limits(self, limits: Limits) -> Result<Self, Error> {
@@ -171,7 +158,7 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
         reservation: Reservation,
         components: impl IntoComponentTuple<C>,
     ) -> Result<StreamEntity<WriteAccess<S>>, Error> {
-        let input = Insert { id: None, components: components.into_tuple(), bindings: None };
+        let input = Insert { id: None, components: components.into_tuple() };
         self.shared.write(input, false, Some(reservation.target)).await
     }
 
@@ -249,7 +236,7 @@ impl<S: AsyncWrite + Unpin> StreamEntity<WriteAccess<S>> {
     /// all components. An omitted optional field leaves its value unchanged.
     /// Components in the same call must agree on shared values.
     pub async fn add_components<C: ComponentTuple>(&self, components: impl IntoComponentTuple<C>) -> Result<(), Error> {
-        let input = Insert { id: None, components: components.into_tuple(), bindings: None };
+        let input = Insert { id: None, components: components.into_tuple() };
         self.access.shared.write(input, false, Some(self.target)).await?;
         Ok(())
     }
@@ -261,7 +248,7 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
         entry: bool,
         existing: Option<RefTarget>,
     ) -> Result<StreamEntity<WriteAccess<S>>, Error> {
-        let Insert { id, components, bindings } = input;
+        let Insert { id, components } = input;
         let mut state = self.lock().await;
         self.require_open()?;
         let named = existing.or_else(|| id.map(RefTarget::Entity));
@@ -277,8 +264,7 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
             }
             None => state.fresh_target()?,
         };
-        let merged = bindings.as_ref().map(|extra| state.bindings.merged(extra)).transpose()?;
-        let components = component::written(merged.as_ref().unwrap_or(&state.bindings), &components)?;
+        let components = component::written(&components)?;
         state.facts.check_write(&state.limits)?;
         let encoded = EncodedComponent::encode_all(&components, state.scope, state.next_slot, &state.facts.remaining(state.limits))?;
         state.facts.validate(entry, &encoded)?;
@@ -287,9 +273,6 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
         let write = state.dictionary.prepare_write(prefix, &encoded, &state.limits)?;
         let mut operation = state.write_update(&self.lifecycle, write.frames).await?;
         state.dictionary.commit(write.definitions);
-        if let Some(bindings) = merged {
-            state.bindings = bindings;
-        }
         if named.is_none() {
             state.next_slot += 1;
         }

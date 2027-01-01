@@ -7,10 +7,8 @@ use ankurah::{
 use std::collections::BTreeMap;
 
 #[derive(Component, Debug, PartialEq)]
-#[component(no_core, no_stream, label = "portable-message", must_understand)]
-#[component(id = "LHX-Kwr3HDIcOm28tpD3NeT0MByrLsuPDQ6HbbE_kJE")]
+#[component(no_core, no_stream, must_understand)]
 struct Message {
-    #[property(id = "v_HYI2-aGKKfuRflWrLk7hid5QslA9R68T6gIY00-Po", renamed_from = "body")]
     text: String,
     title: String,
     reply: Option<Ref<Message>>,
@@ -30,13 +28,6 @@ struct MintedAlbum {
     year: Option<i64>,
 }
 
-#[derive(Component)]
-#[component(no_core, no_stream, mint = "minted/album.evpack")]
-struct WrongMintedType {
-    title: String,
-    year: Option<String>,
-}
-
 #[derive(Default)]
 struct Properties(BTreeMap<String, Option<Value>>);
 
@@ -54,13 +45,9 @@ impl PropertyReader for Properties {
 #[test]
 fn descriptor_preserves_identity_and_optional_metadata() {
     let descriptor = Message::descriptor();
-    let catalog = ankurah_tests::catalog_forge::forge_catalog("portable-message", "Message", &[("text", "yrs", "string")], b"explicit-id");
-    assert_eq!(descriptor.explicit_id, Some(catalog.model));
+    assert_eq!(descriptor.label, "portable-message");
     assert!(descriptor.must_understand);
     assert_eq!(descriptor.properties.len(), 4);
-    let text = &descriptor.properties[0];
-    assert_eq!(text.explicit_id, Some(catalog.properties[0]));
-    assert_eq!(text.renamed_from, Some("body"));
     assert!(descriptor.properties[2].optional);
     assert_eq!(descriptor.properties[2].value_type, "entityid");
     assert!(Empty::descriptor().properties.is_empty());
@@ -90,18 +77,12 @@ fn read_reports_missing_required_values_and_invalid_types() {
 }
 
 #[test]
-fn minted_properties_preserve_identity_and_reject_value_type_mismatch_before_output() {
+fn minted_properties_preserve_identity_without_a_core_backend() {
     // Without a Core view, the field needs no LWW annotation even though the mint records LWW.
     let album = MintedAlbum { title: "Blue".into(), year: Some(1971) };
     let mut properties = Properties::default();
     album.write_properties(&mut properties).unwrap();
     assert_eq!(MintedAlbum::read_properties(&properties).unwrap(), album);
-    assert_eq!(MintedAlbum::descriptor().explicit_id.unwrap().to_base64(), "Pl9-G6fDaYLSP-2tmVyv6nytq6zKTppFqIqVTdBsH8U");
-    assert_eq!(MintedAlbum::descriptor().properties[0].explicit_id.unwrap().to_base64(), "Z_BdfJV0s3r7RSyUulGg1LrCqWP-tqwLMBklkaXsxvk");
-
-    let mut empty = Properties::default();
-    let wrong_type = WrongMintedType { title: "Blue".into(), year: Some("1971".into()) };
-    assert!(matches!(wrong_type.write_properties(&mut empty), Err(PropertyError::InvalidValue { .. })));
-    assert!(matches!(WrongMintedType::read_properties(&empty), Err(PropertyError::InvalidValue { .. })));
-    assert!(empty.0.is_empty());
+    assert_eq!(MintedAlbum::descriptor().id().as_entity_id().unwrap().to_base64(), "Pl9-G6fDaYLSP-2tmVyv6nytq6zKTppFqIqVTdBsH8U");
+    assert_eq!(MintedAlbum::descriptor().properties[0].id.to_string(), "Z_BdfJV0s3r7RSyUulGg1LrCqWP-tqwLMBklkaXsxvk");
 }

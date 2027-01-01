@@ -1,0 +1,23 @@
+[HTDcHC0XHncfaPVs9SV07iJEoQCQ4CTUF7dSfgjLnRc]
+nonce: 4fv3lOnifpfu-BTXEr4ULCh1KhgRGGUuAFWSa5q63LY, timestamp: 2027-01-01T03:50:54.195Z
+lww: { label: "schema_test_artist", name: "DescArtist" }, member: system:model
+
+[ZYFuseXcZ9TOVVrFrQR2gPhcGZUj26WCqdHXps-Diow]
+nonce: PnasGDuR5pTsemxOSdQuGv5JuO52Se9N02ee6KTvJ7I, timestamp: 2027-01-01T03:50:54.195Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $schema_test_artist
+    target_model: none
+}
+member: system:property
+
+[G12iv79kZhSEnTYQZn0VEzfnJCd_L755RmT_dj2D5Yw]
+nonce: q_6AWrUGiLFVF1RUBjwlUY-z7aACGi_b-Z6IGmujMoU, timestamp: 2027-01-01T03:50:54.195Z
+lww: {
+    model: $schema_test_artist
+    property: $name
+    optional: false
+}
+member: system:model-property

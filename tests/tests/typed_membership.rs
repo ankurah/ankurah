@@ -12,7 +12,6 @@ use std::sync::Arc;
 mod music {
     mod recording {
         #[derive(ankurah::Component)]
-        #[component(label = "music.playable")]
         pub struct Playable {
             pub seconds: i64,
         }
@@ -33,11 +32,8 @@ async fn a_component_and_its_id_select_the_same_entities() -> anyhow::Result<()>
     let node = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
     let ctx = node.context_async(DEFAULT_CONTEXT).await?;
     let query = "MEMBEROF(?) ORDER BY name";
-    // Neither component has an ID yet. The subscription binds both declarations.
+    let playable_id = ankql::ast::MembershipArgument::component_ref(Playable).as_id().unwrap();
     let live = ctx.query_wait::<Title>((query, Playable)).await?;
-    let playable_id = ctx.resolve_model_id::<Playable>().await?;
-    // An ID bound to this node is not a portable ID on the declaration.
-    assert_eq!(ankql::ast::MembershipArgument::component_ref(Playable).as_id(), None);
 
     let trx = ctx.begin();
     let silent = trx.create(&Title { name: "Silent".into() }).await?.id();

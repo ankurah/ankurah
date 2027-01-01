@@ -9,7 +9,6 @@ pub fn stream_impl(model: &crate::component::description::ComponentDescription, 
     let materialize = model.view_helper("materialize", "materialize_component");
     let visibility = &model.generated_visibility;
     let view_name = format_ident!("{}StreamView", name);
-    let validate_mint = model.mint().map(|_| quote! { __ankurah_validate_mint()?; });
     let getters = model.active_fields().iter().enumerate().map(|(index, field)| {
         let field_name = field.ident.as_ref().expect("named field");
         let ty = &field.ty;
@@ -50,7 +49,6 @@ pub fn stream_impl(model: &crate::component::description::ComponentDescription, 
         impl<'source> #stream::StreamComponent<'source> for #name {
             type View = #view_name<'source>;
             fn view_in(resolver: &#stream::ReaderResolver<'source>, reference: #core_types::Ref<Self>) -> Result<Self::View, #stream::Error> {
-                #validate_mint
                 Ok(#view_name(#stream::StreamEntity::typed::<Self>(resolver.clone(), reference.target())?))
             }
         }

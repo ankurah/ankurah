@@ -1,0 +1,43 @@
+[FhGiHbR6K7uqJUKTjvsV_PDOV3JpAQ2H6rLdUqi9HyM]
+nonce: _rQF5SA8dfiQ4GfVxMCAiix4uw9pSMSGhLLXZAM15zY, timestamp: 2027-01-01T03:50:53.522Z
+lww: { label: "registrationrecord", name: "RegistrationRecord" }, member: system:model
+
+[4IPZS4H1Mn2sXxalAon58CJ3LwGV0cwwhuVH-Funu8s]
+nonce: JkIq86nlrm_SWH17R1b7aQvCq2xTGJ3p-JWcxMA6Jtg, timestamp: 2027-01-01T03:50:53.522Z
+lww: {
+    name: "owner"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $registrationrecord
+    target_model: none
+}
+member: system:property
+
+[3MYWdG5couAf67drTxQvLdwouzhExyU8GU8bTu5SrB4]
+nonce: 3I9EYxKAuRcqR3ej3fQ5Y0qGCx8sTErb9_elnxGt2Cg, timestamp: 2027-01-01T03:50:53.522Z
+lww: {
+    model: $registrationrecord
+    property: $owner
+    optional: false
+}
+member: system:model-property
+
+[z767LI-eDCthPz9AGS_ziSgsppQ3d44Mp8PcqST-FjU]
+nonce: Gpd3vcC0RIIkD55no-r5vEE0p2npcFGZwo7VAAtLwao, timestamp: 2027-01-01T03:50:53.522Z
+lww: {
+    name: "body"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $registrationrecord
+    target_model: none
+}
+member: system:property
+
+[f3ZC1z3q7dB4XxUnZwcE2rQPlbq4ln87GDK2jF3ptz0]
+nonce: JgHi8PpqvtGp3UAhEeEeElzwQGUZiUlxJ6ONI10IOTc, timestamp: 2027-01-01T03:50:53.522Z
+lww: {
+    model: $registrationrecord
+    property: $body
+    optional: false
+}
+member: system:model-property

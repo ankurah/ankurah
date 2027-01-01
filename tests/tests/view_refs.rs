@@ -12,6 +12,7 @@ pub struct Artist {
 }
 
 #[derive(Component, Debug, PartialEq)]
+#[component(mint = "view_refs_album.evpack")]
 pub struct Album {
     name: String,
     artist: Ref<Artist>,

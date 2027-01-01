@@ -1,0 +1,23 @@
+[xZHPAaLM1UjzRQgpkxt-j8HwOCpPtaZ328FSESD_RCI]
+nonce: TUPadVP6BwVBwuKDzNRFZmHzJojWTa0WmLv9l4zQCU4, timestamp: 2027-01-01T03:50:53.186Z
+lww: { label: "record", name: "Record" }, member: system:model
+
+[IFDSak6zG5OBA1hZNPi1FvjHxJQbMvitXH4YHBj9teo]
+nonce: ahXq3737RYV9CtQr3TVb0C-xMVXPW4FcNAzuzK5k1-0, timestamp: 2027-01-01T03:50:53.186Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $record
+    target_model: none
+}
+member: system:property
+
+[djn8PhDMw7cIv1yQGy8hfbrPkyTNrnbqhtS4WvUAdjc]
+nonce: i2ZpQkcXbz7Kc9-YdREjFWixIoNU_yhmTW4fOtCdYoE, timestamp: 2027-01-01T03:50:53.186Z
+lww: {
+    model: $record
+    property: $name
+    optional: false
+}
+member: system:model-property

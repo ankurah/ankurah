@@ -1,0 +1,23 @@
+[mDOGN3r2R5JS-x6vwgb0NoSOGTR0p7TgmnvctdNX92E]
+nonce: bvosy6xnkMEZ0fSP3w_9Ed42nKXKCujqxcl1aAKCBe4, timestamp: 2027-01-01T03:50:53.125Z
+lww: { label: "records.closure", name: "Closure" }, member: system:model
+
+[IIMmbankDvkSvRuSEo8q048wn2LisHw5NmHjVScs_RI]
+nonce: -zUdEqpTiuG17J4_aiJj0ETdc53ABUOEv6lREkw_4fk, timestamp: 2027-01-01T03:50:53.125Z
+lww: {
+    name: "closed_at"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $records.closure
+    target_model: none
+}
+member: system:property
+
+[PdKrs5_dgMwyoCqHVpgaOLaXRY4LaSDrf4e9-rpFKWY]
+nonce: 3qVCfveASPDCw1XaRKSCrPGojVYNc2hL16wJMyp7B7E, timestamp: 2027-01-01T03:50:53.125Z
+lww: {
+    model: $records.closure
+    property: $closed_at
+    optional: false
+}
+member: system:model-property

@@ -25,6 +25,7 @@ pub(crate) trait DynContextInner: LocalEntitySource {
 
     /// Return the node's identity, even if its weak handle can no longer upgrade.
     fn node_id(&self) -> proto::EntityId;
+    fn node_epoch(&self) -> NodeEpoch;
 
     /// Check whether this context may write the entity.
     fn check_write(&self, entity: &Entity) -> Result<(), AccessDenied>;
@@ -37,12 +38,12 @@ pub(crate) trait DynContextInner: LocalEntitySource {
 
     /// Fetch a resolved selection with this context's read restrictions.
     /// Shared by `Context::fetch` and livequery gap filling.
-    async fn fetch_entities(&self, args: MatchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError>;
+    async fn fetch_entities(&self, args: FetchArgs<Resolved>) -> Result<Vec<Entity>, RetrievalError>;
 
     /// Validate and commit the transaction, then publish its entity changes.
     /// Privileged contexts bypass policy, not epoch or event-validity checks.
     async fn commit_local_trx(&self, trx: &Transaction) -> Result<Vec<Event>, MutationError>;
 
     /// Construct a livequery, resolving its selection now or scheduling asynchronous resolution.
-    fn query(self: Arc<Self>, components: Vec<RequestedComponent>, args: MatchArgs<Parsed>) -> Result<EntityLiveQuery, RetrievalError>;
+    fn query(self: Arc<Self>, components: Vec<RequestedComponent>, args: QueryArgs<Parsed>) -> Result<EntityLiveQuery, RetrievalError>;
 }

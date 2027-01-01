@@ -1,12 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ankql::ast::{Parsed, Predicate};
-use ankurah::core::schema::{catalog::CatalogManager, NodeEpoch};
-use ankurah::core::{component::View, schema::ComponentDescriptorExt, BaseComponent};
+use ankurah::core::component::View;
 use ankurah::proto::{ComponentId, EntityId};
 use ankurah::signals::{Get, Subscribe, SubscriptionGuard};
-use ankurah::{CachePolicy, Context, LiveQuery, MatchArgs};
-use futures::FutureExt;
+use ankurah::{BaseComponent, Context, LiveQuery};
 
 use crate::model::*;
 
@@ -26,8 +24,8 @@ pub(crate) struct PolicyGraph {
 
 impl PolicyGraph {
     /// Fetch every policy record.
-    pub async fn fetch(context: &Context, cache_policy: CachePolicy) -> anyhow::Result<Self> {
-        let args = || MatchArgs { selection: Predicate::<Parsed>::True.into(), cache_policy };
+    pub async fn fetch(context: &Context) -> anyhow::Result<Self> {
+        let args = || Predicate::<Parsed>::True;
         Ok(Self {
             roles: decode(context.fetch::<Role>(args()).await?)?,
             privileges: decode(context.fetch::<Privilege>(args()).await?)?,
@@ -70,19 +68,18 @@ impl PolicyQueries {
         })
     }
 
-    pub async fn wait_durable_answered(&self) -> anyhow::Result<()> {
-        futures::future::try_join_all([
-            self.roles.wait_durable_answered().boxed(),
-            self.privileges.wait_durable_answered().boxed(),
-            self.grants.wait_durable_answered().boxed(),
-            self.models.wait_durable_answered().boxed(),
-            self.properties.wait_durable_answered().boxed(),
-            self.scopes.wait_durable_answered().boxed(),
-            self.resolved_scopes.wait_durable_answered().boxed(),
-            self.parameters.wait_durable_answered().boxed(),
-            self.keys.wait_durable_answered().boxed(),
-        ])
-        .await?;
+    pub async fn wait_initialized(&self) -> anyhow::Result<()> {
+        futures::try_join!(
+            self.roles.wait_initialized(),
+            self.privileges.wait_initialized(),
+            self.grants.wait_initialized(),
+            self.models.wait_initialized(),
+            self.properties.wait_initialized(),
+            self.scopes.wait_initialized(),
+            self.resolved_scopes.wait_initialized(),
+            self.parameters.wait_initialized(),
+            self.keys.wait_initialized(),
+        )?;
         Ok(())
     }
 
@@ -143,36 +140,19 @@ fn decode<V: View>(views: Vec<V>) -> anyhow::Result<BTreeMap<EntityId, V::Model>
     views.into_iter().map(|view| Ok((view.id(), view.to_model()?))).collect()
 }
 
-/// Bind every policy model from the local catalog without registering; fails while any cannot bind yet.
-pub(crate) fn bind_models(catalog: &CatalogManager, epoch: NodeEpoch) -> anyhow::Result<BTreeSet<ComponentId>> {
-    Ok([
-        Role::descriptor().bind_local(catalog, epoch)?,
-        Privilege::descriptor().bind_local(catalog, epoch)?,
-        RolePrivilege::descriptor().bind_local(catalog, epoch)?,
-        ModelPolicy::descriptor().bind_local(catalog, epoch)?,
-        PolicyProperty::descriptor().bind_local(catalog, epoch)?,
-        PolicyScope::descriptor().bind_local(catalog, epoch)?,
-        ResolvedPolicyScope::descriptor().bind_local(catalog, epoch)?,
-        ClaimParameter::descriptor().bind_local(catalog, epoch)?,
-        JwtVerificationKey::descriptor().bind_local(catalog, epoch)?,
+/// Policy queries must be able to install their own components before policy is available.
+pub(crate) fn policy_models() -> BTreeSet<ComponentId> {
+    [
+        Role::descriptor().id(),
+        Privilege::descriptor().id(),
+        RolePrivilege::descriptor().id(),
+        ModelPolicy::descriptor().id(),
+        PolicyProperty::descriptor().id(),
+        ResolvedPolicyScope::descriptor().id(),
+        PolicyScope::descriptor().id(),
+        ClaimParameter::descriptor().id(),
+        JwtVerificationKey::descriptor().id(),
     ]
     .into_iter()
-    .collect())
-}
-
-/// Resolve every policy model's ID, registering any that are missing; only policy installation registers them.
-pub(crate) async fn register_models(context: &Context) -> anyhow::Result<BTreeSet<ComponentId>> {
-    Ok([
-        context.resolve_model_id::<Role>().await?,
-        context.resolve_model_id::<Privilege>().await?,
-        context.resolve_model_id::<RolePrivilege>().await?,
-        context.resolve_model_id::<ModelPolicy>().await?,
-        context.resolve_model_id::<PolicyProperty>().await?,
-        context.resolve_model_id::<ResolvedPolicyScope>().await?,
-        context.resolve_model_id::<PolicyScope>().await?,
-        context.resolve_model_id::<ClaimParameter>().await?,
-        context.resolve_model_id::<JwtVerificationKey>().await?,
-    ]
-    .into_iter()
-    .collect())
+    .collect()
 }

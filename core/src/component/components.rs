@@ -4,7 +4,7 @@ use crate::{
     entity::{Entity, LocalTrxEntity},
     error::RetrievalError,
     property::PropertyAccessError,
-    schema::{ComponentStructDescriptor, NodeEpoch},
+    schema::ComponentStructDescriptor,
     transaction::Transaction,
     ComponentId,
 };
@@ -26,9 +26,9 @@ mod sealed {
 
     pub trait Sealed {
         fn descriptors() -> Vec<&'static ComponentStructDescriptor>;
-        fn initialize_fields(&self, entity: &LocalTrxEntity, epoch: NodeEpoch) -> Result<(), PropertyAccessError>;
-        fn initialize_new(&self, entity: &LocalTrxEntity, models: &[ComponentId], epoch: NodeEpoch) -> Result<(), PropertyAccessError> {
-            self.initialize_fields(entity, epoch)?;
+        fn initialize_fields(&self, entity: &LocalTrxEntity) -> Result<(), PropertyAccessError>;
+        fn initialize_new(&self, entity: &LocalTrxEntity, models: &[ComponentId]) -> Result<(), PropertyAccessError> {
+            self.initialize_fields(entity)?;
             entity.stage_memberships(models)?;
             Ok(())
         }
@@ -37,11 +37,9 @@ mod sealed {
 
 impl<C: Component> sealed::Sealed for C {
     fn descriptors() -> Vec<&'static ComponentStructDescriptor> { vec![C::descriptor()] }
-    fn initialize_fields(&self, entity: &LocalTrxEntity, epoch: NodeEpoch) -> Result<(), PropertyAccessError> {
-        self.prepare_fields(epoch)?(entity)
-    }
-    fn initialize_new(&self, entity: &LocalTrxEntity, models: &[ComponentId], epoch: NodeEpoch) -> Result<(), PropertyAccessError> {
-        self.initialize_new_entity(entity, models[0], epoch)
+    fn initialize_fields(&self, entity: &LocalTrxEntity) -> Result<(), PropertyAccessError> { self.prepare_fields()?(entity) }
+    fn initialize_new(&self, entity: &LocalTrxEntity, models: &[ComponentId]) -> Result<(), PropertyAccessError> {
+        self.initialize_new_entity(entity, models[0])
     }
 }
 
@@ -60,8 +58,8 @@ macro_rules! components {
     ($($name:ident $index:tt),+) => {
         impl<$($name: Component),+> sealed::Sealed for ($($name,)+) {
             fn descriptors() -> Vec<&'static ComponentStructDescriptor> { vec![$($name::descriptor()),+] }
-            fn initialize_fields(&self, entity: &LocalTrxEntity, epoch: NodeEpoch) -> Result<(), PropertyAccessError> {
-                let writes = ($(self.$index.prepare_fields(epoch)?,)+);
+            fn initialize_fields(&self, entity: &LocalTrxEntity) -> Result<(), PropertyAccessError> {
+                let writes = ($(self.$index.prepare_fields()?,)+);
                 $(writes.$index(entity)?;)+
                 Ok(())
             }

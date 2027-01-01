@@ -1,6 +1,4 @@
-use ankurah::core::schema::ComponentDescriptorExt;
 use ankurah::core::test_helpers::commit_transaction;
-use ankurah::BaseComponent;
 mod common;
 
 use ankurah::{component::Mutable, core::error::RetrievalError};
@@ -12,11 +10,8 @@ async fn local_and_remote_commits_preserve_plural_membership() -> anyhow::Result
     let storage = std::sync::Arc::new(SledStorageEngine::new_test()?);
     let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
     let ctx = node.context_async(DEFAULT_CONTEXT).await?;
-    let epoch = node.epoch();
-    assert!(matches!(Pet::descriptor().bind_local(&node.catalog, epoch), Err(RetrievalError::UnboundDeclaration { .. })));
     let album_model = ctx.resolve_model_id::<Album>().await?;
     let pet_model = ctx.resolve_model_id::<Pet>().await?;
-    assert_eq!(Pet::descriptor().bind_local(&node.catalog, epoch)?, pet_model);
     let albums = ctx.query_wait::<Album>("name = 'Shared entity'").await?;
     let pets = ctx.query_wait::<Pet>("true").await?;
 
