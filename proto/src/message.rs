@@ -11,7 +11,7 @@ use crate::{
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Message {
-    Presence(Presence),
+    Presence(#[serde(deserialize_with = "Presence::deserialize_handshake")] Presence),
     PeerMessage(NodeMessage),
     /// Best-effort notice that the sender is refusing the connection over
     /// a protocol version mismatch; the connection closes right after.

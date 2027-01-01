@@ -48,6 +48,7 @@ default-members = [
     "connectors/websocket-client",
     "connectors/websocket-server",
     "extensions/jwt-auth",
+    "extensions/app-managed-node",
     "storage/sled",
     "storage/postgres",
     "storage/sqlite",

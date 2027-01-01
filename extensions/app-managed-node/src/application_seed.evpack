@@ -1,0 +1,23 @@
+[AJxa-t43ZDD67Rfo8iMWBvG33rKhTW5miBtYCnk4avQ]
+nonce: XJlNqs677CaRBZn4fJqJPN3RZt93YNwGckFyzU7OyBk, timestamp: 2026-12-16T01:06:09.073Z
+lww: { label: "org.ankurah.application-seed", name: "ApplicationSeed" }, member: system:model
+
+[tO6tPNu6TRunMCCrPZN7teZaycyuhdF2oE_nk1ryVHE]
+nonce: rBNSQNxju1mZf6wwcNxp6NjFfhf1zhmB-4J3FKHyV0k, timestamp: 2026-12-16T01:06:09.073Z
+lww: {
+    name: "application_name"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $org.ankurah.application-seed
+    target_model: none
+}
+member: system:property
+
+[8Yi6hJ9HizPqVurZfMjhHpjWEcHtfsQQcLzkaPnLoCw]
+nonce: vjyE6pzaomAQDgUXQ0DdsVvyNf7PAWAzxt4gXKxiSWI, timestamp: 2026-12-16T01:06:09.073Z
+lww: {
+    model: $org.ankurah.application-seed
+    property: $application_name
+    optional: true
+}
+member: system:model-property

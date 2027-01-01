@@ -28,7 +28,7 @@ impl PeerSender for NullSender {
 }
 
 fn presence(protocol_version: u32) -> proto::Presence {
-    proto::Presence { node_id: proto::EntityId::random(), durable: false, protocol_version }
+    proto::Presence { protocol_version, ..proto::Presence::new(proto::EntityId::random(), false) }
 }
 
 /// The core enforcement point: register_peer refuses incompatible versions
@@ -228,7 +228,7 @@ async fn client_refuses_mismatched_server_without_hot_loop() -> Result<()> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
 
-    // Fake server: sends a doctored Presence, records whether the client
+    // The fake server sends a protocol 1 Presence and records whether the client
     // explains itself with a PresenceRejected, and keeps listening long
     // enough to catch an immediate reconnect.
     let fake_server = tokio::spawn(async move {
@@ -236,8 +236,9 @@ async fn client_refuses_mismatched_server_without_hot_loop() -> Result<()> {
         let ws = tokio_tungstenite::accept_async(stream).await.expect("ws accept");
         let (mut sink, mut stream) = ws.split();
 
-        let doctored = proto::Presence { node_id: proto::EntityId::random(), durable: true, protocol_version: 999 };
-        sink.send(WsMessage::Binary(bincode::serialize(&proto::Message::Presence(doctored)).unwrap().into())).await.expect("send");
+        // 0.10 sent the Presence discriminant and three fields, without an extension map.
+        let frame = bincode::serialize(&(0u32, proto::EntityId::random(), true, 1u32)).unwrap();
+        sink.send(WsMessage::Binary(frame.into())).await.expect("send");
 
         let mut saw_rejection = None;
         while let Ok(Some(Ok(msg))) = tokio::time::timeout(Duration::from_secs(10), stream.next()).await {
@@ -272,7 +273,7 @@ async fn client_refuses_mismatched_server_without_hot_loop() -> Result<()> {
 
     let (rejection, retried_immediately) = fake_server.await?;
     let rejection = rejection.expect("client must send PresenceRejected before closing");
-    assert_eq!(rejection, proto::PresenceRejection { expected: proto::PROTOCOL_VERSION, received: 999 });
+    assert_eq!(rejection, proto::PresenceRejection { expected: proto::PROTOCOL_VERSION, received: 1 });
     assert!(!retried_immediately, "client retried an incompatible server without backoff");
 
     client.shutdown().await?;

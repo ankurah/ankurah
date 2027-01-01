@@ -6,6 +6,7 @@ use crate::test_utils::TestStorage;
 use ankurah_signals::Subscribe;
 
 mod commit;
+mod extensions;
 
 #[derive(Clone)]
 struct ClosedSender(proto::EntityId);
@@ -27,9 +28,7 @@ impl PeerSender for RecordingSender {
     fn cloned(&self) -> Box<dyn PeerSender> { Box::new(self.clone()) }
 }
 
-fn presence(id: proto::EntityId) -> proto::Presence {
-    proto::Presence { node_id: id, durable: false, protocol_version: proto::PROTOCOL_VERSION }
-}
+fn presence(id: proto::EntityId) -> proto::Presence { proto::Presence::new(id, false) }
 
 #[tokio::test]
 async fn presence_does_not_require_a_ready_catalog_but_rejects_a_halted_node() {
@@ -42,7 +41,7 @@ async fn presence_does_not_require_a_ready_catalog_but_rejects_a_halted_node() {
 
     let halt_reason = node.lifecycle.halt(NodeHaltReason::CatalogLoad("test failure".into()));
     assert_eq!(node.state().value(), NodeState::Halted(halt_reason.clone()));
-    assert_eq!(node.presence().await.unwrap_err(), halt_reason);
+    assert_eq!(node.presence().await.unwrap_err(), PeerConnectionError::NodeHalted(halt_reason));
 }
 
 #[tokio::test]
@@ -168,12 +167,20 @@ async fn reset_cancels_a_subscription_reply_before_it_can_write_to_the_empty_sto
 }
 
 #[tokio::test]
-async fn import_events_checks_for_halt_before_durability() {
+async fn ephemeral_node_imports_locally_until_halted() -> anyhow::Result<()> {
     let node = Node::new(Arc::new(TestStorage::default()), PermissiveAgent::new());
-    assert!(matches!(node.import_events(&[]).await, Err(MutationError::NotDurable)));
+    let model = ComponentId::EntityId(proto::EntityId::random());
+    let operations = proto::OperationSet(vec![proto::Operation::Membership(proto::Membership::Add(model))]);
+    let genesis = proto::Event::genesis(proto::AuthorId::Unknown, operations);
+    let update = proto::Event::update(genesis.entity_id, proto::Clock::singleton(&genesis), proto::AuthorId::Unknown, Default::default());
+    let events = [genesis.clone().into(), update.clone().into()];
+    node.import_events(&events).await?;
+    node.import_events(&events).await?;
+    assert_eq!(node.storage.get_state(genesis.entity_id).await?.payload.state.head, proto::Clock::singleton(&update));
 
-    node.reset().await.unwrap();
-    assert!(matches!(node.import_events(&[]).await, Err(MutationError::NodeHalted(NodeHaltReason::Reset))));
+    node.reset().await?;
+    assert!(matches!(node.import_events(&events).await, Err(MutationError::NodeHalted(NodeHaltReason::Reset))));
+    Ok(())
 }
 
 #[tokio::test]

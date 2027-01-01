@@ -6,7 +6,7 @@ use ankurah_proto as proto;
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
-use ankurah_core::connector::{PeerSender, SendError};
+use ankurah_core::connector::{PeerOrigin, PeerSender, SendError};
 use ankurah_core::node::{Node, WeakNode};
 
 #[derive(Clone)]
@@ -18,6 +18,8 @@ pub struct LocalProcessSender {
 
 #[async_trait]
 impl PeerSender for LocalProcessSender {
+    fn origin(&self) -> PeerOrigin<'_> { PeerOrigin::LocalProcess }
+
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), SendError> {
         self.sender.try_send(message).map_err(|_| SendError::ConnectionClosed)?;
         Ok(())
@@ -56,17 +58,13 @@ where
         let (node1_tx, node1_rx) = mpsc::channel(1024);
         let (node2_tx, node2_rx) = mpsc::channel(1024);
 
-        let register_node1 = async {
-            node1.register_peer(node2.presence().await?, Box::new(LocalProcessSender { sender: node2_tx, node_id: node2.id })).await
-        };
-        let register_node2 = async {
-            node2.register_peer(node1.presence().await?, Box::new(LocalProcessSender { sender: node1_tx, node_id: node1.id })).await
-        };
-        register_node1.await?;
-        if let Err(error) = register_node2.await {
-            node1.deregister_peer(node2.id);
-            return Err(error.into());
-        }
+        let presence1 = node1.presence().await?;
+        let presence2 = node2.presence().await?;
+        node1.register_peer(presence2, Box::new(LocalProcessSender { sender: node2_tx, node_id: node2.id })).await?;
+        // An extension can suspend the second registration. Roll back the first on cancellation too.
+        let rollback = scopeguard::guard((), |_| node1.deregister_peer(node2.id));
+        node2.register_peer(presence1, Box::new(LocalProcessSender { sender: node1_tx, node_id: node1.id })).await?;
+        scopeguard::ScopeGuard::into_inner(rollback);
 
         let receiver1_task = Self::setup_receiver(node1.clone(), node2.id, node2.state(), node1_rx);
         let receiver2_task = Self::setup_receiver(node2.clone(), node1.id, node1.state(), node2_rx);

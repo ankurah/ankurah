@@ -4,10 +4,12 @@ use ankurah_derive::cancel_on_halt;
 use ankurah_proto::Attested;
 use ankurah_signals::{Calculated, Get, Mut, Wait};
 use anyhow::anyhow;
+use futures::{future::try_join_all, stream::FuturesUnordered, TryFutureExt, TryStreamExt};
 
 use rand::prelude::*;
 use rand::rngs::SmallRng;
 use std::{
+    any::Any,
     fmt,
     ops::Deref,
     sync::{Arc, Mutex, Weak},
@@ -34,8 +36,10 @@ use tracing::instrument;
 use tracing::{debug, warn};
 
 pub mod applier;
+mod builder;
 mod erased;
 pub(crate) mod event_admissibility;
+mod extension;
 mod fetch_args;
 pub(crate) mod handler;
 pub mod handles;
@@ -46,7 +50,9 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+pub use builder::{ExtensionAlreadyConfigured, NodeBuilder};
 pub(crate) use erased::NodeErased;
+pub use extension::{CallContext, ExtensionError, NodeExtension, PeerRefusal, PresenceDataError};
 pub use fetch_args::{FetchArgs, ReadPolicy};
 pub use handles::{NodeHandle, NodeRef};
 pub use match_args::{nocache, CachePolicy, QueryArgs};
@@ -99,6 +105,7 @@ where PA: PolicyAgent
     pub id: proto::EntityId,
     pub durable: bool,
     pub storage: Arc<SE>,
+    extensions: Vec<Box<dyn NodeExtension<SE, PA>>>,
 
     pub(crate) entities: WeakEntitySet,
     /// Hold across storage commit and WeakEntitySet publication: register a new resident entity
@@ -160,8 +167,15 @@ where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
 {
-    pub fn new(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, false, SmallRng::from_entropy()) }
-    pub fn new_durable(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, true, SmallRng::from_entropy()) }
+    /// Configure the node's role and application extensions before it starts.
+    pub fn builder(engine: Arc<SE>, policy_agent: PA) -> NodeBuilder<SE, PA> {
+        NodeBuilder { storage_engine: engine, policy_agent, durable: false, extensions: Vec::new() }
+    }
+
+    pub fn new(engine: Arc<SE>, policy_agent: PA) -> Self { Self::build(engine, policy_agent, false, SmallRng::from_entropy(), Vec::new()) }
+    pub fn new_durable(engine: Arc<SE>, policy_agent: PA) -> Self {
+        Self::build(engine, policy_agent, true, SmallRng::from_entropy(), Vec::new())
+    }
 
     /// The epoch for this node's entities.
     pub fn epoch(&self) -> NodeEpoch { self.entities.node_epoch() }
@@ -218,16 +232,16 @@ where
     /// Construct an ephemeral node whose peer-selection RNG is seeded explicitly.
     /// Intended for the simulation harness and deterministic tests; production paths use [`Node::new`].
     pub fn new_with_seed(engine: Arc<SE>, policy_agent: PA, rng_seed: u64) -> Self {
-        Self::build(engine, policy_agent, false, SmallRng::seed_from_u64(rng_seed))
+        Self::build(engine, policy_agent, false, SmallRng::seed_from_u64(rng_seed), Vec::new())
     }
 
     /// Construct a durable node whose peer-selection RNG is seeded explicitly.
     /// Intended for the simulation harness and deterministic tests; production paths use [`Node::new_durable`].
     pub fn new_durable_with_seed(engine: Arc<SE>, policy_agent: PA, rng_seed: u64) -> Self {
-        Self::build(engine, policy_agent, true, SmallRng::seed_from_u64(rng_seed))
+        Self::build(engine, policy_agent, true, SmallRng::seed_from_u64(rng_seed), Vec::new())
     }
 
-    fn build(engine: Arc<SE>, policy_agent: PA, durable: bool, rng: SmallRng) -> Self {
+    fn build(engine: Arc<SE>, policy_agent: PA, durable: bool, rng: SmallRng, extensions: Vec<Box<dyn NodeExtension<SE, PA>>>) -> Self {
         let entityset = WeakEntitySet::new(NodeEpoch::allocate());
         let id = proto::EntityId::random();
         let lifecycle = NodeLifecycle::new();
@@ -249,6 +263,7 @@ where
         let node = Node(Arc::new(NodeInner {
             id,
             storage: engine,
+            extensions,
             entities: entityset,
             commit_publication_lock: tokio::sync::Mutex::new(()),
             peer_connections: SafeMap::new(),
@@ -268,6 +283,7 @@ where
 
         let resolver: Arc<dyn crate::storage::CatalogResolver> = node.catalog.clone();
         node.storage.set_catalog_resolver(Arc::downgrade(&resolver));
+        node.call_ext(|extension| extension.inject_node(node.weak()));
 
         if let Some(ref relay) = node.subscription_relay {
             let weak_node = node.weak();
@@ -300,10 +316,49 @@ where
     }
     pub fn weak(&self) -> WeakNode<SE, PA> { WeakNode { node: Arc::downgrade(&self.0), node_id: self.0.id, epoch: self.epoch() } }
 
+    /// Borrow the single configured extension of type `E`. Returns `None` if absent or ambiguous.
+    /// The closure can return a future that borrows the extension.
+    pub fn with_ext<'a, E: NodeExtension<SE, PA>, R>(&'a self, invoke: impl FnOnce(&'a E) -> R) -> Option<R> {
+        let matches = self.extensions.iter().filter_map(|e| (e.as_ref() as &dyn Any).downcast_ref::<E>());
+        matches.exactly_one().ok().map(invoke)
+    }
+
+    fn call_ext(&self, invoke: impl Fn(&dyn NodeExtension<SE, PA>)) {
+        for extension in &self.extensions {
+            invoke(extension.as_ref());
+        }
+    }
+
+    /// Run a hook concurrently, yielding only responses with a value, keyed by extension ID.
+    /// Run the registered completions only if every extension succeeds.
+    async fn call_ext_async<'a, A: Copy, T, E: 'a, F>(
+        &'a self,
+        invoke: impl Fn(&'a dyn NodeExtension<SE, PA>, CallContext<'a, E>, A) -> F,
+        arg: A,
+    ) -> Result<impl Iterator<Item = (proto::EntityId, T)>, ExtensionError<E>>
+    where
+        F: std::future::Future<Output = Result<Option<T>, E>>,
+    {
+        let (send, completions) = std::sync::mpsc::channel();
+        let calls = self.extensions.iter().map(|e| {
+            let ctx = CallContext { extension_id: e.id(), extension_name: e.name(), completions: send.clone() };
+            invoke(e.as_ref(), ctx, arg)
+                .map_err(|source| ExtensionError { extension_id: e.id(), extension_name: e.name(), source })
+                .map_ok(|value| value.map(|v| (e.id(), v)))
+        });
+        let values = try_join_all(calls).await?;
+        // Unordered, so that an action's error ends the call without waiting for the actions before it.
+        completions.try_iter().collect::<FuturesUnordered<_>>().try_collect::<()>().await?;
+        Ok(values.into_iter().flatten())
+    }
+
     /// A peer may connect before catalog initialization finishes.
-    pub async fn presence(&self) -> Result<proto::Presence, NodeHaltReason> {
+    pub async fn presence(&self) -> Result<proto::Presence, PeerConnectionError> {
         self.lifecycle.check_not_halted()?;
-        Ok(proto::Presence { node_id: self.id, durable: self.durable, protocol_version: proto::PROTOCOL_VERSION })
+        let mut presence = proto::Presence::new(self.id, self.durable);
+        presence.extensions.extend(self.call_ext_async(NodeExtension::provide_presence_data, ()).await?);
+        self.lifecycle.check_not_halted()?;
+        Ok(presence)
     }
 
     /// Register a peer connection after its Presence handshake.
@@ -317,6 +372,10 @@ where
             return Err(rejection.into());
         }
 
+        // An extension may await reset, which itself waits for every lifecycle guard to drop.
+        self.lifecycle.check_not_halted()?;
+        let _ = self.call_ext_async(NodeExtension::before_peer_registration, (&presence, sender.as_ref())).await?;
+
         let _guard = self.lifecycle.guard()?;
         let subscription_handler = SubscriptionHandler::new(presence.node_id, self);
         self.peer_connections.insert(presence.node_id, Arc::new(PeerState::new(sender, presence.durable, subscription_handler)));
@@ -329,6 +388,7 @@ where
         // TODO send hello message to the peer, including present head state for all relevant collections
         Ok(())
     }
+
     #[cfg_attr(feature = "instrument", instrument(level = "debug", skip_all, fields(node_id = %node_id.to_base64_short())))]
     pub fn deregister_peer(&self, node_id: proto::EntityId) {
         notice_info!("Node({:#}) deregister_peer {:#}", self.id, node_id);
@@ -736,14 +796,11 @@ where
     /// Return the resident entity if a live handle keeps it in memory.
     pub fn get_resident_entity(&self, id: proto::EntityId) -> Option<crate::entity::Entity> { self.entities.get(&id) }
 
-    /// Store events created outside this durable node, committing all of them or none.
+    /// Import events locally, committing all of them or none.
     /// The node uses its own authority without policy checks; the caller must authorize the events.
     /// Supply parents before their children. Importing an event again leaves its entity unchanged.
     #[cancel_on_halt]
     pub async fn import_events(&self, events: &[proto::Attested<proto::Event>]) -> Result<(), MutationError> {
-        if !self.durable {
-            return Err(MutationError::NotDurable);
-        }
         // Serialize catalog imports with local mint installation.
         let _installation = self.catalog.installation.lock().await;
         let policy = ContextPolicy::new(&self.policy_agent, ContextAuth::<Mut<Vec<PA::ContextData>>>::Privileged);
@@ -752,7 +809,7 @@ where
             for event in events {
                 trx.add_event(event).await?;
             }
-            trx.commit().await
+            trx.commit_local().await
         })
     }
 
@@ -771,8 +828,9 @@ where
         Ok(Context::new(Node::clone(self), sessions))
     }
 
-    /// An uncredentialed context for internal node operations.
-    pub(crate) fn privileged_context(&self) -> Context {
+    /// Local authority for trusted node operations. Writes bypass policy and are never relayed.
+    /// Peers receive no privileged credentials.
+    pub fn privileged_context(&self) -> Context {
         Context(Arc::new(ContextInner { node: NodeHandle::Strong(Node::clone(self)), auth: ContextAuth::Privileged }))
     }
 

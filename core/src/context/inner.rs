@@ -17,7 +17,7 @@ use super::{DynContextInner, SchemaResolver};
 #[derive(Clone)]
 pub(crate) enum ContextAuth<C> {
     Sessions(C),
-    /// Local authority for catalog writes; never user-constructible.
+    /// Local node authority, never conveyed to peers.
     Privileged,
 }
 
@@ -138,7 +138,7 @@ where
     ) -> Result<Vec<Entity>, RetrievalError> {
         let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
         let cdata = policy.credentials();
-        if args.read_policy == ReadPolicy::LocalOnly {
+        if args.read_policy == ReadPolicy::LocalOnly && !matches!(self.auth, ContextAuth::Privileged) {
             node.policy_agent.wait_local_policy().await;
         }
         args.selection.predicate = policy.filter_predicate(args.selection.predicate)?;

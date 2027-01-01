@@ -2,9 +2,7 @@ use crate::client::ClientInner;
 use crate::connection_state::ConnectionState;
 use ankurah::signals::Wait;
 use ankurah_core::action_info;
-use ankurah_core::connector::NodeComms;
-use ankurah_core::connector::PeerConnectionError;
-use ankurah_core::connector::PeerSender;
+use ankurah_core::connector::{NodeComms, PeerOrigin, PeerSender};
 use ankurah_proto::{self as proto};
 use anyhow::anyhow;
 use async_trait::async_trait;
@@ -203,24 +201,32 @@ impl Connection {
                             let node = self.node.cloned();
                             let sender = Box::new(WebSocketPeerSender {
                                 recipient_node_id: server_presence.node_id,
+                                endpoint: self.url.clone(),
                                 ws: SendWrapper::new(self.ws.clone()),
                             });
                             return Some(async move {
-                                let presence = match node.register_peer(server_presence.clone(), sender).await {
-                                    Ok(()) => {
-                                        if let Some(connection) = weak.upgrade().map(Connection) {
-                                            connection.registered_peer.set(Some(server_presence.node_id));
-                                        } else {
-                                            node.deregister_peer(server_presence.node_id);
+                                // The browser sender writes directly to the socket. Prepare the handshake before
+                                // registration can wake the relay, then send it without another await.
+                                let presence = match node.presence().await {
+                                    Ok(presence) => {
+                                        if !weak.upgrade().map(Connection).is_some_and(|connection| connection.is_current()) {
                                             return;
                                         }
-                                        node.presence().await.map_err(PeerConnectionError::from)
+                                        node.register_peer(server_presence.clone(), sender).await.map(|()| presence)
                                     }
                                     Err(error) => Err(error),
                                 };
-                                let Some(connection) = weak.upgrade().map(Connection) else { return };
+                                let Some(connection) = weak.upgrade().map(Connection) else {
+                                    if presence.is_ok() {
+                                        node.deregister_peer(server_presence.node_id);
+                                    }
+                                    return;
+                                };
                                 let presence = match presence {
-                                    Ok(presence) => presence,
+                                    Ok(presence) => {
+                                        connection.registered_peer.set(Some(server_presence.node_id));
+                                        presence
+                                    }
                                     Err(rejection) => {
                                         error!("Refusing server {}: {}", connection.url, rejection);
                                         connection.disconnect();
@@ -329,12 +335,15 @@ impl PartialEq for Connection {
 
 #[derive(Clone)]
 struct WebSocketPeerSender {
+    endpoint: String,
     recipient_node_id: proto::EntityId,
     ws: SendWrapper<Arc<WebSocket>>,
 }
 
 #[async_trait]
 impl PeerSender for WebSocketPeerSender {
+    fn origin(&self) -> PeerOrigin<'_> { PeerOrigin::Dialed(&self.endpoint) }
+
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), ankurah_core::connector::SendError> {
         let message = proto::Message::PeerMessage(message);
         let data = bincode::serialize(&message).map_err(|e| {

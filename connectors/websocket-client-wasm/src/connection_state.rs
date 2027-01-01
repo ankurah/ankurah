@@ -44,6 +44,8 @@ impl ConnectionStateEnum {
             match cause {
                 Some(PeerConnectionError::Protocol(_)) => "Protocol",
                 Some(PeerConnectionError::NodeHalted(_)) => "NodeHalted",
+                Some(PeerConnectionError::PresenceData(_)) => "PresenceData",
+                Some(PeerConnectionError::Refused(_)) => "Refused",
                 None => "Transport",
             }
             .into(),

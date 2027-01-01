@@ -439,13 +439,20 @@ where
             return Ok(());
         }
 
-        let (sender, rx) = WebsocketPeerSender::new(server_presence.node_id);
+        if !proto::protocol_compatible(server_presence.protocol_version) {
+            let rejection = proto::PresenceRejection { expected: proto::PROTOCOL_VERSION, received: server_presence.protocol_version };
+            return Err(PeerConnectionError::Protocol(rejection).into());
+        }
+
+        // Admission can adopt a seed or reset the store. Prepare our own presence first.
+        let presence = proto::Message::Presence(inner.node.presence().await?);
+        let (mut sender, rx) = WebsocketPeerSender::new(server_presence.node_id);
+        sender.endpoint = Some(inner.server_url.clone());
         inner.node.register_peer(server_presence.clone(), Box::new(sender.clone())).await?;
 
         *outgoing_rx = Some(rx);
         *peer_sender = Some(sender);
 
-        let presence = proto::Message::Presence(inner.node.presence().await.map_err(PeerConnectionError::from)?);
         sink.send(Message::Binary(bincode::serialize(&presence)?.into())).await?;
 
         inner.connected.store(true, Ordering::Release);

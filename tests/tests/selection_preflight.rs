@@ -88,9 +88,22 @@ async fn albums() -> Result<(PreflightAgent, Context)> {
     Ok((agent, ctx))
 }
 
+#[tokio::test]
+async fn privileged_local_reads_can_bootstrap_before_policy_is_loaded() -> Result<()> {
+    let ready = Arc::new(tokio::sync::Notify::new());
+    let agent = PreflightAgent(Default::default(), Some(ready.clone()));
+    let node = Node::new(Arc::new(SledStorageEngine::new_test()?), agent);
+    let local = ankurah::FetchArgs::local_only(ankurah::selection!("true"));
+    let ctx = node.privileged_context();
+    let rows = tokio::time::timeout(std::time::Duration::from_secs(5), ctx.fetch::<Album>(local)).await??;
+    ready.notify_one();
+    assert!(rows.is_empty());
+    Ok(())
+}
+
 /// Only members of preflighted components pass the read filter.
 #[derive(Clone, Default)]
-struct PreflightAgent(Arc<Mutex<Vec<ComponentId>>>);
+struct PreflightAgent(Arc<Mutex<Vec<ComponentId>>>, Option<Arc<tokio::sync::Notify>>);
 
 impl PreflightAgent {
     fn forget(&self) { self.0.lock().unwrap().clear(); }
@@ -101,6 +114,12 @@ impl PreflightAgent {
 #[async_trait::async_trait]
 impl PolicyAgent for PreflightAgent {
     type ContextData = &'static DefaultContext;
+
+    async fn wait_local_policy(&self) {
+        if let Some(ready) = &self.1 {
+            ready.notified().await;
+        }
+    }
 
     fn policy_loaded(&self, model: ComponentId) -> bool { self.0.lock().unwrap().contains(&model) }
 

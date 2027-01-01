@@ -58,6 +58,15 @@ fn build(text: &str) -> Result<Vec<Event>, String> {
     events(FILE, &blocks)
 }
 
+#[test]
+fn standalone_id_requires_one_verified_event() {
+    use super::super::single_id;
+    let first = ALBUM.split_once("\n\n").unwrap().0;
+    assert_eq!(single_id(FILE, first).unwrap(), id("SUqzsDle1gQu7f0_BQQiANLt4BJQJrsZdzIuXJ9AMHQ"));
+    assert!(single_id(FILE, ALBUM).unwrap_err().contains("exactly one"));
+    assert!(single_id(FILE, &first.replace("Album", "Changed")).unwrap_err().contains("not SUqzsDle"));
+}
+
 fn id(base64: &str) -> EntityId { EntityId::from_base64(base64).unwrap() }
 
 /// A change in how an event's id derives, or in how `lww` encodes its operation, would make

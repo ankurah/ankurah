@@ -330,10 +330,10 @@ impl Transaction {
             if let Some(ms) = std::env::var("ANKURAH_TEST_PUBLICATION_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
                 tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
             }
+            // A privileged write is never relayed, so even an ephemeral node must publish it locally.
+            let publish_all = node.durable || matches!(auth, ContextAuth::Privileged);
             for (entity, fork) in forks {
-                // Nothing else can have published a durable node's own events: its reads publish nothing, and its
-                // storage commit excluded other writers.
-                let change = fork.commit(&node.entities, &event_getter, node.durable).await?;
+                let change = fork.commit(&node.entities, &event_getter, publish_all).await?;
                 entity.committed(change.entity())?;
                 if !change.events().is_empty() {
                     reactor_trx.after_change(change);
