@@ -1,9 +1,5 @@
 //! Minting a model's definitions: their creation events made outside any node, so that they
 //! are the same entities, with the same ids, on every node that holds them.
-//!
-//! Registration draws a model's definitions on the node that first registers it, so one
-//! struct gets other ids in every system. Definitions minted once and kept as an `.evpack` file
-//! are the same model in every system.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,7 +11,7 @@ use ankurah_core::{
     proto::{ComponentId, SystemComponent},
     schema::{
         catalog::{SysModelPropertyRow, SysModelRow, SysPropertyRow},
-        NodeEpoch, StructPropertyExt, RESERVED_COLLECTION_PREFIX,
+        RESERVED_COLLECTION_PREFIX,
     },
     value::ValueType,
 };
@@ -24,10 +20,10 @@ use ankurah_evpack::{BackendOperations, Genesis, Operations, LWW};
 #[cfg(test)]
 mod tests;
 
-/// A model as a struct declares it: what registration defines the model from.
+/// A component declaration to mint.
 #[derive(Debug)]
 pub struct ModelDeclaration<'a> {
-    /// The label registration files the model under.
+    /// The label to store in the catalog.
     pub label: &'a str,
     /// The model's display name, which for a struct is the struct's own.
     pub name: &'a str,
@@ -83,7 +79,7 @@ pub fn definitions(declaration: &ModelDeclaration) -> Result<Vec<Genesis>, MintE
             backend: declared.backend.to_owned(),
             value_type: declared.value_type.to_owned(),
             minted_for: Some(model_id),
-            // Registration writes no target either, even for a reference (#513).
+            // References do not yet record their target model (#513).
             target_model: None,
         };
         let property = mint(&row, SystemComponent::Property)?;
@@ -120,13 +116,13 @@ fn mint<R: Component>(row: &R, model: SystemComponent) -> Result<Genesis, Mutati
     let model = ComponentId::System(model);
     // Catalog properties have fixed IDs, so they resolve without a node.
     let entity = LocalTrxEntity::detached();
-    row.initialize_new_entity(&entity, model, NodeEpoch::BOOTSTRAP)?;
+    row.initialize_new_entity(&entity, model)?;
     // The system's models keep every property in `lww`, so the values of the row's fields, in
     // the fields' order, state the whole creation.
     let lww = entity.get_backend::<LWWBackend>()?;
     let mut values = Vec::with_capacity(R::descriptor().properties.len());
     for property in R::descriptor().properties {
-        let id = property.resolved_id(NodeEpoch::BOOTSTRAP)?;
+        let id = property.id;
         values.push((id, lww.get(&id)));
     }
     let events = entity.into_events()?;

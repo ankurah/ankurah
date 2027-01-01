@@ -1,0 +1,43 @@
+[P9oOdm6HwDH6tfTokNEiBh19uU_gQXa-EmgF60NuAZs]
+nonce: c4btkLkhyjvqNQWpJfuzSofO-Nl9kpMrz_Clq6n8whI, timestamp: 2027-01-01T03:50:53.935Z
+lww: { label: "simrecord", name: "SimRecord" }, member: system:model
+
+[odXW_iZoNtUaX73nX9sp6Ke_DhoT1y6CxYPyxjb6sfE]
+nonce: xFqkGu8NeIimohi3mZOsUxqFAzsF2LoZ1Q8RUkro4rw, timestamp: 2027-01-01T03:50:53.935Z
+lww: {
+    name: "title"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $simrecord
+    target_model: none
+}
+member: system:property
+
+[ogi9oLj9ys3qMeyMfvlxiqT62gJsFxMCi-0joRIduEc]
+nonce: PrM8InLa12TAC7YGSCUjEn-HaDaoqfn6F3hikZ01HCo, timestamp: 2027-01-01T03:50:53.935Z
+lww: {
+    model: $simrecord
+    property: $title
+    optional: false
+}
+member: system:model-property
+
+[_cKaxgq4O-ILdqskx_87DbROp9m1BO5jShWh-4rXH_Y]
+nonce: XuQW6S_By4q_BXqaZyLsm1M2rt3voSY5y9S7mWPsW7M, timestamp: 2027-01-01T03:50:53.935Z
+lww: {
+    name: "body"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $simrecord
+    target_model: none
+}
+member: system:property
+
+[-ZLYx8PQSyxxCFl9ZkfRp4Pt56_Y_6cnfXjuEcWEnQ4]
+nonce: HLHsBe4-Hy9sJMVFr_x0U-ZnKc9WZ6EBwrWplj4FOWQ, timestamp: 2027-01-01T03:50:53.935Z
+lww: {
+    model: $simrecord
+    property: $body
+    optional: false
+}
+member: system:model-property

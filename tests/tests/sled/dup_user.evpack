@@ -1,0 +1,23 @@
+[lGCpeLPezDGZxFu_yMgb11ZxcQ-QZB2aFskXlib9zrI]
+nonce: jEahzCp29BRO3wXkC275uXP8vk6PmjN9AXcYYn2FeQ0, timestamp: 2027-01-01T03:50:54.316Z
+lww: { label: "dupuser", name: "DupUser" }, member: system:model
+
+[uZMhpH6JDm0bNnlIgRjUmOPqQW1bSpWVwXXIPTBIwSg]
+nonce: Vq8uJOp96o_3phXk4ummuSf72qflkZgGCQxPqeWEG7U, timestamp: 2027-01-01T03:50:54.316Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $dupuser
+    target_model: none
+}
+member: system:property
+
+[trDO4x0P55sZo6VdxRtBta74hyYl6EWuG_B5jYrAir4]
+nonce: 8gAL8Ojg8_BzQ7vw6nRbqSoK6AJ6JgkyJq98Z4Gn18A, timestamp: 2027-01-01T03:50:54.316Z
+lww: {
+    model: $dupuser
+    property: $name
+    optional: false
+}
+member: system:model-property

@@ -1,0 +1,83 @@
+[H3HHqJ415bWYWaZnIxsTgnQeImthgLwysHysfZBj534]
+nonce: zfyyrruNCY3up93NHPy30FOt8AzobAierAgz39-5Neo, timestamp: 2027-01-01T03:50:54.121Z
+lww: { label: "video", name: "Video" }, member: system:model
+
+[jWNhWNFtCTtCOmE3_MrURD5VDZbKMD6P-DA24ro7luU]
+nonce: GUeH6SnmP6nLo2MlVDrecmlCOdRj1o4QhZuztEhbmZI, timestamp: 2027-01-01T03:50:54.121Z
+lww: {
+    name: "title"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $video
+    target_model: none
+}
+member: system:property
+
+[gjFuv75TeNYLWuL8JcR_bJtz5P-lHyugGTg69OSwbcU]
+nonce: N6SCxI1uge0tbhjYg795pLuxI5QT8-8KhfN7tvi84OI, timestamp: 2027-01-01T03:50:54.121Z
+lww: {
+    model: $video
+    property: $title
+    optional: false
+}
+member: system:model-property
+
+[fa2cuecixVrJAcInUHYWXA5u92m9odLWPHdmVLVJTS8]
+nonce: 2GbZwxg51LpR4d_uuRcT03htqRsosPTLQUT5S25-hbE, timestamp: 2027-01-01T03:50:54.121Z
+lww: {
+    name: "description"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $video
+    target_model: none
+}
+member: system:property
+
+[4uvZYKDTmhRm0yx8AA8_NYPq96eRq0KTZlrD4iyWg-w]
+nonce: 6XpUJ4uSc-fgoqyBlc56mtK1F0301-5nDT4yERe_jLY, timestamp: 2027-01-01T03:50:54.121Z
+lww: {
+    model: $video
+    property: $description
+    optional: true
+}
+member: system:model-property
+
+[3mcXna9gTtvuhtXN4-gV4IX3E4K6V1aWDMEgS4rzKL0]
+nonce: gUH1NY2FgNxM3V9HZX_GD8Qw5sfURmMlL1obo9S1FsA, timestamp: 2027-01-01T03:50:54.121Z
+lww: {
+    name: "visibility"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $video
+    target_model: none
+}
+member: system:property
+
+[Fm5WS70TSBGJtt8XreYw_mJIfACp01_OeoelgkG8UH4]
+nonce: SBgKxzf1KeVUFVDEYmd4hWFDP7A3aiAIQbnPVhIg1fE, timestamp: 2027-01-01T03:50:54.121Z
+lww: {
+    model: $video
+    property: $visibility
+    optional: false
+}
+member: system:model-property
+
+[3wzy9lH2aph8ZUrsQR7yBmJ6LX4TOMOrmFMY-VV9UVg]
+nonce: zkuPPcsJ47gGM2YIeaUP8yAdHWBpfzlkCWO5fLmD_S0, timestamp: 2027-01-01T03:50:54.121Z
+lww: {
+    name: "attribution"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $video
+    target_model: none
+}
+member: system:property
+
+[4L5CWsWpXRffFfGoCBYeSlBaX_6kz3nmCjoApYkj0zI]
+nonce: aBeVlIWnqwflwwKAign3-IQcds3OUUro3mc_tEx1D14, timestamp: 2027-01-01T03:50:54.121Z
+lww: {
+    model: $video
+    property: $attribution
+    optional: true
+}
+member: system:model-property

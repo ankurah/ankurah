@@ -1,0 +1,23 @@
+[cw_2jRCe6L-C5TqEXQEUZaFSRw7mgPaP5obpxUVkuWM]
+nonce: WxS9w2wDq-zGo0HuWEvJljEa_pDppHSn93wTTKkIfks, timestamp: 2027-01-01T03:50:54.001Z
+lww: { label: "testroom", name: "TestRoom" }, member: system:model
+
+[SGCjNuYSw_V3s0TM4OdBw3CKeJsF1x96HyfI7qSwQdg]
+nonce: JaMCd8VRdYdscUM1l2OBOcFvin5nv_P1WEXu-XYo1wc, timestamp: 2027-01-01T03:50:54.001Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $testroom
+    target_model: none
+}
+member: system:property
+
+[gCF8ZUaUtork6BeYV8Yw77bS7WaUs6K0xBbaXL-oArc]
+nonce: iGW3yGvt9jS_Xl1KZZLSwYdqopzr-IsFDL1USrREjj8, timestamp: 2027-01-01T03:50:54.001Z
+lww: {
+    model: $testroom
+    property: $name
+    optional: false
+}
+member: system:model-property

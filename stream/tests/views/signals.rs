@@ -12,7 +12,7 @@ async fn subscriptions_see_one_complete_change_per_verified_batch() -> Result<()
     writer.sign_now().await?;
     entry.add_components(Artist { name: "Second".into() }).await?;
     writer.sign_with(&support::key(4)).await?;
-    entry.add_components(Credit { credited_as: "Third".into() }).await?;
+    entry.add_components(Credit { name: "Third".into() }).await?;
     writer.sign_now().await?;
     entry.add_components(Artist { name: "Fourth".into() }).await?;
     let reader = Reader::new(Cursor::new(writer.finish().await?)).with_required_signer(&signer().verifying_key())?;
@@ -24,7 +24,7 @@ async fn subscriptions_see_one_complete_change_per_verified_batch() -> Result<()
         assert!(cursor.boundary().now_or_never().is_some());
         let credit = view.cast::<Credit>().unwrap();
         assert_eq!(view.broadcast_id(), credit.broadcast_id());
-        tx.send((view.name().unwrap(), credit.credited_as().unwrap())).unwrap();
+        tx.send((view.name().unwrap(), credit.name().unwrap())).unwrap();
     });
     assert!(rx.try_recv().is_err());
     assert!(matches!(reader.events().next().await?, Some(Event::Write { .. })));
@@ -34,7 +34,7 @@ async fn subscriptions_see_one_complete_change_per_verified_batch() -> Result<()
     assert!(rx.try_recv().is_err());
     drop(guard);
     while reader.events().next().await?.is_some() {}
-    assert_eq!(credit.credited_as()?, "Fourth");
+    assert_eq!(credit.name()?, "Fourth");
     assert!(rx.try_recv().is_err());
     Ok(())
 }
@@ -48,7 +48,7 @@ async fn observer_follows_the_current_reference_and_releases_the_old_dependency(
     let entry = writer.insert_entry_point(album(first.r())).await?;
     entry.add_components(album(second.r())).await?;
     first.add_components(Artist { name: "Old target".into() }).await?;
-    second.add_components(Credit { credited_as: "New credit".into() }).await?;
+    second.add_components(Credit { name: "New credit".into() }).await?;
     let bytes = writer.finish().await?;
     let reader = Reader::new(Cursor::new(bytes));
     let album = reader.entry_point::<Album>().await?;

@@ -1,5 +1,5 @@
-error: #[component(mint = ...)] gives the model its label and its id, so `label`, `id` and `system` cannot stand beside it
- --> tests/compile_fail/mint_beside_label.rs:7:12
+error: the component definition supplies its label and ID; remove this option
+ --> tests/compile_fail/mint_beside_label.rs:6:46
   |
-7 | pub struct Album {
-  |            ^^^^^
+6 | #[component(mint = "../minted/album.evpack", label = "album")]
+  |                                              ^^^^^

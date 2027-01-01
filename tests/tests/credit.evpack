@@ -1,0 +1,23 @@
+[sYcwRqNtwCS-OP-ZfK261E47P_OeWAZuDSoMfeiyZek]
+nonce: 5xw4oKe2yn_KjG-Zec3wfqUPj_nwplesXekGiFOOwT8, timestamp: 2027-01-01T03:50:54.464Z
+lww: { label: "credit", name: "Credit" }, member: system:model
+
+[PVJLw_LelSO8hUbaCjmkp-119KR7JmypTy3ee8QufUA]
+nonce: oyUentipD9h2mIexsVxkjZxxHVGvziQIyexVZ73p-xQ, timestamp: 2027-01-01T03:50:54.464Z
+lww: {
+    name: "artist"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $credit
+    target_model: none
+}
+member: system:property
+
+[JZ28pYsOYRRJNgbYFRJlkhIb3A41c5tKl-Zbc1v6Bek]
+nonce: uxRB8BkyJM_-3Is4-zGjs4F_MWzIHc4wZdeI4angIG4, timestamp: 2027-01-01T03:50:54.464Z
+lww: {
+    model: $credit
+    property: $artist
+    optional: false
+}
+member: system:model-property

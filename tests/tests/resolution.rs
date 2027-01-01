@@ -4,45 +4,14 @@ mod common;
 use ankql::ast::{Expr, OrderByItem, Parsed, PathExpr, Predicate, PropertyId, Resolved, Selection};
 use ankurah::core::schema::resolver::resolve_selection;
 use ankurah::proto::{ComponentId, EntityId};
+use ankurah::{property::Json, BaseComponent, Component};
 use common::*;
-use std::collections::BTreeMap;
 
-/// A registration with required `(name, backend, value_type)` properties.
-fn register(collection: &str, props: &[(&str, &str, &str)]) -> proto::NodeRequestBody {
-    proto::NodeRequestBody::RegisterSchema {
-        model: proto::RegisterModel {
-            label: collection.into(),
-            name: collection.into(),
-            explicit_id: None,
-            build_id: [0u8; 16],
-            properties: props
-                .iter()
-                .map(|(name, backend, value_type)| proto::RegisterProperty {
-                    name: (*name).into(),
-                    renamed_from: None,
-                    backend: (*backend).into(),
-                    value_type: (*value_type).into(),
-                    explicit_id: None,
-                    build_id: [0u8; 16],
-                    optional: false,
-                })
-                .collect(),
-        },
-    }
-}
-
-/// Register a schema and index its allocated property ids by name.
-async fn register_and_map(
-    client: &Node<SledStorageEngine, PermissiveAgent>,
-    server_id: EntityId,
-    request: proto::NodeRequestBody,
-) -> anyhow::Result<BTreeMap<String, EntityId>> {
-    match client.request(server_id, &DEFAULT_CONTEXT, request).await? {
-        proto::NodeResponseBody::SchemaRegistered { model } => {
-            Ok(model.properties.into_iter().map(|property| (property.name, property.id)).collect())
-        }
-        other => panic!("expected SchemaRegistered, got {other}"),
-    }
+#[derive(Component, Debug)]
+#[component(mint = "resolution_album.evpack")]
+struct ResolutionAlbum {
+    name: String,
+    payload: Json,
 }
 
 fn first_expr(selection: &Selection<Resolved>) -> &Expr<Resolved> {
@@ -66,20 +35,14 @@ fn order_display(item: &OrderByItem<Resolved>) -> String { item.path.to_string()
 #[tokio::test]
 async fn resolution_binds_names_and_fails_closed() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
-    let client = ephemeral_sled_setup().await?;
-    let _conn = LocalProcessConnection::new(&server, &client).await?;
-    client.wait_ready().await.unwrap();
-
-    let ids = register_and_map(&client, server.id, register("album", &[("name", "yrs", "string"), ("payload", "lww", "json")])).await?;
-    let name_id = ids["name"];
-    let payload_id = ids["payload"];
-
-    let collection = server.catalog.model_id_for("album").unwrap().expect("album model registered");
+    let collection = server.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<ResolutionAlbum>().await?;
+    let name_id = common::resolved_prop(ResolutionAlbum::descriptor(), "name");
+    let payload_id = common::resolved_prop(ResolutionAlbum::descriptor(), "payload");
 
     let resolved = resolve_selection(&collection, server.catalog.as_ref(), ankql::parser::parse_selection("name = 'x'")?)?;
     match first_expr(&resolved) {
         Expr::Path(ident) => {
-            assert_eq!(ident.property_id(), PropertyId::EntityId(name_id));
+            assert_eq!(ident.property_id(), name_id);
             assert_eq!(ident.to_string(), "name");
             assert!(ident.subpath.is_empty());
         }
@@ -89,7 +52,7 @@ async fn resolution_binds_names_and_fails_closed() -> anyhow::Result<()> {
     let resolved = resolve_selection(&collection, server.catalog.as_ref(), ankql::parser::parse_selection("payload.meta.genre = 'jazz'")?)?;
     match first_expr(&resolved) {
         Expr::Path(ident) => {
-            assert_eq!(ident.property_id(), PropertyId::EntityId(payload_id));
+            assert_eq!(ident.property_id(), payload_id);
             assert_eq!(ident.subpath, vec!["meta".to_string(), "genre".to_string()]);
         }
         other => panic!("expected Identifier, got {other:?}"),
@@ -108,7 +71,7 @@ async fn resolution_binds_names_and_fails_closed() -> anyhow::Result<()> {
     let resolved = resolve_selection(&collection, server.catalog.as_ref(), ankql::parser::parse_selection("album.name = 'x'")?)?;
     match first_expr(&resolved) {
         Expr::Path(ident) => {
-            assert_eq!((ident.property_id(), ident.to_string().as_str()), (PropertyId::EntityId(name_id), "name"))
+            assert_eq!((ident.property_id(), ident.to_string().as_str()), (name_id, "name"))
         }
         other => panic!("expected Identifier, got {other:?}"),
     }
@@ -120,70 +83,9 @@ async fn resolution_binds_names_and_fails_closed() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn resolution_follows_renames_to_the_same_id() -> anyhow::Result<()> {
-    let server = durable_sled_setup().await?;
-    let client = ephemeral_sled_setup().await?;
-    let _conn = LocalProcessConnection::new(&server, &client).await?;
-    client.wait_ready().await.unwrap();
-
-    register_and_map(&client, server.id, register("album", &[("name", "yrs", "string")])).await?;
-    let collection = server.catalog.model_id_for("album").unwrap().expect("album model registered");
-
-    let before = resolve_selection(&collection, server.catalog.as_ref(), ankql::parser::parse_selection("name = 'x' ORDER BY name")?)?;
-    let before_id = match first_expr(&before) {
-        Expr::Path(i) => match i.property_id() {
-            PropertyId::EntityId(id) => id,
-            other => panic!("expected a registered property id, got {other:?}"),
-        },
-        other => panic!("expected Identifier, got {other:?}"),
-    };
-    assert_eq!(order_property_id(&before.order_by.as_ref().unwrap()[0]), Some(before_id));
-
-    let rename = proto::NodeRequestBody::RegisterSchema {
-        model: proto::RegisterModel {
-            label: "album".into(),
-            name: "album".into(),
-            explicit_id: None,
-            build_id: [0u8; 16],
-            properties: vec![proto::RegisterProperty {
-                name: "title".into(),
-                renamed_from: Some("name".into()),
-                backend: "yrs".into(),
-                value_type: "string".into(),
-                explicit_id: None,
-                build_id: [0u8; 16],
-                optional: false,
-            }],
-        },
-    };
-    match client.request(server.id, &DEFAULT_CONTEXT, rename).await? {
-        proto::NodeResponseBody::SchemaRegistered { .. } => {}
-        other => panic!("expected SchemaRegistered, got {other}"),
-    }
-
-    let after = resolve_selection(&collection, server.catalog.as_ref(), ankql::parser::parse_selection("title = 'x'")?)?;
-    match first_expr(&after) {
-        Expr::Path(i) => {
-            assert_eq!(i.property_id(), PropertyId::EntityId(before_id), "rename must keep the property id")
-        }
-        other => panic!("expected Identifier, got {other:?}"),
-    }
-    let before_order = &before.order_by.as_ref().unwrap()[0];
-    assert_eq!(order_property_id(before_order), Some(before_id), "ORDER BY must retain stable identity");
-    assert_eq!(order_display(before_order), "name", "the label is the one the selection was written under");
-    assert!(resolve_selection(&collection, server.catalog.as_ref(), ankql::parser::parse_selection("name = 'x'")?).is_err());
-
-    Ok(())
-}
-
-#[tokio::test]
 async fn order_by_resolves_fail_closed() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
-    let client = ephemeral_sled_setup().await?;
-    let _conn = LocalProcessConnection::new(&server, &client).await?;
-    client.wait_ready().await.unwrap();
-    register_and_map(&client, server.id, register("album", &[("name", "yrs", "string")])).await?;
-    let collection = server.catalog.model_id_for("album").unwrap().expect("album model registered");
+    let collection = server.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<ResolutionAlbum>().await?;
 
     let known = resolve_selection(&collection, server.catalog.as_ref(), ankql::parser::parse_selection("true ORDER BY name")?)?;
     assert!(order_property_id(&known.order_by.as_ref().unwrap()[0]).is_some());
@@ -212,11 +114,7 @@ async fn order_by_resolves_fail_closed() -> anyhow::Result<()> {
 #[tokio::test]
 async fn subpath_order_keys_and_id_subpaths_are_refused() -> anyhow::Result<()> {
     let server = durable_sled_setup().await?;
-    let client = ephemeral_sled_setup().await?;
-    let _conn = LocalProcessConnection::new(&server, &client).await?;
-    client.wait_ready().await.unwrap();
-    register_and_map(&client, server.id, register("album", &[("payload", "lww", "json")])).await?;
-    let collection = server.catalog.model_id_for("album").unwrap().expect("album model registered");
+    let collection = server.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<ResolutionAlbum>().await?;
 
     let order = |steps: &[&str]| Selection::<Parsed> {
         predicate: ankql::ast::Predicate::True,

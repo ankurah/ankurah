@@ -1,0 +1,83 @@
+[3c1FFMdHEdW-8NdImHQhal0H6NQnzpwb91r6aLw-bbg]
+nonce: UnWsniMVjGR2dKzkWAusYF9MLbKYkpX3ejnkqL_kCto, timestamp: 2027-01-01T03:50:54.240Z
+lww: { label: "scopecred", name: "ScopeCred" }, member: system:model
+
+[pdtEKsqLYSYYVKjad-kbjdTZveX3llnVFOMkXhQdPGU]
+nonce: r-2ErAPpbXTKocKCa-qvMZOpuW3iOTVBtCDXsGxnjaM, timestamp: 2027-01-01T03:50:54.240Z
+lww: {
+    name: "user"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $scopecred
+    target_model: none
+}
+member: system:property
+
+[hJTySSDfCE7eRIh1Tw7gcH_-BgZiLT4HM3Fd2lu1f6M]
+nonce: cqjpGDZAEPHCUJPFxIkrWgJQXyKjBngKXaxZEJZ2V5c, timestamp: 2027-01-01T03:50:54.240Z
+lww: {
+    model: $scopecred
+    property: $user
+    optional: false
+}
+member: system:model-property
+
+[6PtufweJgnPsMG-pZNGjIbWqQF0WDh2QJLOg14ThIqo]
+nonce: C91TvHdS8kNFBgRdcK0pC3Bym1ZnMzIhbDgfEmySTeo, timestamp: 2027-01-01T03:50:54.240Z
+lww: {
+    name: "account"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $scopecred
+    target_model: none
+}
+member: system:property
+
+[pvHzlIWoDRnuJzqpcDnwVADE8PCkaoGiToq1nLUOaBQ]
+nonce: LCv7FtmaE6jML7GigGhiKVMX8cjcbOxk5GzDqQG7fUg, timestamp: 2027-01-01T03:50:54.240Z
+lww: {
+    model: $scopecred
+    property: $account
+    optional: false
+}
+member: system:model-property
+
+[X7A5qYzdsLXIMMtH9HIaWgkuPub42RqRKm3FYEdMmcE]
+nonce: ITVDqRM03q3unoD9g48HUn74wtVf53tC7pK1h5xSx5o, timestamp: 2027-01-01T03:50:54.240Z
+lww: {
+    name: "domain"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $scopecred
+    target_model: none
+}
+member: system:property
+
+[OMGqDCdFO5z0wf1aNxGImAfQPkxxw30SPOfUyY56Lzw]
+nonce: xxCN1tw5gCWgkbIynaV3IwU7gilIihV-nDeoCyqn5lI, timestamp: 2027-01-01T03:50:54.240Z
+lww: {
+    model: $scopecred
+    property: $domain
+    optional: false
+}
+member: system:model-property
+
+[Rkl_XH50gdllhan-6pCDYiTW-xk3imrncynPkMA50rM]
+nonce: 0fx9QnftUeSlWxay3eWZG4dmQw5m82E3XuFCIZsXqXg, timestamp: 2027-01-01T03:50:54.240Z
+lww: {
+    name: "label"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $scopecred
+    target_model: none
+}
+member: system:property
+
+[KZ9bX3HjOHyzQgLpevFHiUKUzAoHJn9HchHA0OdCfPc]
+nonce: oUislpXqwXWHjEJ9SOloaBR-VIovzz_tNtkswhb0_Ng, timestamp: 2027-01-01T03:50:54.240Z
+lww: {
+    model: $scopecred
+    property: $label
+    optional: false
+}
+member: system:model-property

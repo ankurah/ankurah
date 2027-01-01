@@ -19,9 +19,8 @@ use ankurah::{Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
-use super::model::{Field, SimRecord};
+use super::model::SimRecord;
 use super::transport::{Captured, SimSender};
-use ankurah::BaseComponent;
 
 /// A real Node plus its logical index and the shared capture sink.
 pub struct SimNode {
@@ -125,9 +124,7 @@ pub async fn build_nodes(n: usize, captured: Captured) -> anyhow::Result<Vec<Sim
     assert!(n >= 1, "need at least one node");
     let mut nodes = Vec::with_capacity(n);
 
-    // Plant the deterministic catalog before the durable node starts.
     let durable_engine = Arc::new(SledStorageEngine::new_test()?);
-    crate::catalog_forge::plant(&*durable_engine, super::model::forged_catalog_rows()).await?;
     let durable = Node::new_durable(durable_engine, PermissiveAgent::new());
     durable.wait_ready().await?;
     nodes.push(SimNode { index: 0, durable: true, node: durable, captured: captured.clone() });
@@ -138,41 +135,8 @@ pub async fn build_nodes(n: usize, captured: Captured) -> anyhow::Result<Vec<Sim
         nodes.push(SimNode { index, durable: false, node, captured: captured.clone() });
     }
 
-    // The scenario seeds each ephemeral node when it connects to the durable node.
-    seed_sim_schema(&nodes[0])?;
-
-    Ok(nodes)
-}
-
-/// Seed and bind the deterministic `SimRecord` catalog on one node. The
-/// node's descriptor bindings use its own process-local epoch.
-pub fn seed_sim_schema(node: &SimNode) -> anyhow::Result<()> {
-    ankurah::core::test_helpers::seed_registered_schema(&node.node, SimRecord::descriptor(), &sim_model_definition())?;
-    Ok(())
-}
-
-/// Binds the deterministic `SimRecord` schema into one node's descriptor.
-fn sim_model_definition() -> proto::RegisteredModel {
-    proto::RegisteredModel {
-        id: super::model::sim_model_id(),
-        label: SimRecord::descriptor().label.to_owned(),
-        name: "SimRecord".to_string(),
-        properties: [Field::Title, Field::Body]
-            .into_iter()
-            .map(|field| proto::RegisteredProperty {
-                // The build_id echo is the correlator seeding binds each
-                // resolution onto its compiled field with, so the forged
-                // definition must carry the descriptor's real per-build ids.
-                build_id: SimRecord::descriptor().field_by_name(field.name()).expect("SimRecord declares this field").build_id,
-                id: super::model::sim_property_id(field),
-                membership_id: super::model::sim_membership_id(field),
-                name: field.name().to_string(),
-                backend: "lww".to_string(),
-                value_type: "string".to_string(),
-                target_model: None,
-                minted_for: Some(super::model::sim_model_id()),
-                optional: false,
-            })
-            .collect(),
+    for node in &nodes {
+        ankurah::Context::new(node.node.clone(), ankurah::policy::DEFAULT_CONTEXT).resolve_model_id::<SimRecord>().await?;
     }
+    Ok(nodes)
 }

@@ -46,6 +46,35 @@ async fn test_predicate_update() -> Result<()> {
 }
 
 #[tokio::test]
+async fn cached_selection_updates_while_disconnected() -> Result<()> {
+    let server = durable_sled_setup().await?;
+    let ids = create_albums(&server.context(DEFAULT_CONTEXT)?, [2020, 2021]).await?;
+    let client = ephemeral_sled_setup().await?;
+    let connection = LocalProcessConnection::new(&server, &client).await?;
+    let ctx = client.context_async(DEFAULT_CONTEXT).await?;
+    let albums = ctx.query::<Album>("true")?;
+    albums.wait_durable_answered().await?;
+    drop(connection);
+    assert!(client.get_durable_peers().is_empty());
+
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        albums.update_selection_wait("year > 2020").await?;
+        assert_eq!(albums.ids(), [ids[1]]);
+        albums.update_selection_wait("true").await?;
+        assert_eq!(albums.ids_sorted(), sorted![ids[0], ids[1]]);
+
+        albums.update_selection_wait("true ORDER BY year ASC LIMIT 1").await?;
+        assert_eq!(albums.ids(), [ids[0]]);
+        albums.update_selection_wait("year > 2020 ORDER BY year ASC LIMIT 1").await?;
+        assert_eq!(albums.ids(), [ids[1]]);
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    assert!(futures_util::poll!(Box::pin(albums.wait_durable_answered())).is_pending());
+    Ok(())
+}
+
+#[tokio::test]
 async fn test_predicate_update_inter_node() -> Result<()> {
     // Create server (durable) and client (ephemeral) nodes
     let server = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());

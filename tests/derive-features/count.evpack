@@ -1,0 +1,23 @@
+[YIVRyTtlV74WMK0G8ZzkE8-GXGcmc6SQYmT8lFpGgbg]
+nonce: Fgd5rAOU0n7uUh29o0sJnoc8dIWOYTXaBjOkL06NlQ8, timestamp: 2027-01-01T03:50:53.915Z
+lww: { label: "count", name: "Count" }, member: system:model
+
+[j4ciQjXes_VJqNli-_-v0YOyHhNlKhToFX3o7HoewZ4]
+nonce: UtdmrSov_XOKDawUq05nPVYP8KZIP0-ZExmLLS5KfMw, timestamp: 2027-01-01T03:50:53.915Z
+lww: {
+    name: "value"
+    backend: "lww"
+    value_type: "i32"
+    minted_for: $count
+    target_model: none
+}
+member: system:property
+
+[dUyCVB4IZWMTU753om5RohFr_d50Z7zWTC-UAsegrGI]
+nonce: Sim9UM7pENMoRtGJ8Qe6myBpx9iRRoUsmEpDTmxR3a8, timestamp: 2027-01-01T03:50:53.915Z
+lww: {
+    model: $count
+    property: $value
+    optional: false
+}
+member: system:model-property

@@ -18,7 +18,7 @@ use ankurah::core::test_helpers::commit_transaction;
 
 use std::sync::Arc;
 
-use super::scenarios::{album_forge, generate_creation_batch, seed_album_catalog};
+use super::scenarios::{generate_creation_batch, seed_album_catalog};
 use ankurah::proto;
 use ankurah::{policy::DEFAULT_CONTEXT as c, Node, PermissiveAgent};
 use ankurah_storage_postgres::Postgres;
@@ -70,11 +70,10 @@ async fn armed_child_pg_node(crash: CrashPoint) -> Result<(Node<PgCrashEngine, P
     let uri = std::env::var(ENV_PG_URI).map_err(|_| anyhow::anyhow!("child missing postgres uri"))?;
     let pg = Arc::new(Postgres::open(&uri).await?);
     let engine = Arc::new(CrashStorageEngine::new(pg, Some(crash)));
-    ankurah_tests::catalog_forge::plant(engine.as_ref(), album_forge()).await?;
     let node = Node::new_durable(engine.clone(), PermissiveAgent::new());
     node.wait_ready().await?;
+    seed_album_catalog(&node).await?;
     assert_eq!(node.catalog.counts(), (1, 2, 2));
-    seed_album_catalog(&node)?;
     engine.arm();
     Ok((node, engine))
 }
@@ -84,7 +83,7 @@ async fn reopen_pg_node(uri: &str) -> Result<Node<Postgres, PermissiveAgent>> {
     let pg = Arc::new(Postgres::open(uri).await?);
     let node = Node::new_durable(pg, PermissiveAgent::new());
     node.wait_ready().await?;
-    seed_album_catalog(&node)?;
+    assert_eq!(node.catalog.counts(), (1, 2, 2));
     Ok(node)
 }
 

@@ -6,9 +6,7 @@ use component_fixture::*;
 
 use ankurah::entity::{ComponentProperties, Entity, EntityProperty};
 use ankurah::policy::DEFAULT_CONTEXT;
-use ankurah::{
-    error::MutationError, proto::NodeMessage, BuiltinActiveValue, Component, ComponentId, EntityId, LWWValue, PropertyId, Value,
-};
+use ankurah::{error::MutationError, BuiltinActiveValue, Component, ComponentId, LWWValue, PropertyId, Value};
 use common::{durable_sled_setup, ephemeral_sled_setup, GatedConnection};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{
@@ -49,7 +47,7 @@ async fn an_entity_lists_its_components_with_their_properties() -> anyhow::Resul
         &[("note", text("task note ship")), ("project", text("atlas")), ("status", text("open")), ("title", text("ship"))],
     )?;
 
-    let project = PropertyId::EntityId(EntityId::from_base64(PROJECT)?);
+    let project = PropertyId::EntityId(project_id());
     let shared = |group: &ComponentProperties| group.properties.iter().find(|p| p.id == project).unwrap().definition.clone().unwrap();
     let definition = shared(assignment);
     assert_eq!(definition, shared(task));
@@ -71,7 +69,7 @@ async fn an_entity_lists_its_components_with_their_properties() -> anyhow::Resul
 async fn a_catalog_row_is_named_by_its_system_component() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let ComponentId::EntityId(task) = f.ctx.resolve_model_id::<Task>().await? else { panic!("Task is a registered component") };
-    let row = f.ctx.get::<Entity>(EntityId::from_base64(PROJECT)?).await?;
+    let row = f.ctx.get::<Entity>(project_id()).await?;
 
     let expected = [
         ("backend", text("lww")),
@@ -100,10 +98,9 @@ async fn a_peer_can_inspect_and_edit_a_late_registered_property() -> anyhow::Res
     let ephemeral = ephemeral_sled_setup().await?;
     let hold = Arc::new(AtomicBool::new(false));
     let gated = hold.clone();
-    let (_connection, gate) = GatedConnection::new(&durable, &ephemeral, move |message| {
-        gated.load(Ordering::Relaxed) && matches!(message, NodeMessage::Update { .. })
-    })
-    .await;
+    let (_connection, gate) =
+        GatedConnection::new(&durable, &ephemeral, move |message| gated.load(Ordering::Relaxed) && common::is_query_delivery(message))
+            .await;
     let ctx = ephemeral.context_async(DEFAULT_CONTEXT).await?;
     hold.store(true, Ordering::Relaxed);
     let source = durable.context_async(DEFAULT_CONTEXT).await?;

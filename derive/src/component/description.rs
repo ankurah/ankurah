@@ -10,9 +10,7 @@ use crate::component::mint::Mint;
 struct ComponentOptions {
     core_path: Option<syn::Path>,
     stream_path: Option<syn::Path>,
-    label: Option<String>,
     system: Option<String>,
-    explicit_id: Option<String>,
     mint: Option<String>,
     no_ffi: bool,
     no_core: bool,
@@ -41,54 +39,21 @@ pub struct ComponentDescription {
     no_ffi: bool,
     no_marker: bool,
     must_understand: bool,
-    label: Option<String>,
-    system: Option<SystemComponent>,
-    explicit_id: Option<String>,
-    mint: NamedMint,
+    pub(super) definition: Definition,
 }
 
-/// What became of the mint a struct names.
-enum NamedMint {
-    None,
-    Read(Mint),
-    /// The file, where the macro's host did not tell which source file declares the struct,
-    /// so that the mint beside it could not be found.
+pub(super) enum Definition {
+    System(SystemComponent),
+    Minted(Mint),
+    /// Editors such as rust-analyzer can expand the API without a source path.
     SourceUnknown(String),
 }
 
 impl ComponentDescription {
     /// Parse a DeriveInput and create a ComponentDescription
-    pub fn parse(input: &DeriveInput, facade: Option<crate::Features>) -> syn::Result<Self> {
+    pub fn parse(input: &DeriveInput, facade: Option<crate::Features>, declared_in: Option<&std::path::Path>) -> syn::Result<Self> {
         let name = input.ident.clone();
         let options = parse_component_options(&input.attrs)?;
-        if options.label.is_some() && options.system.is_some() {
-            return Err(syn::Error::new_spanned(&name, "#[component(label = ...)] cannot override a built-in system model's label"));
-        }
-        let mint = match &options.mint {
-            Some(_) if options.label.is_some() || options.explicit_id.is_some() || options.system.is_some() => {
-                let message =
-                    "#[component(mint = ...)] gives the model its label and its id, so `label`, `id` and `system` cannot stand beside it";
-                return Err(syn::Error::new_spanned(&name, message));
-            }
-            Some(file) => match proc_macro::Span::call_site().local_file() {
-                Some(declared_in) => {
-                    let refused = |message: String| syn::Error::new_spanned(&name, format!("#[component(mint = {file:?})]: {message}"));
-                    NamedMint::Read(Mint::read(file, &declared_in).map_err(refused)?)
-                }
-                // A macro host may not tell which source file a macro expands in, as
-                // rust-analyzer does not. The struct then expands as one without a mint, which
-                // is all that an editor reads of it, and the code generated for it refuses to
-                // compile.
-                None => NamedMint::SourceUnknown(file.clone()),
-            },
-            None => NamedMint::None,
-        };
-        let read = match &mint {
-            NamedMint::Read(mint) => Some(mint),
-            NamedMint::None | NamedMint::SourceUnknown(_) => None,
-        };
-        let (minted_label, minted_id) = (read.map(|mint| mint.label.clone()), read.map(|mint| mint.model.to_base64()));
-
         let fields = match &input.data {
             Data::Struct(data) => match &data.fields {
                 Fields::Named(fields) => fields.named.clone(),
@@ -100,6 +65,9 @@ impl ComponentDescription {
         let mut active_fields = Vec::new();
         let mut ephemeral_fields = Vec::new();
         for field in fields.into_iter() {
+            if let Some(attr) = field.attrs.iter().find(|attr| attr.path().is_ident("property")) {
+                return Err(syn::Error::new_spanned(attr, "the mint defines property identities and names; remove this attribute"));
+            }
             if get_component_flag(&field.attrs, "ephemeral") {
                 ephemeral_fields.push(field);
             } else {
@@ -126,11 +94,21 @@ impl ComponentDescription {
         #[cfg(feature = "stream")]
         let stream_path =
             stream_path.or_else(|| (use_facade && features.stream && !options.no_stream).then(|| syn::parse_quote!(::ankurah::stream)));
-        let system = match &options.system {
-            Some(variant) => Some(SystemComponent::from_variant_name(variant).ok_or_else(|| {
+        let definition = match (options.system, options.mint) {
+            (Some(_), Some(_)) => return Err(syn::Error::new_spanned(&name, "a system component cannot also declare a mint")),
+            (Some(variant), None) => Definition::System(SystemComponent::from_variant_name(&variant).ok_or_else(|| {
                 syn::Error::new_spanned(&name, format!("#[component(system = {variant:?})] is not a built-in system model"))
             })?),
-            None => None,
+            (None, file) => {
+                let file = file.unwrap_or_else(|| format!("{}.evpack", crate::to_snake_case(&name.to_string())));
+                match declared_in {
+                    Some(source) => Definition::Minted(
+                        Mint::read(&file, source, |path| missing_mint(path, &name, &active_fields, &backend_registry))
+                            .map_err(|error| syn::Error::new_spanned(&name, format!("cannot load mint {file:?} for {name}: {error}")))?,
+                    ),
+                    None => Definition::SourceUnknown(file),
+                }
+            }
         };
 
         // Generated types live one module deeper than the component.
@@ -157,21 +135,19 @@ impl ComponentDescription {
             #[cfg(feature = "stream")]
             stream_path,
             must_understand: options.must_understand,
-            label: minted_label.or(options.label),
-            system,
-            explicit_id: minted_id.or(options.explicit_id),
-            mint,
+            definition,
         })
     }
 
     // Basic identifier accessors
     pub fn name(&self) -> &Ident { &self.name }
     pub fn collection_str(&self) -> String {
-        match self.system {
-            // A built-in lives at its own reserved label, never at a name
-            // derived from whatever struct happens to declare it.
-            Some(model) => format!("{}{}", crate::component::RESERVED_COLLECTION_PREFIX, to_snake(model.into())),
-            None => self.label.clone().unwrap_or_else(|| self.name.to_string().to_lowercase()),
+        match &self.definition {
+            Definition::System(model) => {
+                format!("{}{}", crate::component::RESERVED_COLLECTION_PREFIX, crate::to_snake_case((*model).into()))
+            }
+            Definition::Minted(mint) => mint.label.clone(),
+            Definition::SourceUnknown(_) => self.name.to_string().to_lowercase(),
         }
     }
     /// The path to `ankurah_core` when generating Core views and mutables.
@@ -187,25 +163,6 @@ impl ComponentDescription {
     pub fn no_ffi(&self) -> bool { self.no_ffi }
     /// Whether to omit the same-name constant for MEMBEROF.
     pub fn no_marker(&self) -> bool { self.no_marker }
-    /// The built-in identity this model pins, when it is a system model.
-    pub fn system(&self) -> Option<SystemComponent> { self.system }
-    /// The explicit durable catalog model identity, when supplied.
-    pub fn explicit_id(&self) -> Option<&str> { self.explicit_id.as_deref() }
-    /// The mint the struct names, which then gives the model its label and its ids.
-    pub fn mint(&self) -> Option<&Mint> {
-        match &self.mint {
-            NamedMint::Read(mint) => Some(mint),
-            NamedMint::None | NamedMint::SourceUnknown(_) => None,
-        }
-    }
-    /// The mint the struct names, where the macro's host did not tell which file declares the
-    /// struct, so that the mint beside it could not be read.
-    pub fn unread_mint(&self) -> Option<&str> {
-        match &self.mint {
-            NamedMint::SourceUnknown(file) => Some(file),
-            NamedMint::None | NamedMint::Read(_) => None,
-        }
-    }
     pub fn view_name(&self) -> Ident { format_ident!("{}View", self.name) }
     pub fn mutable_name(&self) -> Ident { format_ident!("{}Mut", self.name) }
 
@@ -482,6 +439,45 @@ impl ComponentDescription {
     }
 }
 
+fn missing_mint(
+    path: &std::path::Path,
+    name: &Ident,
+    fields: &[syn::Field],
+    backends: &crate::component::backend_registry::BackendRegistry,
+) -> String {
+    use ankurah_core_types::{EntityId, Property};
+
+    let mut command = format!("evpack mint --label '<label>' --name {name}");
+    for field in fields {
+        let field_name = field.ident.as_ref().expect("named field").to_string().to_lowercase();
+        let active = backends.resolve_active_type(field);
+        let backend = active.as_ref().map_or("<backend>", |desc| desc.backend_config.backend_name.as_str());
+        let (ty, optional) = match generic_argument(&field.ty, "Option") {
+            Some(inner) => (inner, ":optional"),
+            None => (&field.ty, ""),
+        };
+        // A derive sees the written type, so leave aliases and custom properties for the author.
+        let value_type = match quote!(#ty).to_string().replace(' ', "").as_str() {
+            "String" => String::VALUE_TYPE,
+            "bool" => bool::VALUE_TYPE,
+            "i16" => i16::VALUE_TYPE,
+            "i32" => i32::VALUE_TYPE,
+            "i64" => i64::VALUE_TYPE,
+            "f64" => f64::VALUE_TYPE,
+            "Vec<u8>" => Vec::<u8>::VALUE_TYPE,
+            "EntityId" => EntityId::VALUE_TYPE,
+            _ if generic_argument(ty, "Ref").is_some() => EntityId::VALUE_TYPE,
+            _ => "<value-type>",
+        };
+        command.push_str(&format!(" --property '{field_name}:{backend}:{value_type}{optional}'"));
+    }
+    let output = path.to_string_lossy().replace('\'', "'\\''");
+    format!(
+        "no file at {}\nMinting creates new component and property IDs.\nTo create a new mint, replace the placeholders and run:\n  {command} --out '{output}'",
+        path.display()
+    )
+}
+
 fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOptions> {
     let mut options = ComponentOptions::default();
     for attr in attrs {
@@ -496,9 +492,8 @@ fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOpt
                     let path = meta.value()?.parse::<LitStr>()?.parse()?;
                     set_component_option(slot, path, &meta, &key)
                 }
-                "label" => set_component_option(&mut options.label, component_option_str(&meta, "label")?, &meta, "label"),
+                "label" | "id" => Err(meta.error("the component definition supplies its label and ID; remove this option")),
                 "system" => set_component_option(&mut options.system, component_option_str(&meta, "system")?, &meta, "system"),
-                "id" => set_component_option(&mut options.explicit_id, component_option_str(&meta, "id")?, &meta, "id"),
                 "mint" => set_component_option(&mut options.mint, component_option_str(&meta, "mint")?, &meta, "mint"),
                 "no_ffi" | "no_core" | "no_marker" | "no_stream" | "must_understand" => {
                     if !meta.input.is_empty() && meta.input.peek(syn::Token![=]) {
@@ -517,7 +512,7 @@ fn parse_component_options(attrs: &[syn::Attribute]) -> syn::Result<ComponentOpt
                     *flag = true;
                     Ok(())
                 }
-                _ => Err(meta.error("unknown #[component(...)] option; expected `core_path`, `stream_path`, `label`, `system`, `id`, `mint`, `no_core`, `no_marker`, `no_stream`, `no_ffi`, or `must_understand`")),
+                _ => Err(meta.error("unknown #[component(...)] option; expected `core_path`, `stream_path`, `system`, `mint`, `no_core`, `no_marker`, `no_stream`, `no_ffi`, or `must_understand`")),
             }
         })?;
     }
@@ -553,17 +548,6 @@ fn get_component_flag(attrs: &Vec<syn::Attribute>, flag_name: &str) -> bool {
         attr.path().segments.iter().any(|seg| seg.ident == "component")
             && attr.meta.require_list().ok().and_then(|list| list.parse_args::<syn::Ident>().ok()).is_some_and(|ident| ident == flag_name)
     })
-}
-
-fn to_snake(ident: &str) -> String {
-    let mut out = String::new();
-    for (i, c) in ident.chars().enumerate() {
-        if c.is_uppercase() && i > 0 {
-            out.push('_');
-        }
-        out.push(c.to_ascii_lowercase());
-    }
-    out
 }
 
 /// The component `T` that a `Ref<T>` or `Option<Ref<T>>` field refers to, and whether the field is optional.
@@ -604,16 +588,52 @@ mod tests {
             (quote! { #[component(portable)] }, "unknown"),
             (quote! { #[component(stream)] }, "unknown"),
             (quote! { #[component(core_path = "a", core_path = "b")] }, "duplicate"),
-            (quote! { #[component(label = "one", label = "two")] }, "duplicate"),
-            (quote! { #[component(label = 42)] }, "string literal"),
-            (quote! { #[component(system = "Model", label = "custom")] }, "cannot override"),
-            (quote! { #[component(label = "_ankurah_custom")] }, "reserved"),
+            (quote! { #[component(mint = "one", mint = "two")] }, "duplicate"),
+            (quote! { #[component(mint = 42)] }, "string literal"),
+            (quote! { #[component(system = "Model", mint = "custom.evpack")] }, "cannot also declare a mint"),
+            (quote! { #[component(label = "custom")] }, "supplies its label and ID"),
+            (quote! { #[component(id = "custom")] }, "supplies its label and ID"),
         ] {
             let input = syn::parse2(quote! { #attribute struct Example { title: String } }).unwrap();
-            let error = ComponentDescription::parse(&input, None)
-                .and_then(|model| crate::component::schema::validate_schema_attrs(&model))
-                .unwrap_err();
+            let error = ComponentDescription::parse(&input, None, None).err().unwrap();
             assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn missing_mint_reports_the_default_or_overridden_path() {
+        for (attribute, file) in
+            [(quote! {}, "application_seed.evpack"), (quote! { #[component(mint = "seeds/app.evpack")] }, "seeds/app.evpack")]
+        {
+            let input = syn::parse2(quote! {
+                #attribute struct ApplicationSeed {
+                    name: String,
+                    #[active_type(LWW)] title: String,
+                    year: Option<i64>,
+                    category: Custom,
+                    #[component(ephemeral)] cached: bool,
+                }
+            })
+            .unwrap();
+            let error = ComponentDescription::parse(&input, None, Some(std::path::Path::new("src/lib.rs"))).err().unwrap().to_string();
+            assert!(error.contains("Minting creates new component and property IDs"), "{error}");
+            assert!(error.contains("evpack mint --label '<label>' --name ApplicationSeed"), "{error}");
+            assert!(
+                error.contains("--property 'name:yrs:string' --property 'title:lww:string' --property 'year:lww:i64:optional'"),
+                "{error}"
+            );
+            assert!(error.contains("--property 'category:lww:<value-type>' --out '"), "{error}");
+            assert!(error.ends_with(&format!("{file}'")), "{error}");
+            assert!(!error.contains("cached"), "{error}");
+        }
+    }
+
+    #[test]
+    fn refuses_property_ids_and_rename_hints() {
+        for option in [quote!(id = "custom"), quote!(renamed_from = "title")] {
+            let input = syn::parse_quote! { struct Artist { #[property(#option)] name: String } };
+            let error = ComponentDescription::parse(&input, None, None).err().unwrap();
+            assert!(error.to_string().contains("the mint defines property identities"), "{error}");
         }
     }
 
@@ -640,7 +660,8 @@ mod tests {
         };
 
         let derive_input: syn::DeriveInput = syn::parse2(mystruct).unwrap();
-        let desc = ComponentDescription::parse(&derive_input, Some(crate::Features { core: true, stream: false, ffi: false })).unwrap();
+        let desc =
+            ComponentDescription::parse(&derive_input, Some(crate::Features { core: true, stream: false, ffi: false }), None).unwrap();
 
         let active_descs = desc.active_field_descs().unwrap();
         let active_types = desc.active_field_types().unwrap();

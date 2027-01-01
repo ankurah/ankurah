@@ -1,0 +1,83 @@
+[1G1UwEtNj2AuEgaOTLfmd0cNgEyH6Rj_eUJBR5c5F7g]
+nonce: vKob3hG5ovk06P5Mx_8apaVfw9I_rbgSZ7IwwAhWyqc, timestamp: 2027-01-01T03:50:53.989Z
+lww: { label: "testmessage", name: "TestMessage" }, member: system:model
+
+[JfFKSHMPp4ogOS-rMOKSKcP9aiPO9X2ul0HLgR9LKYg]
+nonce: -vpjCqccgM_v1ZNDOIw7B4QjkM61KUYklXtWYoiNNNU, timestamp: 2027-01-01T03:50:53.989Z
+lww: {
+    name: "room"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $testmessage
+    target_model: none
+}
+member: system:property
+
+[S6JxPOCOHxgwPugt-U1BqbXn-maEmlR79UI6z2BGb-Q]
+nonce: 5dnGu-M9cXcljN58FE-TjBlCUgXFeEdpuY4dAHz6fkE, timestamp: 2027-01-01T03:50:53.989Z
+lww: {
+    model: $testmessage
+    property: $room
+    optional: false
+}
+member: system:model-property
+
+[0qdg_acl0cSiDDMxeaVWljZLVEzcmKPz-WNVk88Zxzk]
+nonce: UbCRLXi21TfrmNAEdDUBCMPGIcOZgVKqP5i-OUod0wo, timestamp: 2027-01-01T03:50:53.989Z
+lww: {
+    name: "text"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $testmessage
+    target_model: none
+}
+member: system:property
+
+[gTaFEAJ9u6mjzcapy8uXdhOOdSaPnBtjeRXKEjARSI8]
+nonce: ZGWE1RKhOU1E5Bbd5VuT7y-K3VhXCaRYXVxIUeSaIx8, timestamp: 2027-01-01T03:50:53.989Z
+lww: {
+    model: $testmessage
+    property: $text
+    optional: false
+}
+member: system:model-property
+
+[HEVBUmJjYtHsleemWfaOTqsirlORFE9m_P8JrGWLbA0]
+nonce: 6RcRNQ2BbxQlqWEi6LOA75qm8qTZiFPVSSLdZedTHn4, timestamp: 2027-01-01T03:50:53.989Z
+lww: {
+    name: "timestamp"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $testmessage
+    target_model: none
+}
+member: system:property
+
+[U5hnXJjbSQBp_V8vgwSslY7cSY-4jVcXSumx7jPwN0E]
+nonce: wu-1Jez3roNrOnIHxMZ7-ffwKdR_oNQNuaR_fnUuTqQ, timestamp: 2027-01-01T03:50:53.989Z
+lww: {
+    model: $testmessage
+    property: $timestamp
+    optional: false
+}
+member: system:model-property
+
+[TZkRgGbxaxGsk_Uzhd80M7mgmAW_nZFXF3yKHXdu2uc]
+nonce: IgVCYRU6L_8rspHNA8WRjsB09vWrk6vi0GLOQ-C3Zgo, timestamp: 2027-01-01T03:50:53.989Z
+lww: {
+    name: "deleted"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $testmessage
+    target_model: none
+}
+member: system:property
+
+[MA2jg3_fYJ-ih_s7luGmuja6bfdd40yvQgLtK7MlhBQ]
+nonce: k5RPpMx5XrFBXvvp0sTNflin87y0ZRIdpE44mEB0ISI, timestamp: 2027-01-01T03:50:53.989Z
+lww: {
+    model: $testmessage
+    property: $deleted
+    optional: false
+}
+member: system:model-property

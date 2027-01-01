@@ -201,6 +201,7 @@ enum Rating {
 }
 
 #[derive(Debug, Component)]
+#[component(mint = "transaction_review.evpack")]
 struct Review {
     text: String,
     rating: Rating,

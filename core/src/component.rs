@@ -49,21 +49,13 @@ pub trait Component: ankurah_core_types::BaseComponent {
 
     /// Check every field and return the writes to apply after all components have prepared.
     #[doc(hidden)]
-    fn prepare_fields(
-        &self,
-        epoch: crate::schema::NodeEpoch,
-    ) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError>;
+    fn prepare_fields(&self) -> Result<impl FnOnce(&LocalTrxEntity) -> Result<(), PropertyAccessError>, PropertyAccessError>;
 
-    /// Stage membership in `model_id` and the initial field values using this epoch's property bindings.
+    /// Stage membership in `model_id` and the initial field values using the declared property IDs.
     /// The first id demand or commit preparation freezes these into the genesis event.
     #[doc(hidden)]
-    fn initialize_new_entity(
-        &self,
-        entity: &LocalTrxEntity,
-        component_id: ComponentId,
-        epoch: crate::schema::NodeEpoch,
-    ) -> Result<(), PropertyAccessError> {
-        self.prepare_fields(epoch)?(entity)?;
+    fn initialize_new_entity(&self, entity: &LocalTrxEntity, component_id: ComponentId) -> Result<(), PropertyAccessError> {
+        self.prepare_fields()?(entity)?;
         entity.add_membership(component_id)
     }
 }

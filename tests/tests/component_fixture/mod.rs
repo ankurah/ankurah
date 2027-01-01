@@ -12,16 +12,11 @@ use ankurah::{Component, ComponentId, Context, EntityId, Mutable, Node, Permissi
 use ankurah_storage_sled::SledStorageEngine;
 use std::sync::Arc;
 
-/// The `project` property Task and Assignment share. An explicit id must name a property the catalog
-/// already holds, so each node is started on storage where a forged Task catalog minted it.
-pub const PROJECT: &str = "XsxRqfMhnoMmxg004Zp0K2AX22M-3nJO7AeWeUyNAVA";
-
 #[derive(Component, Debug, Clone)]
 pub struct Task {
     pub status: String,
     pub title: String,
     #[active_type(LWW)]
-    #[property(id = "XsxRqfMhnoMmxg004Zp0K2AX22M-3nJO7AeWeUyNAVA")]
     pub project: String,
     /// The same name as `Assignment::note`, but a different property.
     pub note: String,
@@ -31,13 +26,11 @@ pub struct Task {
 pub struct Assignment {
     pub assignee: String,
     #[active_type(LWW)]
-    #[property(id = "XsxRqfMhnoMmxg004Zp0K2AX22M-3nJO7AeWeUyNAVA")]
     pub project: String,
     pub note: String,
 }
 
 #[derive(Component, Debug, Clone)]
-#[component(label = "records.closure")]
 pub struct Closure {
     pub closed_at: i64,
 }
@@ -51,6 +44,12 @@ pub struct Card {
 #[derive(Component, Debug, Clone)]
 pub struct Pin {
     pub owner: String,
+}
+
+pub fn project_id() -> EntityId {
+    use ankurah::{BaseComponent, PropertyId};
+    let PropertyId::EntityId(id) = Task::descriptor().field_by_name("project").unwrap().id else { unreachable!() };
+    id
 }
 
 pub fn task(status: &str, title: &str) -> Task {
@@ -75,9 +74,6 @@ pub struct Fixture {
 impl Fixture {
     pub async fn new() -> anyhow::Result<Self> {
         let storage = SledStorageEngine::new_test()?;
-        let forged = ankurah_tests::catalog_forge::forge_catalog("task", "Task", &[("project", "lww", "string")], b"component-views");
-        assert_eq!(forged.properties[0].to_base64(), PROJECT);
-        ankurah_tests::catalog_forge::plant(&storage, &forged).await?;
         let node = Node::new_durable(Arc::new(storage), PermissiveAgent::new());
         node.wait_ready().await?;
         let ctx = node.context_async(DEFAULT_CONTEXT).await?;
@@ -176,5 +172,5 @@ impl Fixture {
 }
 
 pub fn stage<M: Component>(entity: &LocalTrxEntity, component: &M, model: ComponentId) -> Result<(), PropertyAccessError> {
-    component.initialize_new_entity(entity, model, entity.node_epoch())
+    component.initialize_new_entity(entity, model)
 }

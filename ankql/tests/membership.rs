@@ -62,19 +62,15 @@ fn membership_placeholders_survive_mapping_and_bind_to_resolved_ids() {
 
 #[test]
 fn membership_declarations_are_identified_by_address() {
-    use ankurah_core_types::{ComponentStructDescriptor, PerEpochOnceCell};
+    use ankurah_core_types::{ComponentDefinition, ComponentStructDescriptor};
 
     const fn descriptor() -> ComponentStructDescriptor {
         ComponentStructDescriptor {
             label: "playable",
             name: "Playable",
             properties: &[],
-            system: None,
-            explicit_id: None,
-            minted: None,
-            build_id: [0; 16],
+            definition: ComponentDefinition::Minted { id: EntityId::from_bytes([1; 32]), events: &[] },
             must_understand: false,
-            resolved: PerEpochOnceCell::per_epoch(),
         }
     }
     static A: ComponentStructDescriptor = descriptor();

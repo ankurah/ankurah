@@ -1,0 +1,23 @@
+[3zPqowqJRTSe5XUB8QBBe8obMlTT6Zs_1tO9Rt60AQw]
+nonce: CwZHpIbeg2BG9bSCYiIN8RsnzfanJmXPBo98mJWTIg0, timestamp: 2027-01-01T03:50:53.766Z
+lww: { label: "album", name: "Album" }, member: system:model
+
+[qrbhq8rFPSM8kVrFlnEA9TCaOWaYrB6k4SIwzZxaJ70]
+nonce: hUhdYrcZYwRKE5vT_cVXpr5S3ZV3tPFyrXxtFESnuds, timestamp: 2027-01-01T03:50:53.766Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $album
+    target_model: none
+}
+member: system:property
+
+[AOGeFB0ZTtbpSHEgj6pFlxBXZBm8XGpgt_56hZJ2IIY]
+nonce: AFNOyJ5YjzGSB-lTtQB_r9rIXdSWTI0O2_05Ryoyp_0, timestamp: 2027-01-01T03:50:53.766Z
+lww: {
+    model: $album
+    property: $name
+    optional: false
+}
+member: system:model-property

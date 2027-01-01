@@ -7,13 +7,12 @@ use ankurah::{
     error::{MutationError, RetrievalError},
     property::PropertyAccessError,
     signals::Subscribe,
-    BuiltinActiveValue, Component, Entity, EntityId, EntitySnapshot, EntityView, LWWValue, Mutable, PropertyId, Value, View,
+    BuiltinActiveValue, Component, Entity, EntitySnapshot, EntityView, LWWValue, Mutable, PropertyId, Value, View,
 };
 
 #[derive(Component, Debug)]
 struct Draft {
     #[active_type(LWW)]
-    #[property(id = "XsxRqfMhnoMmxg004Zp0K2AX22M-3nJO7AeWeUyNAVA")]
     project: Option<String>,
     #[active_type(LWW)]
     comment: Option<String>,
@@ -36,7 +35,7 @@ async fn typed_and_dynamic_edits_share_one_snapshot_and_commit_together() -> any
     let task = f.ctx.get::<Task>(f.id("ada")).await?;
     let entity = task.cast::<EntityView>()?;
     let original = entity.to_model()?;
-    let project = PropertyId::EntityId(EntityId::from_base64(PROJECT)?);
+    let project = PropertyId::EntityId(project_id());
     let title = field(&entity, "title")?;
     assert_eq!(original.memberships.len(), 2);
     assert_eq!(original.properties.len(), 6, "one shared project and two independent notes");

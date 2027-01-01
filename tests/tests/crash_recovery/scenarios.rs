@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use ankurah::core::storage::StorageEngine;
 use ankurah::proto::{self, Attested};
-use ankurah::{policy::DEFAULT_CONTEXT as c, BaseComponent, Node, PermissiveAgent, View};
+use ankurah::{policy::DEFAULT_CONTEXT as c, Node, PermissiveAgent, View};
 use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
@@ -29,57 +29,19 @@ use crate::models::Album;
 /// Type alias for the crash-wrapped durable node used across scenarios.
 type CrashNode = Node<CrashStorageEngine<SledStorageEngine>, PermissiveAgent>;
 
-/// The deterministic Album catalog shared by every crash-test node.
-pub(super) fn album_forge() -> &'static ankurah_tests::catalog_forge::ForgedCatalog {
-    static FORGED: std::sync::OnceLock<ankurah_tests::catalog_forge::ForgedCatalog> = std::sync::OnceLock::new();
-    FORGED.get_or_init(|| {
-        ankurah_tests::catalog_forge::forge_catalog(
-            Album::descriptor().label,
-            "Album",
-            &[("name", "yrs", "string"), ("year", "yrs", "string")],
-            b"crash-album",
-        )
-    })
-}
-
-/// Bind `node`'s compiled Album declaration to the forged identities.
-pub(super) fn seed_album_catalog<SE: StorageEngine + Send + Sync + 'static>(node: &Node<SE, PermissiveAgent>) -> Result<()> {
-    let forged = album_forge();
-    let model = proto::RegisteredModel {
-        id: forged.model,
-        label: Album::descriptor().label.to_owned(),
-        name: "Album".to_owned(),
-        properties: ["name", "year"]
-            .iter()
-            .enumerate()
-            .map(|(i, field)| proto::RegisteredProperty {
-                build_id: Album::descriptor().field_by_name(field).expect("Album declares this field").build_id,
-                id: forged.properties[i],
-                membership_id: forged.memberships[i],
-                name: (*field).to_owned(),
-                backend: "yrs".to_owned(),
-                value_type: "string".to_owned(),
-                target_model: None,
-                minted_for: Some(forged.model),
-                optional: false,
-            })
-            .collect(),
-    };
-    ankurah::core::test_helpers::seed_registered_schema(node, Album::descriptor(), &model)?;
+/// Install the mint before arming the crash hook so bootstrap writes stay out of the workload.
+pub(super) async fn seed_album_catalog<SE: StorageEngine + Send + Sync + 'static>(node: &Node<SE, PermissiveAgent>) -> Result<()> {
+    ankurah::Context::new(node.clone(), c).resolve_model_id::<Album>().await?;
     Ok(())
 }
 
 async fn armed_child_node(crash: CrashPoint) -> Result<(CrashNode, Arc<CrashStorageEngine<SledStorageEngine>>)> {
     let dir = child_sled_dir().expect("child must have a sled dir");
     let sled = Arc::new(SledStorageEngine::with_path(dir)?);
-    // The forged catalog rows go in BEFORE the node exists (its projection
-    // reads them at startup) and before the crash hook is armed: bootstrap,
-    // not workload.
-    ankurah_tests::catalog_forge::plant(&*sled, album_forge()).await?;
     let engine = Arc::new(CrashStorageEngine::new(sled, Some(crash)));
     let node = Node::new_durable(engine.clone(), PermissiveAgent::new());
     node.wait_ready().await?;
-    seed_album_catalog(&node)?;
+    seed_album_catalog(&node).await?;
     // Bootstrap complete: from here on, operations are the workload under test.
     engine.arm();
     Ok((node, engine))
@@ -91,10 +53,8 @@ async fn armed_child_node(crash: CrashPoint) -> Result<(CrashNode, Arc<CrashStor
 /// feed to `commit_transaction` on the node under test.
 pub(super) async fn generate_creation_batch(n: usize) -> Result<Vec<Attested<proto::Event>>> {
     let helper_engine = Arc::new(SledStorageEngine::new_test()?);
-    ankurah_tests::catalog_forge::plant(&*helper_engine, album_forge()).await?;
     let helper = Node::new_durable(helper_engine, PermissiveAgent::new());
     helper.wait_ready().await?;
-    seed_album_catalog(&helper)?;
     let ctx = helper.context(c)?;
     let trx = ctx.begin();
     for i in 0..n {
@@ -237,7 +197,7 @@ async fn scenario_2_mid_batch() -> Result<()> {
     let node = Node::new_durable(Arc::new(engine), PermissiveAgent::new());
     // Reload the planted catalog before re-delivering events through the admission gate.
     node.wait_ready().await?;
-    seed_album_catalog(&node)?;
+    assert_eq!(node.catalog.counts(), (1, 2, 2));
     redeliver(&node, events.clone()).await?;
 
     assert_state_heads_resolvable(node.storage.as_ref(), &entity_ids).await?;
@@ -277,11 +237,10 @@ async fn child_mid_merge() -> Result<()> {
     // Build the pre-merge state with the crash hook NOT yet armed.
     let dir = child_sled_dir().expect("child must have a sled dir");
     let sled = Arc::new(SledStorageEngine::with_path(dir)?);
-    ankurah_tests::catalog_forge::plant(&*sled, album_forge()).await?;
     let engine = Arc::new(CrashStorageEngine::new(sled, Some(crash)));
     let node = Node::new_durable(engine.clone(), PermissiveAgent::new());
     node.wait_ready().await?;
-    seed_album_catalog(&node)?;
+    seed_album_catalog(&node).await?;
     let ctx = node.context(c)?;
 
     // A: create.
@@ -400,7 +359,7 @@ async fn scenario_4_entity_creation() -> Result<()> {
     let node = Node::new_durable(Arc::new(engine), PermissiveAgent::new());
     // Reload the planted catalog before re-delivering events through the admission gate.
     node.wait_ready().await?;
-    seed_album_catalog(&node)?;
+    assert_eq!(node.catalog.counts(), (1, 2, 2));
     redeliver(&node, events.clone()).await?;
 
     assert_state_heads_resolvable(node.storage.as_ref(), &[entity_id]).await?;
@@ -412,8 +371,6 @@ async fn scenario_4_entity_creation() -> Result<()> {
     let peer = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
     let _conn = LocalProcessConnection::new(&peer, &node).await?;
     peer.wait_ready().await.unwrap();
-    // Bind the peer to the same forged identities used by the child.
-    seed_album_catalog(&peer)?;
     let peer_ctx = peer.context_async(c).await?;
     let query = format!("id = '{}'", entity_id.to_base64());
     let fetched = peer_ctx.fetch::<Album>(query.as_str()).await?;

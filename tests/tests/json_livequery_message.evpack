@@ -1,0 +1,43 @@
+[6adnm1a1JPTnB0WylN742EzRhdqaDFWXMquBvkHddKI]
+nonce: mdNZKF7cqsqSUK9kFaMdp_wdhXWdJ8QSylYVnOl5g9Q, timestamp: 2027-01-01T03:50:54.065Z
+lww: { label: "message", name: "Message" }, member: system:model
+
+[giu0rCQ7OQgiunHa1qn6YVesg5x0-7r-4vXluzqDICg]
+nonce: Jh4HqhIAxz7pOxvKeN6REyuxLOLEZ1S0ziuId7lyVrg, timestamp: 2027-01-01T03:50:54.065Z
+lww: {
+    name: "content"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $message
+    target_model: none
+}
+member: system:property
+
+[lFpSSZWhp4YuazYN9t6dd7nZrnNBlF8aM5IBUXqEuh0]
+nonce: -6OcREcgdeUtNRgk1T9R_SsI-M_MyN5fDXjEow2ggO4, timestamp: 2027-01-01T03:50:54.065Z
+lww: {
+    model: $message
+    property: $content
+    optional: false
+}
+member: system:model-property
+
+[9RpwfuA9hX1Z2KsFfUPHjUTt7kKA8FGzy477L9hcR8s]
+nonce: BqX0OIgVoatiI1DUjhvI2uMiMdEp6SCfUD03p0Ff1yU, timestamp: 2027-01-01T03:50:54.065Z
+lww: {
+    name: "context"
+    backend: "lww"
+    value_type: "json"
+    minted_for: $message
+    target_model: none
+}
+member: system:property
+
+[EnuoWDQROnNTRxWYii2az_dBrV-qwoTyzH1zJUbp2Ww]
+nonce: brfFelfeX7Kvsvz1Pcrm0Q0TSPBMKzDU6C5gdGfARE0, timestamp: 2027-01-01T03:50:54.065Z
+lww: {
+    model: $message
+    property: $context
+    optional: false
+}
+member: system:model-property

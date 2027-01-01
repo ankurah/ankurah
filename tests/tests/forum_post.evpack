@@ -1,0 +1,83 @@
+[Z9T2gbVxh_ZG2WzhGHQFDiVqe3Y7Ix9BoxZlKt0Yegw]
+nonce: CBqSDHrhxkmX-FYbwVzctfCtHE4zwPe3dzLbFRF3IGI, timestamp: 2027-01-01T03:50:54.100Z
+lww: { label: "forumpost", name: "ForumPost" }, member: system:model
+
+[emKrYel6Z-glXGxjbTe97Uw3VI15w9HawIdkLUObK74]
+nonce: e-rXL_sxWJT1s8cotkK35zMflyZEugIdhjyXnTRLMbY, timestamp: 2027-01-01T03:50:54.100Z
+lww: {
+    name: "category"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $forumpost
+    target_model: none
+}
+member: system:property
+
+[DvPagSCUd3pb_Hw-XQrsxKl1k-IYLUW_RAe4Y0tAXxw]
+nonce: mKeLdSWPFu88m7XNFGz3pv5PXnK86SKEswlWyxQli28, timestamp: 2027-01-01T03:50:54.100Z
+lww: {
+    model: $forumpost
+    property: $category
+    optional: false
+}
+member: system:model-property
+
+[8lAoCCnplhMdSko7j-6FrvoDk8FvF4LZMLl2RTiITIM]
+nonce: 24H_7P17zUihDPynlxM04rMPCAYNYUgDu8oxmbHiySk, timestamp: 2027-01-01T03:50:54.100Z
+lww: {
+    name: "timestamp"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $forumpost
+    target_model: none
+}
+member: system:property
+
+[-1AYI-3Y-TNBq1cd_0ET2rU2MljfRGKGJOnUrxBALVg]
+nonce: C5qogNczvfQ9hC25NVewDaNepTH5OQ8rUhh5r-hsVjc, timestamp: 2027-01-01T03:50:54.100Z
+lww: {
+    model: $forumpost
+    property: $timestamp
+    optional: false
+}
+member: system:model-property
+
+[fF12gIVysh4XtP0CKQ7K9nfJ6KxvQEgna0QmVQG_pBU]
+nonce: 0iMgRELEpFFQgn4WK880__UmqdzBgGxBTSelOfu8bqw, timestamp: 2027-01-01T03:50:54.101Z
+lww: {
+    name: "author"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $forumpost
+    target_model: none
+}
+member: system:property
+
+[uusDCdHb81nV_IyTIhhVe_nXA-uREWqzf049R6soB9g]
+nonce: 80jGEUJ7F2TigtN1n9QwnZt85FaRRF0WLFAZO-YZmyE, timestamp: 2027-01-01T03:50:54.101Z
+lww: {
+    model: $forumpost
+    property: $author
+    optional: false
+}
+member: system:model-property
+
+[IsYuTBaA-DlDsPv-JsMqY67Qhu6qlpnGwwFb6NoThIE]
+nonce: iLw_Z3XivV1MHisaPMU56jFmk9JB-I6NCLa0BdTfRzI, timestamp: 2027-01-01T03:50:54.101Z
+lww: {
+    name: "title"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $forumpost
+    target_model: none
+}
+member: system:property
+
+[agaoBYZs6680cQ0rlv18nATZyycfwF0zjJsw91wN45o]
+nonce: ZjwYhnaBXw4-8KJbmNUPpZxssVF7H2RM5WAeF5qT0ZE, timestamp: 2027-01-01T03:50:54.101Z
+lww: {
+    model: $forumpost
+    property: $title
+    optional: false
+}
+member: system:model-property

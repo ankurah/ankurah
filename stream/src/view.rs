@@ -1,4 +1,4 @@
-use crate::{component, Bindings, ComponentTuple, EntityAccess, EntityView, Error, Graph, Insert, ReaderResolver, StreamEntity};
+use crate::{component, ComponentTuple, EntityAccess, EntityView, Error, Graph, Insert, ReaderResolver, StreamEntity};
 use ankurah_core_types::{BaseComponent, ComponentSet, EntityId, Property, Ref, RefTarget, StructProperty, ViewRef};
 
 /// A component with a generated stream view.
@@ -60,7 +60,7 @@ impl<'source> StreamEntity<ReadAccess<'source>> {
         // Validate and pin under one lock so a concurrent drop cannot evict the target.
         let component = {
             let mut state = resolver.graph.write();
-            let component = state.bindings.component_id(descriptor)?;
+            let component = component::component_id(descriptor)?;
             let entity = state.entity(target)?;
             component::check_required(&entity.components, &[component])?;
             if !entity.components.contains_key(&component) {
@@ -89,18 +89,12 @@ impl<'source> StreamEntity<ReadAccess<'source>> {
         read(&entity)
     }
 
-    // Read the ID, fields and their bindings together, even if the reader is advancing.
+    // Read the ID, fields together, even if the reader is advancing.
     #[doc(hidden)]
     pub fn to_insert<C: BaseComponent>(&self) -> Result<Insert<(C,)>, Error> {
         self.read(|entity| {
             let components = entity.get::<(C,)>()?;
-            let descriptor = C::descriptor();
-            let mut bindings = Bindings::default();
-            bindings.bind_component(descriptor, entity.bindings.component_id(descriptor)?)?;
-            for property in descriptor.properties {
-                bindings.bind_property(property, entity.bindings.property_id(property)?)?;
-            }
-            Ok(Insert { id: entity.entity_id(), components, bindings: Some(bindings) })
+            Ok(Insert { id: entity.entity_id(), components })
         })
     }
 

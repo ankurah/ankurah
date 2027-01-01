@@ -1,0 +1,23 @@
+[vrLVhf-o1BNRtDcew3EldwZcAtO7uxsUmTgpi-HaGb4]
+nonce: SGvF9f0UAjUp8WmHJAP2sD0fs8vAYLx4NZmaQhMXIqA, timestamp: 2027-01-01T03:50:54.411Z
+lww: { label: "music.playable", name: "Playable" }, member: system:model
+
+[O-odrL29aPNaLATxgtDT3oSkbKRknZV49lYCOyS_rJM]
+nonce: ip246_v9-kPd9NXg6J518E-UrHIMa3gg4z244YKDJ5Y, timestamp: 2027-01-01T03:50:54.411Z
+lww: {
+    name: "seconds"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $music.playable
+    target_model: none
+}
+member: system:property
+
+[ZK9jQ_6wln5otN1Iat4E8SDj0vHVoBw86zog9glDark]
+nonce: aXx1CDiXKkUo-aDx1zqxjAnkQ-P8y1DJ3NXatC66BQY, timestamp: 2027-01-01T03:50:54.411Z
+lww: {
+    model: $music.playable
+    property: $seconds
+    optional: false
+}
+member: system:model-property

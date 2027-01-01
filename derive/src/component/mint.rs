@@ -1,6 +1,5 @@
-//! The mint a struct names with `#[component(mint = "...")]`: the `.evpack` file of its model's
-//! minted definitions, read as the struct compiles, so that the struct takes its label and
-//! its ids from the file, is checked against it, and carries the events the file states.
+//! The derive reads the component's `.evpack` file at compile time to check its fields,
+//! assign its label and IDs, and bundle the creation events for local installation.
 //! Only locally defined and linked properties supply field metadata; other creation events
 //! travel with the mint without becoming fields of this struct.
 
@@ -16,7 +15,7 @@ mod events;
 
 /// What a struct takes from its mint.
 pub struct Mint {
-    /// The file as the struct names it.
+    /// The default filename or the path supplied by the component.
     pub file: String,
     /// Absolute input path, also emitted as a compiler dependency.
     pub path: PathBuf,
@@ -36,15 +35,16 @@ pub struct MintedProperty {
     /// Whether an entity of the model may lack the property.
     pub optional: bool,
     pub value_type: Option<String>,
+    pub backend: Option<String>,
 }
 
 impl Mint {
     /// Reads `file`, which stands beside the source file `declared_in`.
-    pub fn read(file: &str, declared_in: &Path) -> Result<Self, String> {
+    pub fn read(file: &str, declared_in: &Path, missing: impl FnOnce(&Path) -> String) -> Result<Self, String> {
         let path = std::path::absolute(declared_in.parent().unwrap_or(Path::new("")).join(file)).map_err(|error| error.to_string())?;
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(format!("there is no file {}", path.display())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(missing(&path)),
             Err(error) => return Err(format!("{}: {error}", path.display())),
         };
         Self::from_text(file, path, &text)
@@ -104,8 +104,12 @@ fn defined(file: &str, blocks: &[Block]) -> Result<Defined, String> {
             let property = property.entity;
             return Err(format!("{file} does not state both the name of the property {property} and whether it is optional"));
         };
-        let minted =
-            MintedProperty { id: property.entity, optional, value_type: property.text(SystemProperty::ValueType).map(str::to_owned) };
+        let minted = MintedProperty {
+            id: property.entity,
+            optional,
+            value_type: property.text(SystemProperty::ValueType).map(str::to_owned),
+            backend: property.text(SystemProperty::Backend).map(str::to_owned),
+        };
         if properties.insert(name.to_owned(), minted).is_some() {
             return Err(format!("{file} gives its model two properties named `{name}`"));
         }

@@ -1,7 +1,7 @@
 mod decoder;
 use crate::{
-    graph::Cursor, signal::Changes, signature::Boundary, target::SlotScope, wire::Limits, Bindings, Error, Event, Graph, ReadAccess,
-    StreamComponent, StreamEntity, VerifyingKey,
+    graph::Cursor, signal::Changes, signature::Boundary, target::SlotScope, wire::Limits, Error, Event, Graph, ReadAccess, StreamComponent,
+    StreamEntity, VerifyingKey,
 };
 use ankurah_core_types::{Ref, RefResolver, RefTarget, SyncRefResolver};
 use decoder::Decoder;
@@ -174,13 +174,6 @@ impl<'source, R: AsyncRead + Unpin + 'source> Reader<'source, R> {
 
     pub fn with_limits(mut self, limits: Limits) -> Result<Self, Error> {
         self.configure()?.set_limits(limits);
-        Ok(self)
-    }
-
-    /// Use these component and property IDs for all typed reads, including reference lookups.
-    pub fn with_bindings(mut self, bindings: Bindings) -> Result<Self, Error> {
-        self.configure()?;
-        self.stream.graph.write().bindings = bindings;
         Ok(self)
     }
 

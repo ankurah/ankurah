@@ -1,0 +1,23 @@
+[jp2hjufNX2AWik4l5BpHhUXYLA2Tc2gax-OTcsIkTe0]
+nonce: rSkaMARbwOJQ4DSXyC_RijAsXAqqQca8XKw6-YNh7aw, timestamp: 2027-01-01T03:50:53.311Z
+lww: { label: "jwtagent_role", name: "Role" }, member: system:model
+
+[kpT4qyN6dHlLeMK5Rpy6-jtnjcqPTGfoQG8N45iyZvo]
+nonce: RwtpFftuFTf9adxk1N5rRxKoVLxKVAqNnJslp_GP_GU, timestamp: 2027-01-01T03:50:53.311Z
+lww: {
+    name: "name"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_role
+    target_model: none
+}
+member: system:property
+
+[_fl7XlgjfAAgyDUGF_WsFIlouIdlVstsLnSRb0OKB5k]
+nonce: _dAJol-V0vaXmE-wkwWJ7ROipwBE5QkarTBlw1fNdPU, timestamp: 2027-01-01T03:50:53.311Z
+lww: {
+    model: $jwtagent_role
+    property: $name
+    optional: false
+}
+member: system:model-property

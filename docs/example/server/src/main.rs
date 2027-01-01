@@ -56,8 +56,9 @@ async fn rust_client_example() -> anyhow::Result<()> {
     // liaison id=rust-client-example
     let storage = SledStorageEngine::new_test()?;
     let node = Node::new(Arc::new(storage), PermissiveAgent::new());
-    let _client = WebsocketClient::new(node.clone(), "ws://localhost:9797").await?;
+    let client = WebsocketClient::new(node.clone(), "ws://localhost:9797").await?;
     node.wait_ready().await?;
+    client.wait_connected().await?;
 
     // Create album
     let ctx = node.context(ankurah::policy::DEFAULT_CONTEXT)?;

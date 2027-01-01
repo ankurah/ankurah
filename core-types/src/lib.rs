@@ -6,11 +6,11 @@
 #[cfg(feature = "uniffi")]
 uniffi::setup_scaffolding!();
 
-mod cell;
 pub mod collation;
 mod component;
 mod component_id;
 mod entity_id;
+mod epoch;
 mod error;
 pub mod key_spec;
 mod path;
@@ -35,8 +35,10 @@ pub use stream_id::StreamId;
 pub use value::{CastError, Value, ValueParseError};
 pub use value_type::ValueType;
 
-pub use cell::{NodeEpoch, PerEpochOnceCell, UninitializedCell};
-pub use component::{BaseComponent, ComponentSet, ComponentStructDescriptor, PropertyReader, PropertyWriter, StructProperty};
+pub use component::{
+    BaseComponent, ComponentDefinition, ComponentSet, ComponentStructDescriptor, PropertyReader, PropertyWriter, StructProperty,
+};
+pub use epoch::NodeEpoch;
 pub use property::{Property, PropertyError};
 pub use reference::{LocalRefScope, LocalReferenceError, Ref, RefResolver, RefTarget};
 pub use view_ref::{SyncRefResolver, ViewRef};

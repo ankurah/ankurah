@@ -36,7 +36,7 @@ Your model is defined once in Rust with a derive macro. The same code compiles t
 
 ### Why Ankurah?
 
-**Local-first by default.** Your queries execute against the local cache instantly, then sync with durable servers in the background. Users get sub-millisecond reads and offline support without you writing sync logic.
+**Live queries work offline.** By default, a live query evaluates each selection against local storage while subscribing to peer updates. A one-shot fetch asks for a durable answer by default. Use `LocalOnly` to read without contacting a peer, or `LocalFirst` to request a durable answer when no readable local rows match. All three enforce read permissions.
 
 **Live queries that just work.** Subscribe to a query and your UI stays in sync automatically—changes flow in from anywhere.
 
@@ -68,7 +68,7 @@ pub struct Album {
 
 <sub>YrsString is default backend for String, LWW otherwise</sub>
 
-Use [minted components](evpack-cli/README.md) when independent systems must share the same component and property identities.
+Every `Component` requires a [mint file](evpack-cli/README.md) that records the component’s ID and the IDs of its properties. For the `Album` example above, the derive macro looks for `album.evpack` beside the Rust source by default. Commit the file with your code so every node uses the same IDs, even when it starts offline.
 
 ### 🔍 Live Queries
 
@@ -136,13 +136,14 @@ let mut server = WebsocketServer::new(node);
 println!(&quot;Running server...&quot;);
 server.run(&quot;0.0.0.0:9797&quot;).await?;</code></pre>
 
-Both clients connect before calling `wait_ready()`. An ephemeral node waits for a durable peer to answer its catalog queries, even when it has cached data.
+`wait_ready()` waits for the local catalog and policy agent to initialize. The Rust client also waits for its WebSocket connection so it can send the new album to the server. The WASM client can start its live query offline.
 
 **Rust Client**
 <pre><code transclude="docs/example/server/src/main.rs#rust-client-example">let storage = SledStorageEngine::new_test()?;
 let node = Node::new(Arc::new(storage), PermissiveAgent::new());
-let _client = WebsocketClient::new(node.clone(), &quot;ws://localhost:9797&quot;).await?;
+let client = WebsocketClient::new(node.clone(), &quot;ws://localhost:9797&quot;).await?;
 node.wait_ready().await?;
+client.wait_connected().await?;
 
 // Create album
 let ctx = node.context(ankurah::policy::DEFAULT_CONTEXT)?;

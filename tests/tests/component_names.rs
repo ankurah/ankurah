@@ -17,7 +17,7 @@ use std::sync::Arc;
 #[tokio::test]
 async fn a_shared_property_resolves_bare_and_a_colliding_name_is_refused() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
-    // `project` is one property, declared by both components through the same explicit id.
+    // `project` is one property, declared by both components through the same minted ID.
     assert_eq!(f.fetch_pairs("project = 'atlas'").await?, ["ada", "bob", "done"]);
 
     // `note` is two properties: Task's and Assignment's.
@@ -156,7 +156,6 @@ async fn a_qualified_property_of_a_component_outside_the_tuple_reads_absent_wher
 
 /// A second struct of the Task component, declaring one property that `Task` does not.
 #[derive(Component, Debug, Clone)]
-#[component(label = "task")]
 pub struct TaskEstimate {
     pub status: String,
     pub estimate: String,
@@ -206,8 +205,6 @@ async fn a_dot_in_a_tuple_query_starts_a_subpath_and_never_names_a_component() -
 #[tokio::test]
 async fn a_tuple_live_query_made_before_its_node_is_ready_checks_its_names_at_once() -> anyhow::Result<()> {
     let storage = SledStorageEngine::new_test()?;
-    let forged = ankurah_tests::catalog_forge::forge_catalog("task", "Task", &[("project", "lww", "string")], b"component-views");
-    ankurah_tests::catalog_forge::plant(&storage, &forged).await?;
     let node = Node::new_durable(Arc::new(storage), PermissiveAgent::new());
     let ctx = Context::new(node.clone(), DEFAULT_CONTEXT);
 

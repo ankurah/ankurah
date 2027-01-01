@@ -38,7 +38,7 @@ impl EntityHistoryView {
             let layers: Vec<_> = layers.try_collect().await?;
             let Some(latest) = layers.first() else { return Ok(Vec::new()) };
             let context = &latest.0.reader.context;
-            context.0.schema_resolver().ensure_components_registered(&P::Views::components()).await?;
+            context.0.schema_resolver().ensure_installed(&P::Views::components()).await?;
 
             // Keep the predecessor links live and build oldest first so each
             // newer layer can start at the snapshot we just reconstructed.
@@ -58,7 +58,7 @@ impl HistoryLayer {
     /// component, `Entity`, or a tuple. All views share the same read-only snapshot.
     pub async fn get<P: Projection>(&self) -> Result<P::Views, RetrievalError> {
         let context = &self.0.reader.context;
-        context.0.schema_resolver().ensure_components_registered(&P::Views::components()).await?;
+        context.0.schema_resolver().ensure_installed(&P::Views::components()).await?;
         self.snapshot().await?.cast::<P::Views>(context)
     }
 

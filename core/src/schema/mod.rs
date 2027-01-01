@@ -1,15 +1,14 @@
 //! Durable model and property identities.
 //!
-//! Catalog entities persist the schema; compiled descriptors cache its IDs
-//! per node epoch so names are resolved before storage or evaluation.
+//! Typed descriptors carry fixed IDs. The catalog supports dynamic lookups.
 
 pub mod catalog;
 pub mod compiled;
-pub mod registration;
+pub mod mint;
 pub use crate::storage::CatalogResolver;
 pub use catalog::resolver;
 
-pub use ankurah_core_types::{ComponentStructDescriptor, NodeEpoch, PerEpochOnceCell, StructProperty, UninitializedCell};
+pub use ankurah_core_types::{ComponentDefinition, ComponentStructDescriptor, NodeEpoch, StructProperty};
 pub use compiled::{ComponentDescriptorExt, StructPropertyExt};
 
 use ankurah_proto::{ComponentId, SystemComponent};
@@ -49,10 +48,7 @@ pub(crate) fn request_bypasses_policy(request: &ankurah_proto::NodeRequestBody) 
         NodeRequestBody::Fetch { selection, .. } | NodeRequestBody::SubscribeQuery { selection, .. } => {
             is_catalog_read(&selection.predicate)
         }
-        NodeRequestBody::Get { .. }
-        | NodeRequestBody::GetEvents { .. }
-        | NodeRequestBody::CommitTransaction { .. }
-        | NodeRequestBody::RegisterSchema { .. } => false,
+        NodeRequestBody::Get { .. } | NodeRequestBody::GetEvents { .. } | NodeRequestBody::CommitTransaction { .. } => false,
     }
 }
 
@@ -101,7 +97,7 @@ mod model_mapping_tests {
 mod request_policy_tests {
     use super::*;
     use ankql::ast::Predicate;
-    use ankurah_proto::{NodeRequestBody, QueryId, RegisterModel, TransactionId};
+    use ankurah_proto::{NodeRequestBody, QueryId, TransactionId};
 
     #[test]
     fn only_catalog_reads_bypass_policy() {
@@ -127,14 +123,5 @@ mod request_policy_tests {
         assert!(!request_bypasses_policy(&NodeRequestBody::Get { ids: Vec::new() }));
         assert!(!request_bypasses_policy(&NodeRequestBody::GetEvents { event_ids: Vec::new() }));
         assert!(!request_bypasses_policy(&NodeRequestBody::CommitTransaction { id: TransactionId::new(), events: Vec::new() }));
-        assert!(!request_bypasses_policy(&NodeRequestBody::RegisterSchema {
-            model: RegisterModel {
-                label: MODEL_COLLECTION_ID.into(),
-                name: "Model".into(),
-                explicit_id: None,
-                build_id: [0; 16],
-                properties: Vec::new(),
-            },
-        }));
     }
 }

@@ -1,0 +1,43 @@
+[zKDitJJv97P6I3UKPd7HYDZqAzzL_qL-qu5BwofSDdE]
+nonce: V4DUb10AekG7RMCFuCyLKsvVNdQPnYqCXOGkEqzcOOk, timestamp: 2027-01-01T03:50:53.107Z
+lww: { label: "task", name: "Task" }, member: system:model
+
+[wAzXjxJrzxskG2fSDa1OplVmHeR7MruuqB_0ySJoEQQ]
+nonce: k5bjIf5KDkpQ_JhA3o8dHbTzmhAi9baVsVijYMar8mE, timestamp: 2027-01-01T03:50:53.107Z
+lww: {
+    name: "status"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $task
+    target_model: none
+}
+member: system:property
+
+[4XxWZPAXmgYzVwCqPafzNhi4ev5a0XROyoQo0G3_cpw]
+nonce: e0OtuXQ-LO27I8Fl3FGQ5Q5DIUlmOeSnoR1Ql45aCfg, timestamp: 2027-01-01T03:50:53.107Z
+lww: {
+    model: $task
+    property: $status
+    optional: false
+}
+member: system:model-property
+
+[JzjBW8B0g2ndDLswx3RqHiJIhstbdg3wlyF9eAQ9vlw]
+nonce: 4znxFYyTKQf_I-E4haamL-JNrTezjJO_DXFfT_UZBUA, timestamp: 2027-01-01T03:50:53.969Z
+lww: {
+    name: "estimate"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $task
+    target_model: none
+}
+member: system:property
+
+[Js1_UO0sDE1Mg54dniCgmKjbccGx8MDbQpWvYd44n7o]
+nonce: daLsm8kJEDG9bkPJdG3IwP-tnNy4-n6if7FTOfif2Nw, timestamp: 2027-01-01T03:50:53.969Z
+lww: {
+    model: $task
+    property: $estimate
+    optional: false
+}
+member: system:model-property

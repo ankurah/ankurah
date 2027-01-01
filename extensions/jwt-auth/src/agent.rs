@@ -3,13 +3,13 @@ pub use crate::agent_state::AgentState;
 use crate::bound_policy::{BoundPolicy, ReadOperation};
 use crate::{JwtContext, JwtKeys, PolicyConfig, SigningKeys};
 use ankql::ast::{Predicate, Resolved};
-use ankurah::signals::{Mut, Read};
+use ankurah::signals::{Mut, Read, Wait};
 use ankurah_core::{
     entity::Entity,
     error::ValidationError,
     node::{Node, NodeInner, WeakNode},
     policy::{AccessDenied, PolicyAgent},
-    schema::registration::RegistrationPlan,
+    schema::mint::MintDefinitions,
     storage::StorageEngine,
     util::Iterable,
 };
@@ -27,9 +27,9 @@ use tracing::debug;
 #[derive(Clone)]
 pub struct JwtAgent {
     state: Mut<AgentState>,
-    /// Serialize policy replacement with binding pending rules during schema registration.
-    /// Registration holds this through commit so replacement cannot miss the new schema
-    /// and leave its rules pending after the registration hook has already run.
+    /// Serialize policy replacement with binding pending rules during mint installation.
+    /// Mint installation holds this through commit so replacement cannot miss the new schema
+    /// and leave its rules pending after the installation hook has already run.
     authoring: Arc<tokio::sync::Mutex<()>>,
     /// Shared by agent clones; dropping the last owner cancels background policy synchronization.
     policy_sync: Arc<Mutex<Option<futures::future::RemoteHandle<()>>>>,
@@ -98,9 +98,13 @@ impl JwtAgent {
         let public_key_pem = self.state.with(|state| -> anyhow::Result<_> {
             Ok(state.keys.as_ref().ok_or_else(|| anyhow::anyhow!("policy has no verification keys"))?.public_key_pem()?)
         })?;
-        let models = crate::graph::register_models(&context).await?;
+        // Let startup install all policy mints before taking the lock also taken inside mint installation.
+        // On a fresh node the local snapshot is empty and readiness depends on this very call.
+        futures::select! {
+            _ = self.wait_local_policy().fuse() => {},
+            ready = node.wait_ready().fuse() => ready?,
+        }
         let _authoring = self.authoring.lock().await;
-        self.state.update(|state| state.policy_models = models);
         crate::authoring::set_policy(&context, &node.catalog, config, public_key_pem).await
     }
 
@@ -171,20 +175,29 @@ impl PolicyAgent for JwtAgent {
         Ok(())
     }
 
+    async fn wait_local_policy(&self) { self.state.wait_for(|state| state.local_loaded.then_some(())).await; }
+
+    async fn wait_local_policy_for(&self, model: proto::ComponentId) {
+        if !self.state.with(|state| state.policy_models.contains(&model)) {
+            self.wait_local_policy().await;
+        }
+    }
+
+    fn policy_loaded(&self, model: proto::ComponentId) -> bool {
+        self.state.with(|state| state.policy_models.contains(&model) || state.policy.as_ref().is_some_and(|policy| policy.is_bound(&model)))
+    }
+
     async fn preflight<SE: StorageEngine + Send + Sync + 'static>(
         &self,
         node: &Node<SE, Self>,
         model: proto::ComponentId,
     ) -> Result<(), ankurah_core::error::RetrievalError> {
-        let needs_bindings = self.state.with(|state| {
-            !state.policy_models.is_empty()
-                && !state.policy_models.contains(&model)
-                && !state.policy.as_ref().is_some_and(|policy| policy.is_bound(&model))
-        });
-        if needs_bindings {
+        self.wait_local_policy_for(model).await;
+        // Offline, an unbound component grants nothing. Other components can still authorize the query.
+        if !self.policy_loaded(model) && (node.durable || !node.get_durable_peers().is_empty()) {
             let context = ankurah::Context::new_weak(node, JwtContext::NoUser);
             // Applying these answers refreshes the policy livequeries before access is checked.
-            crate::graph::PolicyGraph::fetch(&context, ankurah::CachePolicy::Tracked).await?;
+            crate::graph::PolicyGraph::fetch(&context).await?;
         }
         Ok(())
     }
@@ -238,56 +251,22 @@ impl PolicyAgent for JwtAgent {
         })
     }
 
-    fn check_schema_registration<SE: StorageEngine>(
-        &self,
-        node: &Node<SE, Self>,
-        cdata: &Self::ContextData,
-        plan: &RegistrationPlan,
-    ) -> Result<(), AccessDenied> {
-        if cdata.is_privileged() {
-            return Ok(());
-        }
-        if matches!(cdata, JwtContext::NoUser) && !plan.is_noop() {
-            return Err(AccessDenied::ByPolicy("Anonymous contexts cannot change the catalog"));
-        }
-        let protected = self.state.with(|state| state.policy_models.clone());
-        let protects = |id| protected.contains(&proto::ComponentId::EntityId(id));
-        let modifies_policy = plan.creates_models.iter().any(|(_, model)| model.label.starts_with("jwtagent_"))
-            || plan.creates_properties.iter().any(|(_, property)| property.minted_for.is_some_and(protects))
-            || plan.creates_memberships.iter().any(|membership| protects(membership.model))
-            || plan.updates.iter().any(|update| match update.collection {
-                proto::ComponentId::System(proto::SystemComponent::ModelProperty) => match node.catalog.membership_by_id(&update.entity) {
-                    Ok(Some(membership)) => protects(membership.model),
-                    _ => true,
-                },
-                _ => {
-                    protects(update.entity)
-                        || node.catalog.property_by_id(&update.entity).ok().flatten().and_then(|row| row.minted_for).is_some_and(protects)
-                }
-            });
-        if modifies_policy {
-            return Err(AccessDenied::ByPolicy("Only privileged contexts may change JWT policy schema"));
-        }
-        Ok(())
-    }
-
-    async fn schema_registered<SE: StorageEngine + Send + Sync + 'static>(
+    async fn installing_mint<SE: StorageEngine + Send + Sync + 'static>(
         &self,
         node: &Node<SE, Self>,
         transaction: &ankurah::transaction::Transaction,
-        plan: &RegistrationPlan,
+        plan: &MintDefinitions,
     ) -> anyhow::Result<Option<tokio::sync::OwnedMutexGuard<()>>> {
         // Replicas consume policy bindings authored on durable nodes.
         if !node.durable {
             return Ok(None);
         }
         let context = ankurah::Context::new_weak(node, JwtContext::system());
-        let epoch = node.epoch();
-        if crate::graph::bind_models(&node.catalog, epoch).is_err() {
+        if !self.state.with(|state| state.local_loaded) {
             return Ok(None);
         }
         let authoring = self.authoring.clone().lock_owned().await;
-        crate::authoring::schema_registered(&context, &node.catalog, transaction, plan).await?;
+        crate::authoring::installing_mint(&context, &node.catalog, transaction, plan).await?;
         Ok(Some(authoring))
     }
 

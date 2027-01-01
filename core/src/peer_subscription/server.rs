@@ -3,14 +3,10 @@ use ankurah_proto::{self as proto, Attested};
 use tracing::warn;
 
 use crate::{
-    entity::Entity,
     error::SubscriptionError,
-    node::Node,
+    node::{Node, ReadPolicy},
     policy::{ContextPolicy, PolicyAgent},
-    reactor::{
-        fetch_gap::{GapFetcher, QueryGapFetcher},
-        ReactorSubscription, ReactorUpdate,
-    },
+    reactor::{fetch_gap::QueryGapFetcher, ReactorSubscription, ReactorUpdate},
     session::{ContextData, SessionSet},
     storage::StorageEngine,
 };
@@ -144,7 +140,7 @@ impl<CD: ContextData> SubscriptionHandler<CD> {
         PA: PolicyAgent<ContextData = CD> + Send + Sync + 'static,
     {
         let context = crate::context::Context::new_weak(node, sessions.clone());
-        let gap_fetcher: std::sync::Arc<dyn GapFetcher<Entity>> = std::sync::Arc::new(QueryGapFetcher::new(context.clone()));
+        let gap_fetcher = std::sync::Arc::new(QueryGapFetcher::new(context.clone(), ReadPolicy::LocalOnly));
 
         let matching_entities = self.subscription.upsert_query(query_id, selection.clone(), gap_fetcher, context.0, version).await?;
 

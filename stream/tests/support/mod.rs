@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 use ankurah_core_types::{
-    BaseComponent, ComponentId, ComponentStructDescriptor, EntityId, PerEpochOnceCell, Property, PropertyError, PropertyId, PropertyReader,
+    BaseComponent, ComponentDefinition, ComponentStructDescriptor, EntityId, Property, PropertyError, PropertyId, PropertyReader,
     PropertyWriter, Ref, StructProperty,
 };
 use ankurah_stream::SigningKey;
@@ -23,26 +23,19 @@ pub fn descriptor(
     optional: bool,
 ) -> ComponentStructDescriptor {
     ComponentStructDescriptor {
-        resolved: PerEpochOnceCell::Pinned(ComponentId::EntityId(id(component))),
         label: name,
         name,
-        system: None,
-        explicit_id: Some(id(component)),
-        minted: None,
-        build_id: [0; 16],
+        definition: ComponentDefinition::Minted { id: id(component), events: &[] },
         must_understand,
         properties: Box::leak(
             vec![StructProperty {
-                resolved: PerEpochOnceCell::Pinned(PropertyId::EntityId(id(property))),
                 backend: "lww",
                 component_label: name,
                 field: "value",
                 name: "value",
-                renamed_from: None,
                 value_type,
                 optional,
-                explicit_id: Some(id(property)),
-                build_id: [0; 16],
+                id: PropertyId::EntityId(id(property)),
             }]
             .into_boxed_slice(),
         ),

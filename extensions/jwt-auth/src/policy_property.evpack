@@ -1,0 +1,83 @@
+[8QlexjVrTof-J3ZLRcUpIJy0BjXIQmUR-e-GR0ZECfw]
+nonce: YbXRjhQ4Aedf0n1SJ-hk6lg7TcOqhT06LyQ95KeQefo, timestamp: 2027-01-01T03:50:53.354Z
+lww: { label: "jwtagent_policy_property", name: "PolicyProperty" }, member: system:model
+
+[VvtWoyPA5WDFxFU-WDc1rAZ5nT4jd1HfO6g81a8MI1Q]
+nonce: SCXkgXxmvrTTvBprOo1ErOH7GhbowvzcQCmAq4Fsa5Q, timestamp: 2027-01-01T03:50:53.354Z
+lww: {
+    name: "policy"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $jwtagent_policy_property
+    target_model: none
+}
+member: system:property
+
+[zqjwKKzXVaGYDs7TFngkaXTExK7SddzcLWEjeVxx2j8]
+nonce: Wn56TOMbUjx-xDT2goc5boAFhViDZbi1j48Xcom8dwU, timestamp: 2027-01-01T03:50:53.354Z
+lww: {
+    model: $jwtagent_policy_property
+    property: $policy
+    optional: false
+}
+member: system:model-property
+
+[HUAqCd0Vkd6Xt59aw-VL2WiKbDQNHGWZWO0AUS6rE4E]
+nonce: 2EbTXYBbCOLUSUjq2-cTlsjiZhs9mW2GX8xZwQ34vEs, timestamp: 2027-01-01T03:50:53.354Z
+lww: {
+    name: "label"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_policy_property
+    target_model: none
+}
+member: system:property
+
+[xB6q0Wt9yviRNRUj9YibgPZ31i58QqvHx07M5nTHrSo]
+nonce: 1b2Nc7EiV2TOqkPuXnZMqQ2chfftevwurz9aFhtx7PI, timestamp: 2027-01-01T03:50:53.354Z
+lww: {
+    model: $jwtagent_policy_property
+    property: $label
+    optional: false
+}
+member: system:model-property
+
+[xgbLigqjoldxf8pwKXAnUDJBkCjg2z2pOPqBif2-_Wk]
+nonce: MJ-Hs4L3zcjW2QTaqKETXb8f9RVCu22wPcyeWmgk_2U, timestamp: 2027-01-01T03:50:53.354Z
+lww: {
+    name: "property"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_policy_property
+    target_model: none
+}
+member: system:property
+
+[J16L_d2osteHyDXOcpD4ZeBll3uagwWkSr_aP1mo47I]
+nonce: 0vj--TaLv8n9OoqlzWDnbtFtxOtL1ezcx8rHyCajPZI, timestamp: 2027-01-01T03:50:53.354Z
+lww: {
+    model: $jwtagent_policy_property
+    property: $property
+    optional: false
+}
+member: system:model-property
+
+[v5yn5O_hZAagUTOkUIOel0cv_xvSQVymSr5AECzlzGo]
+nonce: r3aes_Woqz1DYycErlXfdbHA7RZxRpyo0gsJo3W_sNU, timestamp: 2027-01-01T03:50:53.354Z
+lww: {
+    name: "value_type"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_policy_property
+    target_model: none
+}
+member: system:property
+
+[ndxbTl2ZCn6O97VdLY3nCRMveBW35djAJsv9sv8Iv00]
+nonce: 3JtCMFxjZrdzHb8dacldXuHx_WPMD0WNgRiDfidnGz4, timestamp: 2027-01-01T03:50:53.354Z
+lww: {
+    model: $jwtagent_policy_property
+    property: $value_type
+    optional: true
+}
+member: system:model-property

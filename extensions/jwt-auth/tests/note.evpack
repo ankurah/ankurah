@@ -1,0 +1,43 @@
+[Q6XD8GWPjSJiHXSJ6z8gnS7zyW4Yymn0RPpmqr4Bxag]
+nonce: OqnESMS8krKIyNoky6h4VkJZtYP_Vv6Lvd6nYYRHUfM, timestamp: 2027-01-01T03:50:53.503Z
+lww: { label: "note", name: "Note" }, member: system:model
+
+[qEvXC9U1kc8p_FYgplD3VpN5wyqR-9haK8y_42vpZLQ]
+nonce: 1BEdEx39gEJG-L8k2IBZDkNptSBpCLTV8QOYsim5x6M, timestamp: 2027-01-01T03:50:53.503Z
+lww: {
+    name: "owner"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $note
+    target_model: none
+}
+member: system:property
+
+[glggbfohMq1JUf_Y1pQkG7kJ_tO6Aw8xeryxaqJzZEk]
+nonce: KLQ5V74cDELlCeR0mSmgJbojSPwfkdxHogIwGaBXn0U, timestamp: 2027-01-01T03:50:53.503Z
+lww: {
+    model: $note
+    property: $owner
+    optional: false
+}
+member: system:model-property
+
+[VJ5JUdpoIbbBrT_att9JnDnF5rANF-sviEyl_tM3AjI]
+nonce: htgNEDsdba8_-BNmuwz1KVOpZEnwutSWg7RG7x5LFBU, timestamp: 2027-01-01T03:50:53.504Z
+lww: {
+    name: "body"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $note
+    target_model: none
+}
+member: system:property
+
+[kNhi6yOu2p22TRQJfCtdsQQuf2MUvUsuB5e2PP36nic]
+nonce: NCXPuiPMNKvI8YkUPPm5Yg0zwyDJ0l69BKqO3leTpxA, timestamp: 2027-01-01T03:50:53.504Z
+lww: {
+    model: $note
+    property: $body
+    optional: false
+}
+member: system:model-property

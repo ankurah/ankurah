@@ -1,0 +1,23 @@
+[vFrNHQQ1PZdR5G1ejt8p44W3qP5LG-5xCs0_mLFbs5U]
+nonce: qSZ0qnh-AH5F2OoeVvveeFBl3VfsZXcIz1S5BE_EdmI, timestamp: 2027-01-01T03:50:54.486Z
+lww: { label: "document", name: "Document" }, member: system:model
+
+[JR_fEMRJISzd8BVYg8QOnx54HoBmiedoLodWQsmkWHs]
+nonce: V67jJy7zlZLvFivAA7tMFE15PyDvr0te-8Oshon_-vU, timestamp: 2027-01-01T03:50:54.486Z
+lww: {
+    name: "content"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $document
+    target_model: none
+}
+member: system:property
+
+[pPeNKD_QbHQzWeOZOMKg0K_TowGNao8Z4usIXBiWXi4]
+nonce: 3RmUrZqaERVwfxIeI7EXjBN8QwYB6q-5Ny2Fq_pwJSs, timestamp: 2027-01-01T03:50:54.486Z
+lww: {
+    model: $document
+    property: $content
+    optional: false
+}
+member: system:model-property

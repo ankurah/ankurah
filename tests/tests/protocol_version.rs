@@ -37,7 +37,7 @@ fn presence(protocol_version: u32) -> proto::Presence {
 async fn register_peer_refuses_incompatible_version() -> Result<()> {
     let node = Node::new(Arc::new(SledStorageEngine::new_test()?), PermissiveAgent::new());
 
-    for bad_version in [0, proto::PROTOCOL_VERSION + 1] {
+    for bad_version in [0, 1, proto::PROTOCOL_VERSION + 1] {
         let p = presence(bad_version);
         let peer_id = p.node_id;
         let err = node.register_peer(p, Box::new(NullSender(peer_id))).await.expect_err("must refuse");

@@ -1,0 +1,43 @@
+[VkuCgiNrldVJ6_2C8YlWhGLupIi8c0OmfLwvmlLA-tk]
+nonce: eEjlQJ_i5pYYb952sm0HeNdUyrANaLiUTroMJKoOwIw, timestamp: 2027-01-01T03:50:53.289Z
+lww: { label: "flags", name: "Flags" }, member: system:model
+
+[sEoaY-XUDTlWxazyeefKJt2AAooLrpxuE2XL1Byom5Q]
+nonce: zNbKPo1WcHfaWPsBbwS4LONXmZmG5L4STNcInEkkY_g, timestamp: 2027-01-01T03:50:53.289Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $flags
+    target_model: none
+}
+member: system:property
+
+[HpkoA-bhlTeXFGOrfmEVcqBsFB2N_ARZNDe5HrZL2Gk]
+nonce: rq-Dg3rhRH_uQJCqStHAAkEpXmw7d3eFOvqx4GpkZHQ, timestamp: 2027-01-01T03:50:53.289Z
+lww: {
+    model: $flags
+    property: $name
+    optional: false
+}
+member: system:model-property
+
+[4lH8kFfYiLHdKOsmp3OXMo45qX-ANKvuu3snwiQmA3Q]
+nonce: xvRgnSTCnKL0AIq8e_4K_l1iH8NNO8YyUvwriDpFsOU, timestamp: 2027-01-01T03:50:53.289Z
+lww: {
+    name: "value"
+    backend: "lww"
+    value_type: "bool"
+    minted_for: $flags
+    target_model: none
+}
+member: system:property
+
+[T11LC-1SfKqLfAkUrf6WK16W8dbnnLI0YBH863ZP8Y0]
+nonce: BHt7xNXvoBR0bkWyG1PbaYG4iSTtrn5elYRBDm4mofY, timestamp: 2027-01-01T03:50:53.289Z
+lww: {
+    model: $flags
+    property: $value
+    optional: false
+}
+member: system:model-property

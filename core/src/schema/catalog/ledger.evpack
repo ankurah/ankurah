@@ -1,0 +1,23 @@
+[3jbNdIzPhN2grrlVzCPytGPkZDws5MaeDWycvB4wja0]
+nonce: MyzX8Bknd2Dh_NoCnm87W-Wtu37-mxTej-rQQzyjg8Y, timestamp: 2027-01-01T03:50:53.247Z
+lww: { label: "ledger", name: "Ledger" }, member: system:model
+
+[7VTxrHJjsK7_IxTlRdksmp-qNDhvjB8bZYoxTd3vWOc]
+nonce: XlqmzLtORw4GMIsl7490oh_on756YKfNiD32f_byVlI, timestamp: 2027-01-01T03:50:53.247Z
+lww: {
+    name: "title"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $ledger
+    target_model: none
+}
+member: system:property
+
+[40r49urTiX2nuK-q5cT3DS4oVRqufv-R5Oo6XHxIwfs]
+nonce: 5bzAPfsjGE5dFP8yIEeXRakWc6o7usiB_SU8G0VKn3o, timestamp: 2027-01-01T03:50:53.247Z
+lww: {
+    model: $ledger
+    property: $title
+    optional: false
+}
+member: system:model-property

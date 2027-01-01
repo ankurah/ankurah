@@ -81,7 +81,7 @@ impl EntityLiveQuery {
         if self.0.current_version.load(Ordering::Acquire) != version {
             return Ok(());
         }
-        let cached = self.0.cache_policy == CachePolicy::Local && self.0.selection.with(Option::is_none);
+        let cached = self.0.cache_policy == CachePolicy::Local;
         self.0.selection.set_before_notify(Some((selection.clone(), version)), || {
             let has_relay = self.0.context.subscribe_remote_query(self, selection, version)?;
             if cached || !has_relay {

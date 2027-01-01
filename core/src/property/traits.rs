@@ -29,8 +29,6 @@ pub enum PropertyAccessError {
     Uncommitted,
     #[error("entity snapshot is read-only")]
     ReadOnlySnapshot,
-    #[error("field '{field}' of component '{component}' is not resolved under this entity's node epoch")]
-    Unresolved { component: &'static str, field: &'static str },
 }
 impl PartialEq for PropertyAccessError {
     fn eq(&self, other: &Self) -> bool { self.to_string() == other.to_string() }

@@ -1,5 +1,5 @@
 error: duplicate property name 'name' after lowercasing
- --> tests/compile_fail/duplicate_normalized_property.rs:8:9
+ --> tests/compile_fail/duplicate_normalized_property.rs:9:9
   |
-8 |     pub Name: String,
+9 |     pub Name: String,
   |         ^^^^

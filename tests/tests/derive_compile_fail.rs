@@ -4,8 +4,8 @@
 fn derive_model_rejections() {
     let t = trybuild::TestCases::new();
     t.compile_fail("tests/compile_fail/reserved_collection_prefix.rs");
-    t.compile_fail("tests/compile_fail/invalid_explicit_id.rs");
-    t.compile_fail("tests/compile_fail/noncanonical_explicit_id.rs");
+    t.compile_fail("tests/compile_fail/component_id.rs");
+    t.compile_fail("tests/compile_fail/default_mint_missing.rs");
     t.compile_fail("tests/compile_fail/duplicate_normalized_property.rs");
 }
 
@@ -20,5 +20,7 @@ fn a_struct_that_disagrees_with_its_mint_is_refused() {
     t.compile_fail("tests/compile_fail/mint_without_the_property.rs");
     t.compile_fail("tests/compile_fail/mint_with_an_undeclared_property.rs");
     t.compile_fail("tests/compile_fail/mint_other_optionality.rs");
+    t.compile_fail("tests/compile_fail/mint_value_type.rs");
+    t.compile_fail("tests/compile_fail/mint_backend.rs");
     t.compile_fail("tests/compile_fail/mint_edited_by_hand.rs");
 }

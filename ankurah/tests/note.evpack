@@ -1,0 +1,23 @@
+[gL0hQUSshyziwqlCKzbcWbAb2e7CUDRMCL0xLUdFcxA]
+nonce: TH_QF-K9fKdYgm2WOHCy64CV2FAu9AvoXSaUvDEcE5E, timestamp: 2027-01-01T03:50:53.209Z
+lww: { label: "note", name: "Note" }, member: system:model
+
+[vF1aOYsR2oG-fu3dd9REO97W1aWkC7XlVkfl5WTk-1s]
+nonce: _YsRURZ4TsQWBg19TQn9V8e6arJdKrFMmX-APg7ib9Q, timestamp: 2027-01-01T03:50:53.209Z
+lww: {
+    name: "text"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $note
+    target_model: none
+}
+member: system:property
+
+[Nj7FVTyPZkhaiexrVjevKg-Ob1HTaSAbidySl-e-lCg]
+nonce: bZF-xiRt_fKFVloUJulPkrNM-9gJDgvQu8wPw4FK6WQ, timestamp: 2027-01-01T03:50:53.209Z
+lww: {
+    model: $note
+    property: $text
+    optional: false
+}
+member: system:model-property

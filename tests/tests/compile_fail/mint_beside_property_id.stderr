@@ -1,5 +1,5 @@
-error: ../minted/album.evpack gives each property its id, so #[property(id = ...)] cannot stand on a field of this struct
-  --> tests/compile_fail/mint_beside_property_id.rs:10:9
-   |
-10 |     pub title: String,
-   |         ^^^^^
+error: the mint defines property identities and names; remove this attribute
+ --> tests/compile_fail/mint_beside_property_id.rs:9:5
+  |
+9 |     #[property(id = "Z_BdfJV0s3r7RSyUulGg1LrCqWP-tqwLMBklkaXsxvk")]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

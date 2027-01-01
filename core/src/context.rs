@@ -36,11 +36,10 @@ impl Context {
 // Generic methods cannot cross the wasm_bindgen boundary; they live in this
 // plain impl and remain host-and-wasm callable from Rust.
 impl Context {
-    /// Resolve `M`'s identity, registering missing declarations locally or through a durable peer.
-    pub async fn resolve_model_id<M: crate::component::Component>(
-        &self,
-    ) -> Result<proto::ComponentId, crate::schema::registration::RegistrationError> {
-        self.0.schema_resolver().ensure_registered(M::descriptor()).await.map(|(model, _epoch)| model)
+    /// Install this component locally and preflight its policy. The descriptor already has its ID.
+    pub async fn resolve_model_id<M: crate::component::Component>(&self) -> Result<proto::ComponentId, crate::schema::mint::MintError> {
+        self.0.schema_resolver().ensure_installed(&[M::descriptor()]).await?;
+        Ok(M::descriptor().id())
     }
 }
 
@@ -89,15 +88,16 @@ impl Context {
     }
 
     async fn get_views<R: Views>(&self, id: proto::EntityId, cached: bool) -> Result<R, RetrievalError> {
-        self.0.schema_resolver().ensure_components_registered(&R::components()).await?;
+        self.0.schema_resolver().ensure_installed(&R::components()).await?;
         R::views_of(EntityAndContext::new(self.0.get_entity(id, cached).await?, self.clone()))
     }
 
     /// Fetch views for each match. An optional component contributes a view only when present
     /// and adds no membership predicate.
+    /// Plain selections request a durable answer. Use [`FetchArgs`] to allow or require a local read.
     pub async fn fetch<P: Projection>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<FetchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Vec<P::Views>, RetrievalError> {
         self.fetch_views(args).await
     }
@@ -106,48 +106,47 @@ impl Context {
     #[doc(hidden)]
     pub async fn fetch_views<R: Views>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<FetchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Vec<R>, RetrievalError> {
-        let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
-        let args = MatchArgs {
-            selection: self.0.schema_resolver().register_and_resolve(&requested_components::<R>(), args.selection).await?,
-            cache_policy: args.cache_policy,
-        };
-
-        let entities = self.0.fetch_entities(args).await?;
+        let FetchArgs { selection, read_policy } = args.try_into().map_err(|e| e.into())?;
+        let resolver = self.0.schema_resolver();
+        let components = requested_components::<R>();
+        let selection = resolver.resolve_selection(&components, &selection).await?;
+        // Policy preflight may fetch missing data from a peer. Local reads still enforce access checks.
+        if read_policy != ReadPolicy::LocalOnly {
+            resolver.preflight_selection(&components, &selection).await?;
+        }
+        let entities = self.0.fetch_entities(FetchArgs { selection, read_policy }).await?;
 
         entities.into_iter().map(|entity| R::views_of(EntityAndContext::new(entity, self.clone()))).collect()
     }
 
     pub async fn fetch_one<P: Projection>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<FetchArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<Option<P::Views>, RetrievalError> {
         let views = self.fetch::<P>(args).await?;
         Ok(views.into_iter().next())
     }
 
     /// Subscribe to a typed selection. Optional views follow membership changes.
-    /// A named ORDER BY key must come from a component every match has. An invalid sort key or
-    /// undeclared name is refused at once, unless the selection requires a component given by id or one
-    /// the query does not return. Names that need the components' bound identities or the catalog (a bare name two
-    /// components declare, a predicate's qualifier that names no component of the query, a name supplied only by
-    /// MEMBEROF) are checked when the components are bound. A query returning only `Entity` can still
-    /// bind components named by `MEMBEROF(?)`. Property IDs need no catalog entry.
-    /// When registration is needed, initialization failures appear in the query's
-    /// error signal and are returned by `wait_initialized`.
+    /// A named ORDER BY key must come from a component every match has.
+    /// The query checks names in the requested views immediately. Names that depend on
+    /// MEMBEROF or the catalog are resolved after local mint installation, even for an
+    /// `Entity` query with no projected components. Property IDs need no catalog entry.
+    /// Initialization failures appear in the error signal and are returned by `wait_initialized`.
     pub fn query<P: Projection>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<QueryArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<LiveQuery<P::Views>, RetrievalError> {
-        let args: MatchArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
+        let args: QueryArgs<Parsed> = args.try_into().map_err(|e| e.into())?;
         Ok(self.0.clone().query(requested_components::<P::Views>(), args)?.map())
     }
 
     /// Subscribe to changes in entities matching a selection and wait for initialization
     pub async fn query_wait<P: Projection>(
         &self,
-        args: impl TryInto<MatchArgs<Parsed>, Error = impl Into<RetrievalError>>,
+        args: impl TryInto<QueryArgs<Parsed>, Error = impl Into<RetrievalError>>,
     ) -> Result<LiveQuery<P::Views>, RetrievalError> {
         let livequery = self.query::<P>(args)?;
         livequery.wait_initialized().await?;

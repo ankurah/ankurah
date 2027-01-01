@@ -364,7 +364,7 @@ impl<CD: ContextData> SessionSet<CD> {
 
     /// The single credential write paths act as. A write is one
     /// principal's act — the wire enforces the same rule, exactly one
-    /// cdata per CommitTransaction / RegisterSchema request — so a
+    /// cdata per CommitTransaction request — so a
     /// source with zero or several current sessions refuses. Read paths
     /// use every member (the union) instead.
     pub fn write_credential(&self) -> Result<CD, crate::policy::AccessDenied> {

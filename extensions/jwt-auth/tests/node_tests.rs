@@ -289,6 +289,8 @@ async fn test_jwt_check_request_roundtrip() -> anyhow::Result<()> {
     let node2 = Node::new(Arc::new(SledStorageEngine::new_test()?), JwtAgent::new_ephemeral());
 
     agent.set_policy(&node1, &agent.config()).await?;
+    // The authority must have the Post mint to bind its write policy before the first client write.
+    node1.context_async(JwtContext::Root).await?.resolve_model_id::<Post>().await?;
     let _conn = LocalProcessConnection::new(&node1, &node2).await?;
     node2.wait_ready().await.unwrap();
 

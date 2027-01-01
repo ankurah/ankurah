@@ -1,0 +1,23 @@
+[Vhhmzb4eYZDlekCb30KwG4E2IokCS4URTxsZHcTxgeo]
+nonce: wxN-tCQlHrS5puTqPj2iBYzEO7sLbtkCPX0eeUr1b2o, timestamp: 2027-01-01T03:50:53.640Z
+lww: { label: "sharedartist", name: "SharedArtist" }, member: system:model
+
+[xFJMiWgE9yupyjbvC6OczCE58V_ipCV-A2pFfJy27U4]
+nonce: oMh2aBk90HGNE1agxtFshstSWJUgGO7uekIDzlRY8A4, timestamp: 2027-01-01T03:50:53.640Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $sharedartist
+    target_model: none
+}
+member: system:property
+
+[LJKO1Ehu_y-HkYKhb_gDmtBw9mtAZYQvrcnzDXkfJ0s]
+nonce: NvGhQCGNlqCrEs8CPQzX9K3fryYrfhh50-SY2KrUd7E, timestamp: 2027-01-01T03:50:53.640Z
+lww: {
+    model: $sharedartist
+    property: $name
+    optional: false
+}
+member: system:model-property

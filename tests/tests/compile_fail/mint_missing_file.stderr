@@ -1,4 +1,7 @@
-error: #[component(mint = "no_such_mint.evpack")]: there is no file $DIR/tests/compile_fail/no_such_mint.evpack
+error: cannot load mint "no_such_mint.evpack" for Album: no file at $DIR/tests/compile_fail/no_such_mint.evpack
+       Minting creates new component and property IDs.
+       To create a new mint, replace the placeholders and run:
+         evpack mint --label '<label>' --name Album --property 'title:lww:string' --out '$DIR/tests/compile_fail/no_such_mint.evpack'
  --> tests/compile_fail/mint_missing_file.rs:7:12
   |
 7 | pub struct Album {

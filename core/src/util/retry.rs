@@ -8,7 +8,7 @@ macro_rules! retry_on {
                 Err($error) => {
                     attempts += 1;
                     if attempts == 32 {
-                        break Err($crate::error::MutationError::TOCTOUAttemptsExhausted);
+                        break Err($crate::error::MutationError::TOCTOUAttemptsExhausted.into());
                     }
                 }
                 result => break result,

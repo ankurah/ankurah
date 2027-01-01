@@ -8,6 +8,7 @@ mod common;
 use std::sync::Arc;
 
 #[derive(Component, Debug, Serialize, Deserialize)] // This line now uses the Component derive macro
+#[component(mint = "repeatable_read_album.evpack")]
 pub struct Album {
     // DECISION: The model always contains projected types, which will initally be just the native types.
     // We will leave the door open to backend specific projected newtypes in the future, but we will not have the active value types in the model.

@@ -4,7 +4,7 @@ use ulid::Ulid;
 
 use crate::{
     auth::Attested, clock::Clock, data::Event, id::EntityId, subscription::QueryId, transaction::TransactionId, EntityState, EventFragment,
-    EventId, RegisterModel, RegisteredModel, StateFragment,
+    EventId, StateFragment,
 };
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize, Hash, Default)]
@@ -118,39 +118,12 @@ pub struct EntityDelta {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum NodeRequestBody {
     // Request that the Events to be committed on the remote node
-    CommitTransaction {
-        id: TransactionId,
-        events: Vec<Attested<Event>>,
-    },
+    CommitTransaction { id: TransactionId, events: Vec<Attested<Event>> },
     // Request entities by identity, distinguishing missing from denied reads.
-    Get {
-        ids: Vec<EntityId>,
-    },
-    GetEvents {
-        event_ids: Vec<EventId>,
-    },
-    Fetch {
-        selection: ast::Selection<ast::Resolved>,
-        known_matches: Vec<KnownEntity>,
-    },
-    SubscribeQuery {
-        query_id: QueryId,
-        selection: ast::Selection<ast::Resolved>,
-        version: u32,
-        known_matches: Vec<KnownEntity>,
-    },
-    /// Register one model's schema: an UPSERT the durable node
-    /// executes under a process-local mutex. Carries everything the durable
-    /// side needs: the receiver policy-checks, looks each definition up by
-    /// its lookup key, allocates a fresh EntityId on miss, emits ordinary
-    /// events, persists, and responds with
-    /// [`NodeResponseBody::SchemaRegistered`] carrying the resolved
-    /// definition. Idempotent as an upsert: a repeat registration finds
-    /// every key, emits zero events, and returns the same ids. The catalog
-    /// collections are not writable any other way.
-    RegisterSchema {
-        model: RegisterModel,
-    },
+    Get { ids: Vec<EntityId> },
+    GetEvents { event_ids: Vec<EventId> },
+    Fetch { selection: ast::Selection<ast::Resolved>, known_matches: Vec<KnownEntity> },
+    SubscribeQuery { query_id: QueryId, selection: ast::Selection<ast::Resolved>, version: u32, known_matches: Vec<KnownEntity> },
 }
 
 /// A response from one node to another
@@ -175,10 +148,6 @@ pub enum NodeResponseBody {
     QuerySubscribed {
         query_id: QueryId,
         deltas: Vec<EntityDelta>,
-    },
-    /// The resolved schema, with build ids echoed for descriptor binding.
-    SchemaRegistered {
-        model: RegisteredModel,
     },
     Success,
     Error(String),
@@ -262,9 +231,6 @@ impl std::fmt::Display for NodeRequestBody {
             NodeRequestBody::SubscribeQuery { query_id, selection: query, version, known_matches } => {
                 write!(f, "Subscribe {query_id} {query} v{version} known:{}", known_matches.len())
             }
-            NodeRequestBody::RegisterSchema { model } => {
-                write!(f, "RegisterSchema {} properties:{}", model.label, model.properties.len())
-            }
         }
     }
 }
@@ -282,9 +248,6 @@ impl std::fmt::Display for NodeResponseBody {
                 write!(f, "GetEvents [{}]", events.iter().map(|e| e.payload.to_string()).collect::<Vec<_>>().join(", "))
             }
             NodeResponseBody::QuerySubscribed { query_id, deltas: initial } => write!(f, "Subscribed {query_id} initial:{}", initial.len()),
-            NodeResponseBody::SchemaRegistered { model } => {
-                write!(f, "SchemaRegistered {} properties:{}", model.label, model.properties.len())
-            }
             NodeResponseBody::Success => write!(f, "Success"),
             NodeResponseBody::Error(e) => write!(f, "Error: {e}"),
         }

@@ -42,6 +42,15 @@ async fn typed_queries_reuse_bound_policy_and_preflight_other_referenced_compone
     let selection = "MEMBEROF(?) AND year > '1990'";
 
     agent.forget();
+    let local = ankurah::FetchArgs::local_only(ankurah::selection!("true"));
+    assert!(ctx.fetch::<Album>(local).await?.is_empty(), "local reads must still apply the policy filter");
+    assert!(agent.preflights().is_empty());
+
+    // Local installation alone does not prepare policy for the next live query.
+    assert_eq!(ctx.query_wait::<Album>("true").await?.ids().len(), 2);
+    assert_eq!(agent.preflights(), [album]);
+
+    agent.forget();
     let albums = ctx.fetch::<Album>((selection, Album)).await?;
     assert_eq!(albums.len(), 1);
     assert_eq!(agent.preflights(), [album]);
@@ -56,9 +65,9 @@ async fn typed_queries_reuse_bound_policy_and_preflight_other_referenced_compone
     // Even a negated membership references a component whose policy must be loaded.
     agent.forget();
     assert_eq!(ctx.fetch::<Album>(("NOT MEMBEROF(?)", pet)).await?.len(), 2);
-    assert_eq!(agent.preflights(), [album, pet]);
+    assert_eq!(BTreeSet::from_iter(agent.preflights()), BTreeSet::from([album, pet]));
 
-    // Registration and selection can both preflight a component named by the predicate.
+    // The predicate alone can reference a component that needs policy.
     agent.forget();
     assert_eq!(ctx.fetch::<Entity>(("MEMBEROF(?)", Album)).await?.len(), 2);
     assert_eq!(BTreeSet::from_iter(agent.preflights()), BTreeSet::from([album]));
@@ -92,6 +101,8 @@ impl PreflightAgent {
 #[async_trait::async_trait]
 impl PolicyAgent for PreflightAgent {
     type ContextData = &'static DefaultContext;
+
+    fn policy_loaded(&self, model: ComponentId) -> bool { self.0.lock().unwrap().contains(&model) }
 
     async fn preflight<SE: StorageEngine + Send + Sync + 'static>(
         &self,

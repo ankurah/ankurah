@@ -78,7 +78,7 @@ impl Transaction {
     /// Get the views from this transaction or fetch the entity through its context. Requires only read permission.
     #[cfg(feature = "stream")]
     pub(crate) async fn get_views<T: Components>(&self, id: EntityId) -> Result<T::Views, RetrievalError> {
-        self.dyncontext.schema_resolver().ensure_components_registered(&T::descriptors()).await?;
+        self.dyncontext.schema_resolver().ensure_installed(&T::descriptors()).await?;
         T::views(&self.get_entity(&id).await?, &self.context())
     }
 
@@ -105,49 +105,44 @@ impl Transaction {
         components: &C,
         build: impl FnOnce(&LocalTrxEntity) -> Result<R, RetrievalError>,
     ) -> Result<R, MutationError> {
-        let (models, _, epoch) = self.resolve_components::<C>().await?;
+        let (models, _) = self.resolve_components::<C>().await?;
+        let epoch = self.dyncontext.node_epoch();
         let entity = LocalTrxEntity::new(proto::AuthorId::Unknown, epoch, self.alive.clone());
-        components.initialize_new(&entity, &models, epoch)?;
+        components.initialize_new(&entity, &models)?;
         self.dyncontext.check_write(&entity.read())?;
         let result = build(&entity)?;
         self.add_entity(entity);
         Ok(result)
     }
 
-    /// Register components as needed and resolve their component and property IDs for a single epoch.
-    /// Reject duplicate component or property IDs before initializing any fields.
-    async fn resolve_components<T: Components>(&self) -> Result<(Vec<ComponentId>, BTreeSet<PropertyId>, NodeEpoch), MutationError> {
-        use crate::schema::StructPropertyExt;
-
+    /// Install local mints and reject duplicate components or fields before writing.
+    async fn resolve_components<T: Components>(&self) -> Result<(Vec<ComponentId>, BTreeSet<PropertyId>), MutationError> {
+        let descriptors = T::descriptors();
+        self.dyncontext.schema_resolver().ensure_installed(&descriptors).await?;
         let mut models = Vec::new();
         let mut properties = BTreeSet::new();
-        let mut epoch = None;
-        for descriptor in T::descriptors() {
-            let (model, model_epoch) = self.dyncontext.schema_resolver().ensure_registered(descriptor).await?;
+        for descriptor in descriptors {
+            let model = descriptor.id();
             if models.contains(&model) {
                 return Err(MutationError::DuplicateComponent(model));
             }
             // A backend initializer may append rather than replace. Do not initialize a shared fact twice.
             for field in descriptor.properties {
-                let property = field.resolved_id(model_epoch)?;
-                if !properties.insert(property.clone()) {
-                    return Err(MutationError::SharedProperty(property));
+                if !properties.insert(field.id) {
+                    return Err(MutationError::SharedProperty(field.id));
                 }
-            }
-            if epoch.replace(model_epoch).is_some_and(|epoch| epoch != model_epoch) {
-                return Err(MutationError::ForeignEntity);
             }
             models.push(model);
         }
-        Ok((models, properties, epoch.expect("component sets are nonempty")))
+        Ok((models, properties))
     }
 
     pub(crate) async fn add_components<C: Components>(&self, entity: &LocalTrxEntity, components: &C) -> Result<(), MutationError> {
         if !entity.belongs_to(self) {
             return Err(MutationError::ForeignEntity);
         }
-        let (models, properties, epoch) = self.resolve_components::<C>().await?;
-        if entity.node_epoch() != epoch {
+        let (models, properties) = self.resolve_components::<C>().await?;
+        if entity.node_epoch() != self.dyncontext.node_epoch() {
             return Err(MutationError::ForeignEntity);
         }
         let source = entity.read();
@@ -165,7 +160,7 @@ impl Transaction {
                     return Err(MutationError::SharedProperty(property));
                 }
             }
-            components.initialize_fields(entity, epoch)?;
+            components.initialize_fields(entity)?;
             entity.stage_memberships(&models)?;
         }
         entity.notify_changed();
@@ -174,17 +169,16 @@ impl Transaction {
 
     fn get_trx_entity(&self, id: &EntityId) -> Option<&LocalTrxEntity> { self.entities.iter().find(|e| e.assigned_id() == Some(*id)) }
 
-    /// Retrieve an entity for editing, registering the model locally or remotely if needed.
+    /// Retrieve an entity for editing, installing its mint if needed.
     /// Reuses this transaction's existing snapshot when present.
     pub async fn get<'rec, 'trx: 'rec, M: Model>(&'trx self, id: &EntityId) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {
         if let Some(schema) = M::component() {
-            self.dyncontext.schema_resolver().ensure_registered(schema).await?;
+            self.dyncontext.schema_resolver().ensure_installed(&[schema]).await?;
         }
         self.edit::<M>(&self.get_entity(id).await?)
     }
 
-    /// Edit a committed entity or this transaction's own pending View using local model bindings.
-    /// Fails if registration is needed.
+    /// Edit a committed entity or this transaction's own pending View.
     /// Reuses this transaction's existing snapshot when present.
     /// Local edits may outlive node halt; committing them cannot.
     pub fn edit<'rec, 'trx: 'rec, M: Model>(&'trx self, source: &Entity) -> Result<MutableBorrow<'rec, M::Mutable>, RetrievalError> {

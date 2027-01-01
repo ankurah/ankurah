@@ -76,6 +76,16 @@ impl PeerSender for GatedSender {
     fn cloned(&self) -> Box<dyn PeerSender> { Box::new(self.clone()) }
 }
 
+/// A peer can send catalog rows in the initial subscription response or a later update.
+#[allow(dead_code)]
+pub fn is_query_delivery(message: &proto::NodeMessage) -> bool {
+    matches!(
+        message,
+        proto::NodeMessage::Update { .. }
+            | proto::NodeMessage::Response(proto::NodeResponse { body: proto::NodeResponseBody::QuerySubscribed { .. }, .. })
+    )
+}
+
 /// Handle for holding/releasing messages the gated side would otherwise deliver.
 #[derive(Clone)]
 pub struct MessageGate {
@@ -696,19 +706,8 @@ pub async fn start_test_server() -> anyhow::Result<(Node<SledStorageEngine, Perm
     Err(anyhow::anyhow!("Failed to start test server after {} attempts. Last error: {:?}", MAX_PORT_RETRIES, last_error))
 }
 
-/// The durable identity `name` resolved to on `node`: the descriptor-cell
-/// read under the node's current epoch. Forging tests use this so raw
-/// operations they write land under the identity typed accessors read back.
+/// Forged operations use the same property ID as typed accessors.
 #[allow(dead_code)]
-pub fn resolved_prop<SE, PA>(
-    node: &ankurah::Node<SE, PA>,
-    schema: &'static ankurah::core::schema::ComponentStructDescriptor,
-    name: &str,
-) -> ankurah::proto::PropertyId
-where
-    SE: ankurah::storage::StorageEngine + Send + Sync + 'static,
-    PA: ankurah::policy::PolicyAgent + Send + Sync + 'static,
-{
-    let epoch = node.epoch();
-    schema.field_by_name(name).expect("a compiled field").resolved.get(epoch).expect("field resolved under the current epoch")
+pub fn resolved_prop(schema: &ankurah::core::schema::ComponentStructDescriptor, name: &str) -> ankurah::proto::PropertyId {
+    schema.field_by_name(name).expect("a compiled field").id
 }

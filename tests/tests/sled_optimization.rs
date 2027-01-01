@@ -74,7 +74,7 @@ async fn test_id_range_optimization_integration() -> Result<()> {
     }
 
     // Test 3: ORDER BY name (should require in-memory sorting, no optimization)
-    let name_path: PropertyPath = common::resolved_prop(&node, TestEntity::descriptor(), "name").into();
+    let name_path: PropertyPath = common::resolved_prop(TestEntity::descriptor(), "name").into();
     let selection_name = Selection {
         predicate: Predicate::True,
         order_by: Some(vec![OrderByItem { path: name_path, direction: OrderDirection::Asc }]),
@@ -174,9 +174,9 @@ async fn test_negated_residual_is_filtered_before_limit() -> Result<()> {
             &parsed,
             &|path| {
                 let ankql::ast::PathExpr::Named { steps, .. } = path else { unreachable!("parsed text names its properties") };
-                common::resolved_prop(&node, TestEntity::descriptor(), &steps[0]).into()
+                common::resolved_prop(TestEntity::descriptor(), &steps[0]).into()
             },
-            &|model| *model.as_id().expect("model ID in storage fixture"),
+            &|model| model.as_id().expect("model ID in storage fixture"),
         )
         .and_member_of(model_id);
         // Read storage directly so subsequent core filtering cannot hide an incorrect result.

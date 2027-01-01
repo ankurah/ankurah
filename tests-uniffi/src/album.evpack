@@ -1,0 +1,103 @@
+[fqMATszxVgxrvUAS71fORgCWxaFE9PELdF5jd_TWeig]
+nonce: RHpMC8W-bDxc9kI3WyXZW3o6caYaY55wu8uX0mT4_Y8, timestamp: 2027-01-01T03:50:53.831Z
+lww: { label: "album", name: "Album" }, member: system:model
+
+[JYvFGzhMs0QLdoPl_4tXBGMjT7ntEB7RNhKKrX23GSA]
+nonce: KGESlj9Ka9zFnvtqFojMaJ1e1Q_fChgqUAs8qhnscJs, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $album
+    target_model: none
+}
+member: system:property
+
+[kt-AqZS6ADSGOjcFlT7Wwvbt15IjNdv0fRfsydc_JNk]
+nonce: CA_bbdZCk15FFh7V44xun8tuTZzyMJ4bQuuvcKLJixA, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    model: $album
+    property: $name
+    optional: false
+}
+member: system:model-property
+
+[QjGuxW9J39RzUkyYKwiLT3B6fBCAkHYlGhzi5BmGx9I]
+nonce: MXiBozw7UAWasZKgOx936_Ybb_QpZ0Z6ZyNq8AinbjE, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    name: "artist"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $album
+    target_model: none
+}
+member: system:property
+
+[vwCsuwisJIYotzLWxIK1b6OJlA0I6i5sfrfTPC0wd8Y]
+nonce: Dl1sQpfFyHXuEfBDeDxuumnmxJ5joATkUEoa9q1xVC8, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    model: $album
+    property: $artist
+    optional: false
+}
+member: system:model-property
+
+[0k4Z2wk0j2OXpVRbLdg0G2ZLVZ7COkiBgVdO7Qm9sDM]
+nonce: p_NOcNqgpy17vKM0FVDh1gDBRZShOg2YiY7Bn3p3a7Y, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    name: "producer"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $album
+    target_model: none
+}
+member: system:property
+
+[6X1zqr6Br4YwdKQAyULz4VhRYm1bnu6Bk8eqAKjI_Xo]
+nonce: 3WKpR2XpwMiOKItEX9FlfgSFaK0Oyy0kiXWnKAuFAGs, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    model: $album
+    property: $producer
+    optional: true
+}
+member: system:model-property
+
+[q-Q8eWe9EEjvVSPArtORfshMMz4_UkCOlcf1hrC0xvA]
+nonce: m6nWVwL70i93eZRPcbRrpsIWjyaKgk6l5G5mj9pdRpE, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    name: "label"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $album
+    target_model: none
+}
+member: system:property
+
+[WCTdbw-rPRz7XI-ogjIOO3fa0W-O7dkdyYhHU5CoSAQ]
+nonce: FvhwWFiImHxoi619MReCw9X-9HcqAm4obwLlZrkx7Ek, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    model: $album
+    property: $label
+    optional: false
+}
+member: system:model-property
+
+[OjtVWICw009xRAo-zrfpczHCBDp9DqDfg-m4NO1JlVc]
+nonce: VL_QTyUPG4QHmlhrw7G0y5W1XMOYYxXw-zLaD_twEcw, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    name: "distributor"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $album
+    target_model: none
+}
+member: system:property
+
+[xdYb0q0ak-VViAjNtvkKxCdVUHqhkhXN63Pybzg88GM]
+nonce: eN4qhCFNbXTn9Sp_Z4G2pvQQMeGoNf-gPmlylafOGlY, timestamp: 2027-01-01T03:50:53.831Z
+lww: {
+    model: $album
+    property: $distributor
+    optional: true
+}
+member: system:model-property

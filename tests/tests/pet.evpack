@@ -1,0 +1,43 @@
+[5Z6665QoeYP2XwkYUCTPcR1fW3EOTJgaBYhU6k_SAAA]
+nonce: w8F3NnktdFFwJRzniJ3YnM6FdFH2Q8cGE5NdNL901oc, timestamp: 2027-01-01T03:50:53.072Z
+lww: { label: "pet", name: "Pet" }, member: system:model
+
+[C_KB_v6tOZ795ig3xTckPlQ1h7yxYb9dbYtzZA4Rp4I]
+nonce: YsE-7M5dI92A5vky45PRVbdh_4djg2De2cQiSkczNPc, timestamp: 2027-01-01T03:50:53.073Z
+lww: {
+    name: "name"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $pet
+    target_model: none
+}
+member: system:property
+
+[ALBWCT7vrJ3DfG5-6v-7hIEqfJuKOA75snymUym6iEM]
+nonce: 6oV6YSYeK2VL6s4gpaaBu-_g91_9epY0WXACbHIVsGg, timestamp: 2027-01-01T03:50:53.073Z
+lww: {
+    model: $pet
+    property: $name
+    optional: false
+}
+member: system:model-property
+
+[mPf2MmmkwAEBBfGyvjaz4WZ2FEDI9U7J7KK5gva6LgM]
+nonce: kC43v2WVTnVANOuT7Hic4Gmh8620mNSVUr1c9E3qFC4, timestamp: 2027-01-01T03:50:53.073Z
+lww: {
+    name: "age"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $pet
+    target_model: none
+}
+member: system:property
+
+[9gQUTau3cz4sUmj0ikzlqlzKqa9d4Wz_y_onsb7PZ2s]
+nonce: BrFHOm_X5wfMj0ZrJjF6e1zx1aIZ5OorvtPuzPtZFD0, timestamp: 2027-01-01T03:50:53.073Z
+lww: {
+    model: $pet
+    property: $age
+    optional: false
+}
+member: system:model-property

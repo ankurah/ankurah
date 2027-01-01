@@ -1,5 +1,13 @@
 Derive a component from a Rust struct.
 
+Every Component requires a mint file. The derive looks beside the
+Rust source for the struct name in snake case with an `.evpack` extension.
+For example, `ApplicationSeed` uses `application_seed.evpack`. Set
+`#[component(mint = "seeds/app.evpack")]` to override the path.
+The mint supplies the component label, component ID and property IDs.
+Compilation fails if the mint is missing or disagrees with a field's name,
+optionality, or value type. With Core enabled, the storage backend must also match.
+
 With the default `ankurah` features, `#[derive(Component)]` on `Artist` generates three types.
 
 - The `core` feature adds `ArtistView` and `ArtistMut` for queries and transactions.
@@ -17,8 +25,7 @@ With Core enabled, the derive also generates a constant named `Artist` for use i
 your own value. You can still pass the resolved `ComponentId` to `MEMBEROF`.
 
 Every component implements `BaseComponent`, even with both features disabled.
-A stream gets its component and property IDs from a mint, explicit ID
-attributes or runtime `Bindings`. Use `#[component(must_understand)]` to require typed readers
+Use `#[component(must_understand)]` to require typed readers
 to include this component whenever the entity has it.
 
 Applications import the derive from `ankurah`. Internal crates can set

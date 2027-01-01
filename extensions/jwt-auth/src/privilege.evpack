@@ -1,0 +1,23 @@
+[pKy-N9EGeuSqOJPcIx9MypLoy-A197FKtmFSBjNAGMk]
+nonce: nXyx4RPQqRF-SFFw8l-1-uk0ZkIq8j9W3VtEHNo9V5E, timestamp: 2027-01-01T03:50:53.321Z
+lww: { label: "jwtagent_privilege", name: "Privilege" }, member: system:model
+
+[XImowQHCrd1UEkhe3EFTLD8pQqPX5VM85u6867G5nZE]
+nonce: FAWjix3AAahCN7DyJ2nDnOkI5mxHaDXxO2GiFNgcZiI, timestamp: 2027-01-01T03:50:53.321Z
+lww: {
+    name: "name"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $jwtagent_privilege
+    target_model: none
+}
+member: system:property
+
+[IWDUHE4QZO8kGeX5sKj6wx3ItgIk-lhrdyl3pwT0dsE]
+nonce: 3eKaHvAcsIuvcsyKpDYJrsYLKUefJ38tUajHUH_fdZQ, timestamp: 2027-01-01T03:50:53.321Z
+lww: {
+    model: $jwtagent_privilege
+    property: $name
+    optional: false
+}
+member: system:model-property

@@ -34,7 +34,7 @@ async fn catalog_get_cannot_relabel_a_nonresident_private_entity() -> anyhow::Re
             id
         };
         assert!(matches!(context.get::<SysModelRow>(private_id).await, Err(RetrievalError::MissingComponent { .. })));
-        let ComponentId::EntityId(model_id) = Private::descriptor().resolved.get(node.epoch()).unwrap() else { unreachable!("user model") };
+        let ComponentId::EntityId(model_id) = Private::descriptor().id() else { unreachable!("user model") };
         assert_eq!(context.get::<SysModelRow>(model_id).await?.name()?, "Private");
     }
     engine.db.close().await;

@@ -1,13 +1,11 @@
 //! Inputs to a writer insertion.
-use crate::{Bindings, ComponentTuple, EntityId, Error, IntoComponentTuple};
+use crate::{ComponentTuple, EntityId, Error, IntoComponentTuple};
 
 /// One entity's identity and the components to include in the stream.
 pub struct Insert<C: ComponentTuple> {
     /// A missing ID gives the entity a new anonymous slot.
     pub id: Option<EntityId>,
     pub components: C,
-    /// IDs resolved by the source of a view.
-    pub bindings: Option<Bindings>,
 }
 
 /// An input to [`Writer::insert`](crate::Writer::insert) or [`Writer::insert_entry_point`](crate::Writer::insert_entry_point).
@@ -72,13 +70,13 @@ where Borrowed<&'a V>: IntoEntity<K>
 impl<C: ComponentTuple, T: IntoComponentTuple<C>> IntoEntity<Anonymous<C>> for T {
     type Components = C;
     type Error = Error;
-    fn into_entity(self) -> Result<Insert<C>, Error> { Ok(Insert { id: None, components: self.into_tuple(), bindings: None }) }
+    fn into_entity(self) -> Result<Insert<C>, Error> { Ok(Insert { id: None, components: self.into_tuple() }) }
 }
 
 impl<C: ComponentTuple, T: IntoComponentTuple<C>> IntoEntity<Identified<C>> for (EntityId, T) {
     type Components = C;
     type Error = Error;
-    fn into_entity(self) -> Result<Insert<C>, Error> { Ok(Insert { id: Some(self.0), components: self.1.into_tuple(), bindings: None }) }
+    fn into_entity(self) -> Result<Insert<C>, Error> { Ok(Insert { id: Some(self.0), components: self.1.into_tuple() }) }
 }
 
 impl<C: ComponentTuple> IntoEntity<Self> for Insert<C> {

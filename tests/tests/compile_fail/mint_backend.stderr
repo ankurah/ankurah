@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: ../minted/album.evpack requires backend `lww` for property `title`
+ --> tests/compile_fail/mint_backend.rs:7:5
+  |
+7 |     title: String,
+  |     ^^^^^ evaluation of `__ankurah_derive_impl_album::_` failed here

@@ -1,6 +1,5 @@
 mod common;
-use ankurah::core::node::MatchArgs;
-use ankurah::signals::Peek;
+use ankurah::core::node::QueryArgs;
 use ankurah::Context;
 use ankurah::{policy::DEFAULT_CONTEXT, Node, PermissiveAgent};
 use ankurah_storage_sled::SledStorageEngine;
@@ -9,24 +8,24 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(ankurah::Component, serde::Serialize, serde::Deserialize)]
+#[component(mint = "weak_node_livequery_pet.evpack")]
 pub struct Pet {
     pub name: String,
 }
 
 #[tokio::test]
-async fn pending_resolution_releases_node_and_storage() -> Result<()> {
+async fn offline_query_releases_node_and_storage() -> Result<()> {
     for weak in [true, false] {
         let engine = Arc::new(SledStorageEngine::new_test()?);
         let node = Node::new(engine.clone(), PermissiveAgent::new());
         let weak_node = node.weak();
-        let args: MatchArgs<ankql::ast::Parsed> = "true".try_into()?;
+        let args: QueryArgs<ankql::ast::Parsed> = "true".try_into()?;
         let query = if weak {
             Context::new_weak(&node, DEFAULT_CONTEXT).query::<Pet>(args)?
         } else {
             Context::new(node.clone(), DEFAULT_CONTEXT).query::<Pet>(args)?
         };
-        tokio::task::yield_now().await;
-        assert!(query.selection().peek().is_none(), "resolution waits for catalog synchronization");
+        tokio::time::timeout(Duration::from_secs(5), query.wait_initialized()).await??;
 
         drop(node);
         if weak {
@@ -36,7 +35,7 @@ async fn pending_resolution_releases_node_and_storage() -> Result<()> {
                 }
             })
             .await
-            .expect("pending resolution must not keep a weak query's node alive");
+            .expect("local installation must not keep a weak query's node alive");
         } else {
             assert!(weak_node.upgrade().is_some(), "a strong query still owns its node");
         }
@@ -47,7 +46,7 @@ async fn pending_resolution_releases_node_and_storage() -> Result<()> {
             }
         })
         .await
-        .expect("dropping a pending query must release its wait and storage");
+        .expect("dropping an offline query must release storage");
     }
     Ok(())
 }
@@ -60,7 +59,7 @@ async fn test_weak_node_livequery_does_not_keep_node_alive() -> Result<()> {
     node.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<Pet>().await?;
 
     // Create a LiveQuery with a weak node binding
-    let args: MatchArgs<ankql::ast::Parsed> = "true".try_into()?;
+    let args: QueryArgs<ankql::ast::Parsed> = "true".try_into()?;
     let weak_lq = Context::new_weak(&node, DEFAULT_CONTEXT).query::<Pet>(args)?;
 
     // Get the query_id before dropping the node
@@ -81,7 +80,7 @@ async fn test_weak_node_livequery_does_not_keep_node_alive() -> Result<()> {
     node2.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<Pet>().await?;
     let weak_node = node2.weak();
 
-    let args2: MatchArgs<ankql::ast::Parsed> = "true".try_into()?;
+    let args2: QueryArgs<ankql::ast::Parsed> = "true".try_into()?;
     let weak_lq2 = Context::new_weak(&node2, DEFAULT_CONTEXT).query::<Pet>(args2)?;
 
     // Node should be alive while we hold it
@@ -104,7 +103,7 @@ async fn test_entity_livequery_keeps_node_alive() -> Result<()> {
     node.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<Pet>().await?;
 
     // Create a regular EntityLiveQuery
-    let args: MatchArgs<ankql::ast::Parsed> = "true".try_into()?;
+    let args: QueryArgs<ankql::ast::Parsed> = "true".try_into()?;
     let lq = Context::new(node.clone(), DEFAULT_CONTEXT).query::<Pet>(args)?;
 
     // Get weak ref to test node liveness

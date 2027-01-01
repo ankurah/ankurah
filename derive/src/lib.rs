@@ -70,21 +70,20 @@ fn expand_component(input: TokenStream, facade: Option<Features>) -> TokenStream
     let input = parse_macro_input!(input as DeriveInput);
 
     // Parse the model description
-    let desc = match component::description::ComponentDescription::parse(&input, facade) {
-        Ok(model) => model,
+    let desc =
+        match component::description::ComponentDescription::parse(&input, facade, proc_macro::Span::call_site().local_file().as_deref()) {
+            Ok(model) => model,
+            Err(e) => return e.to_compile_error().into(),
+        };
+
+    // Report schema errors before generating the views and accessors.
+    let mut implementations = match component::schema::schema_impl(&desc) {
+        Ok(schema) => schema,
         Err(e) => return e.to_compile_error().into(),
     };
 
-    // Validate schema-affecting attributes early (reserved collection
-    // prefix, explicit-id shape) so a bad model
-    // yields ONE actionable diagnostic instead of a cascade of downstream
-    // trait-bound errors from the other generated impls.
-    if let Err(e) = component::schema::validate_schema_attrs(&desc) {
-        return e.to_compile_error().into();
-    }
-
     let hygiene_module = quote::format_ident!("__ankurah_derive_impl_{}", to_snake_case(&desc.name().to_string()));
-    let mut implementations = component::component::component_impl(&desc);
+    implementations.extend(component::component::component_impl(&desc));
     if let Some(core) = desc.core_path() {
         implementations.extend(component::view::view_impl(&desc, core));
         implementations.extend(component::mutable::mutable_impl(&desc, core));

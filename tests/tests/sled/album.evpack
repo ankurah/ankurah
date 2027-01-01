@@ -1,0 +1,43 @@
+[hw2CEhCbarBgtK51L1WW0-OB5YqAy2BfNVq8dC5EjcE]
+nonce: weQJiMAz4uM7vkH2uDMy4SEE6r7sZb9bthsaChub4UI, timestamp: 2027-01-01T03:50:54.249Z
+lww: { label: "album", name: "Album" }, member: system:model
+
+[0kJb0Pv3RX5mtakzdF7Ui_p6xmDbfhU140Ed8zPDqBg]
+nonce: vC08N2MaEJ_TvLmmG2fSlhRTd3ucKMP5T1C-UwuTq5Y, timestamp: 2027-01-01T03:50:54.250Z
+lww: {
+    name: "name"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $album
+    target_model: none
+}
+member: system:property
+
+[O29f-ADgObeSqoeaDHNObTuY86Vq9nrDVDXA41XgB4Y]
+nonce: Y16POZVbW60RauKNj3RpggHvndFwuPb6ChfFRf3t-Sg, timestamp: 2027-01-01T03:50:54.250Z
+lww: {
+    model: $album
+    property: $name
+    optional: false
+}
+member: system:model-property
+
+[3w7pf92qz5JEZBcsTRoCLV3mqAwnQrPve7B2am_Pht0]
+nonce: P6G-GRopswbIKJbnRUzR4p4rqupWQ0x-GpoRS1CJkn4, timestamp: 2027-01-01T03:50:54.250Z
+lww: {
+    name: "year"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $album
+    target_model: none
+}
+member: system:property
+
+[ZER0A12GV5DeHkjJ_6btcnVjRcKURq1NRQbuBFuxWl8]
+nonce: 4jbmc5WsYXtcSrngpwTrvDMR2AD0K2vODPi3HNw2ams, timestamp: 2027-01-01T03:50:54.250Z
+lww: {
+    model: $album
+    property: $year
+    optional: false
+}
+member: system:model-property

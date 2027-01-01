@@ -2,12 +2,11 @@
 mod by_id_tests;
 mod install;
 mod model;
-pub(crate) mod register;
 pub mod resolver;
 pub use model::*;
 use resolver::ModelResolutionError;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use ankql::ast::{Parsed, Predicate, Resolved, Selection};
@@ -23,18 +22,18 @@ use crate::{
     context::Context,
     error::{CatalogStartError, MutationError, NodeDropped, RetrievalError},
     livequery::{EntityLiveQuery, LiveQuery},
-    node::{CachePolicy, MatchArgs, WeakNode},
+    node::{CachePolicy, QueryArgs, WeakNode},
     policy::PolicyAgent,
     resultset::{member_view, EntityResultSet},
-    schema::NodeEpoch,
+    schema::ComponentStructDescriptor,
     session::SessionSet,
     storage::StorageEngine,
     value::ValueType,
     BaseComponent,
 };
 
-const CACHED_TRUE: MatchArgs<Parsed> =
-    MatchArgs { selection: Selection { predicate: Predicate::True, order_by: None, limit: None }, cache_policy: CachePolicy::Local };
+const CACHED_TRUE: QueryArgs<Parsed> =
+    QueryArgs { selection: Selection { predicate: Predicate::True, order_by: None, limit: None }, cache_policy: CachePolicy::Local };
 
 #[derive(Clone, Copy)]
 enum NameSlot {
@@ -77,13 +76,11 @@ pub struct CatalogManager {
     entities: OnceLock<CatalogEntities>,
     index: OnceLock<Calculated<CatalogIndex>>,
     ready: Mut<bool>,
-    local_ready: Mut<bool>,
     /// Each descriptor's mint must be checked on this node, even if two
     /// versions of the same component share an ID.
-    installed_mints: RwLock<HashSet<[u8; 16]>>,
-    /// Hold declaration lookup through commit so concurrent registrations reuse identities
-    /// rather than both seeing a missing declaration and allocating different IDs.
-    pub(crate) allocator: tokio::sync::Mutex<()>,
+    installed_mints: RwLock<BTreeSet<&'static ComponentStructDescriptor>>,
+    /// Serialize mint installation with other catalog imports.
+    pub(crate) installation: tokio::sync::Mutex<()>,
 }
 
 impl Default for CatalogManager {
@@ -92,9 +89,8 @@ impl Default for CatalogManager {
             entities: OnceLock::new(),
             index: OnceLock::new(),
             ready: Mut::new(false),
-            local_ready: Mut::new(false),
             installed_mints: RwLock::default(),
-            allocator: tokio::sync::Mutex::new(()),
+            installation: tokio::sync::Mutex::new(()),
         }
     }
 }
@@ -120,15 +116,6 @@ fn rows<R: View<Model: Component> + Clone + 'static>(query: &LiveQuery<R>) -> Ve
 }
 
 impl CatalogManager {
-    /// Initial catalog loading, independent of policy startup.
-    pub(crate) fn is_ready(&self) -> bool { self.ready.value() }
-
-    /// Wait without retaining catalog queries or their storage handles.
-    pub(crate) fn wait_ready(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
-        let ready = self.ready.read();
-        async move { ready.wait_value(true).await }
-    }
-
     /// Observe catalog changes without copying catalog rows into the notification.
     pub fn subscribe_changes(&self, listener: impl Fn() + Send + Sync + 'static) -> Option<SubscriptionGuard> {
         let changes = Map::new(self.index.get()?.clone(), |_: &CatalogIndex| ());
@@ -150,32 +137,6 @@ impl CatalogManager {
         }
     }
 
-    /// Resolve the complete declaration, registering locally or through a durable peer when needed.
-    /// Registration authority is checked only when local resolution cannot satisfy the declaration.
-    pub(crate) async fn resolve_or_register<SE, PA, R>(
-        &self,
-        node: &crate::node::Node<SE, PA>,
-        registrant: &mut R,
-        auth: register::RegistrationAuth<PA::ContextData>,
-    ) -> Result<(), crate::schema::registration::RegistrationError>
-    where
-        SE: crate::storage::StorageEngine + Send + Sync + 'static,
-        PA: crate::policy::PolicyAgent + Send + Sync + 'static,
-        R: register::Registrant,
-    {
-        register::resolve_or_register(self, node, registrant, auth).await
-    }
-
-    /// Populate the registrant using only the local catalog; never register it.
-    /// Returns [`RetrievalError::UnboundDeclaration`] when the complete declaration
-    /// cannot be bound and catalog synchronization or registration is needed.
-    pub(crate) fn resolve_local<R: register::Registrant>(
-        &self,
-        registrant: &mut R,
-    ) -> Result<(), crate::schema::registration::RegistrationError> {
-        register::resolve_local(self, registrant)
-    }
-
     pub fn resolve_selection(&self, model: &ComponentId, selection: Selection<Parsed>) -> Result<Selection<Resolved>, RetrievalError> {
         if let ComponentId::EntityId(id) = model {
             self.model_by_id(id)?.ok_or(RetrievalError::ModelNotFound(*model))?;
@@ -183,7 +144,7 @@ impl CatalogManager {
         resolver::resolve_selection(model, self, selection).map_err(Into::into)
     }
 
-    /// Initialize the index and wait for all three catalog queries' durable answers.
+    /// Initialize from local catalog rows. The live queries keep receiving updates from peers.
     pub(crate) async fn start<SE, PA>(&self, node: WeakNode<SE, PA>) -> Result<(), CatalogStartError>
     where
         SE: StorageEngine + Send + Sync + 'static,
@@ -196,11 +157,6 @@ impl CatalogManager {
         let memberships = ctx.query::<SysModelPropertyRow>(CACHED_TRUE)?;
         let entities = CatalogEntities { models: EntityLiveQuery::resultset(&models), properties: EntityLiveQuery::resultset(&properties) };
         self.entities.set(entities).map_err(|_| RetrievalError::Other("catalog already initialized".into()))?;
-        let ready = futures::future::try_join_all([
-            models.wait_durable_answered().boxed(),
-            properties.wait_durable_answered().boxed(),
-            memberships.wait_durable_answered().boxed(),
-        ]);
         let index = {
             let models = models.clone();
             let memberships = memberships.clone();
@@ -241,8 +197,6 @@ impl CatalogManager {
         self.index.set(index).map_err(|_| RetrievalError::Other("catalog already initialized".into()))?;
         drop(node);
         futures::try_join!(models.wait_initialized(), properties.wait_initialized(), memberships.wait_initialized())?;
-        self.local_ready.set(true);
-        ready.await?;
         self.ready.set(true);
         Ok(())
     }
@@ -268,7 +222,7 @@ impl CatalogManager {
                     proto::SystemComponent::Property => SysPropertyRow::descriptor(),
                     proto::SystemComponent::ModelProperty => SysModelPropertyRow::descriptor(),
                 };
-                schema.properties.iter().map(|field| field.resolved.get(NodeEpoch::BOOTSTRAP).expect("pinned system property")).collect()
+                schema.properties.iter().map(|field| field.id).collect()
             }
             ComponentId::EntityId(id) => self.index.get().map_or_else(Vec::new, |index| {
                 index.with(|index| {
@@ -327,7 +281,7 @@ impl CatalogManager {
         let index = self.index.get().ok_or(MutationError::NodeNotReady)?;
         index.peek_with(|index| {
             let mut declared = false;
-            let mut optional = self.is_ready();
+            let mut optional = self.ready.value();
             for component in components {
                 let ComponentId::EntityId(model) = component else { continue };
                 let Some(fields) = index.memberships.get(model) else {
@@ -544,7 +498,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn persisted_catalog_alone_does_not_complete_ephemeral_startup() -> anyhow::Result<()> {
+    async fn ephemeral_startup_uses_the_persisted_catalog_without_a_peer() -> anyhow::Result<()> {
         tokio::time::timeout(Duration::from_secs(5), async {
             let storage = Arc::new(TestStorage::default());
             let original = {
@@ -553,26 +507,21 @@ mod tests {
                 seed.context_async(DEFAULT_CONTEXT).await?.resolve_model_id::<PublicationModel>().await?
             };
             let node = Node::new(storage, PermissiveAgent::new());
-            while node.catalog.counts() != (1, 1, 1) {
-                tokio::task::yield_now().await;
-            }
-            assert_eq!(node.catalog.model_id_for(PublicationModel::descriptor().label)?, Some(original));
-            let mut ready = Box::pin(node.wait_ready());
-            assert!(futures::poll!(&mut ready).is_pending());
-            assert_eq!(node.state().value(), crate::NodeState::Startup);
+            let context = node.context_async(DEFAULT_CONTEXT).await?;
             assert!(node.get_durable_peers().is_empty());
+            assert_eq!(node.catalog.counts(), (1, 1, 1));
+            assert_eq!(node.catalog.model_id_for(PublicationModel::descriptor().label)?, Some(original));
 
-            let query = Context::new(node.clone(), DEFAULT_CONTEXT).query::<PublicationModel>(CACHED_TRUE)?;
-            let mut initialized = Box::pin(query.wait_initialized());
-            assert!(futures::poll!(&mut initialized).is_pending());
-            assert!(query.selection().value().is_none());
+            let query = context.query_wait::<PublicationModel>(CACHED_TRUE).await?;
+            assert!(query.selection().value().is_some());
+            assert!(futures::poll!(Box::pin(query.wait_durable_answered())).is_pending());
             Ok(())
         })
         .await?
     }
 
     #[tokio::test]
-    async fn ready_catalog_reuses_model_after_final_projection_notification() -> anyhow::Result<()> {
+    async fn ready_catalog_reuses_the_stored_model_before_observers_are_notified() -> anyhow::Result<()> {
         tokio::time::timeout(Duration::from_secs(5), async {
             let storage = Arc::new(TestStorage::default());
             let original = {
@@ -593,15 +542,16 @@ mod tests {
             }
             let label = PublicationModel::descriptor().label;
             assert_eq!(node.catalog.model_id_for(label)?, None, "prime the index before the last projection fills");
-            release_fetch.send(()).unwrap();
-            publication_observed.await?;
-            assert_eq!(node.catalog.model_id_for(label)?, Some(original));
-
+            let context = Context::new(node.clone(), DEFAULT_CONTEXT);
+            let mut installation = Box::pin(context.resolve_model_id::<PublicationModel>());
+            assert!(futures::poll!(&mut installation).is_pending());
             let mut ready = Box::pin(node.wait_ready());
             assert!(futures::poll!(&mut ready).is_pending());
-            let context = Context::new(node.clone(), DEFAULT_CONTEXT);
-            let mut registration = Box::pin(context.resolve_model_id::<PublicationModel>());
-            assert!(futures::poll!(&mut registration).is_pending());
+            release_fetch.send(()).unwrap();
+            publication_observed.await?;
+            // Initialization makes the rows readable before the reactor notifies observers.
+            ready.await?;
+            assert_eq!(node.catalog.model_id_for(label)?, Some(original));
             let selection = Selection {
                 predicate: Predicate::member_of(ComponentId::System(proto::SystemComponent::Model)),
                 order_by: None,
@@ -610,8 +560,7 @@ mod tests {
             assert_eq!(storage.fetch_states(&selection).await?.len(), 1);
             release_publication.send(()).unwrap();
 
-            ready.await?;
-            assert_eq!(registration.await?, original, "startup must not permit allocation from a stale index");
+            assert_eq!(installation.await?, original, "startup reuses the existing mint");
             assert_eq!(node.catalog.model_id_for(label)?, Some(original));
             assert_eq!(storage.fetch_states(&selection).await?.len(), 1);
             Ok(())

@@ -1,0 +1,23 @@
+[1immqzK3s2joiQeU41NJ5RoX4lCzd79OGEZAFEKh77E]
+nonce: o4k_QoIkDFAOE_x0URfOlnAUQUbOqCKdHEC2nXZNDOM, timestamp: 2027-01-01T03:50:54.435Z
+lww: { label: "rating", name: "Rating" }, member: system:model
+
+[6IhmuVSWhPNMbEaGKyRvqG3UUUhpFlog9RnEG9cojg0]
+nonce: odZGJhFaGHAeRt_edPsiHbceKK4PMCoS-ouzQSaq1QA, timestamp: 2027-01-01T03:50:54.435Z
+lww: {
+    name: "stars"
+    backend: "lww"
+    value_type: "i64"
+    minted_for: $rating
+    target_model: none
+}
+member: system:property
+
+[jXzeKqhTnA-kgOTCMxs3Xr2BrlFhH771rAMiFI8X37o]
+nonce: 3bBQ1ex-oFD9uU4Tm-bC4n2I7JRD6ZIgGvK3sBWSU0E, timestamp: 2027-01-01T03:50:54.435Z
+lww: {
+    model: $rating
+    property: $stars
+    optional: false
+}
+member: system:model-property

@@ -1,0 +1,23 @@
+[Nnu_dNNQ8aA7afFVr1T4YwnL46RLQ2YdjZOzmN5SqR4]
+nonce: 3IGBzljnQuW2jnJuvSNiqgx0aN0mhKFnWKfDSk2yVEY, timestamp: 2027-01-01T03:50:53.237Z
+lww: { label: "missingpublicationmodel", name: "MissingPublicationModel" }, member: system:model
+
+[lyA4c7ksqQvAsPpHUaKWqSt9QlCorvJZLmbsjsXgNs4]
+nonce: B8peqcfuWhPpDTaO3yg0KOOuWkfXyVkB2HWQzSaY_9A, timestamp: 2027-01-01T03:50:53.237Z
+lww: {
+    name: "title"
+    backend: "yrs"
+    value_type: "string"
+    minted_for: $missingpublicationmodel
+    target_model: none
+}
+member: system:property
+
+[v7uKi95ySoH3QrgTuJKcsk8sd9VsXVm9s3ayr_Q2BwM]
+nonce: NwaeiPPXTFqp4yk_7E5vXcwgHtkqG0JO5Fn3-tJzRvg, timestamp: 2027-01-01T03:50:53.237Z
+lww: {
+    model: $missingpublicationmodel
+    property: $title
+    optional: false
+}
+member: system:model-property

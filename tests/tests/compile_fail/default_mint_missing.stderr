@@ -1,0 +1,8 @@
+error: cannot load mint "application_seed.evpack" for ApplicationSeed: no file at $DIR/tests/compile_fail/application_seed.evpack
+       Minting creates new component and property IDs.
+       To create a new mint, replace the placeholders and run:
+         evpack mint --label '<label>' --name ApplicationSeed --property 'label:yrs:string' --property 'version:lww:i64:optional' --out '$DIR/tests/compile_fail/application_seed.evpack'
+ --> tests/compile_fail/default_mint_missing.rs:4:8
+  |
+4 | struct ApplicationSeed {
+  |        ^^^^^^^^^^^^^^^
