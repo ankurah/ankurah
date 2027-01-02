@@ -57,6 +57,7 @@ bb8-postgres             = { version = "0.9", optional = true }
 tokio-postgres           = { version = "0.7", optional = true }
 
 [dev-dependencies]
+axum                = { version = "0.8.3", features = ["ws"] }
 ankurah-digest-tree = { path = "../digest-tree" }
 tempfile            = "3"
 # The simulator must wake catalog queries in subscription order on node readiness.
@@ -84,4 +85,8 @@ postgres-crash = [
 # normal CI test job (criterion benches are not tests).
 [[bench]]
 name    = "lane_perf"
+harness = false
+
+[[bench]]
+name    = "peer_exchange"
 harness = false

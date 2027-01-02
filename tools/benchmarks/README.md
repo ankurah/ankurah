@@ -46,6 +46,28 @@ Hosted measurements remain a separate noisy evidence class. They are not a
 stable-runner trend and impose no timing regression gate. Existing PR smoke
 artifacts also remain separate and are never published to benchmark-data.
 
+## Peer exchanges
+
+Run `cargo bench --locked -j 2 -p ankurah-tests --bench peer_exchange`.
+Add `-- --test` to exercise each case once. Keep this target identical on
+both revisions. The history runner discovers its workload IDs automatically.
+
+Each iteration seeds a durable Sled peer, connects an ephemeral Sled client
+and resolves the model before timing. Names encode transport, operation and
+row count × body bytes. Cold and unchanged reads time the public
+`Context::fetch` through its final result. An unchanged read repeats a
+durable fetch after dropping the first result. Subscribe waits for the
+remote answer with `nocache`. Push times a server commit through the client
+callback after a warm-up edit and checks the delivered value. These timings
+exclude initial connection setup and do not measure heap or first-record
+latency.
+
+The delayed WebSocket cases use a loopback TCP proxy. It holds each read
+until 10 ms after arrival in each direction while continuing to read.
+Timer scheduling and the real TCP stack add to that delay. Compare one
+row, many rows and one large row to distinguish fixed exchange costs from
+per-record or per-frame round trips.
+
 ## Durable format (schema version 1)
 
 `history.json` contains `runs`, `attempts`, `coverage` and `benchmarks` arrays. A successful run
