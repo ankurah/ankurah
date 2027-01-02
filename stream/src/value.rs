@@ -1,6 +1,5 @@
 use crate::{target::SlotScope, wire::Input, Error};
 use ankurah_core_types::{EntityId, RefTarget, Value};
-use std::sync::Arc;
 
 const ENTITY: u8 = 6;
 const SLOT: u8 = 10;
@@ -24,12 +23,17 @@ impl<B> Encoded<B> {
 }
 
 /// All fixed-width values, including a full entity ID, fit inline.
-/// A variable-size buffer gains shared ownership only if a sibling uses it.
+/// The first occurrence of a shared property carries its final value.
+/// Later occurrences record only the length charged to the decoded frame.
 #[derive(Clone)]
 pub(crate) enum Body {
     Fixed { bytes: [u8; 32], len: usize },
     Buffer(Vec<u8>),
-    Shared(Arc<Vec<u8>>),
+    Alias(usize),
+}
+
+impl Default for Body {
+    fn default() -> Self { Self::Buffer(Vec::new()) }
 }
 
 impl Body {
@@ -45,17 +49,20 @@ impl AsRef<[u8]> for Body {
         match self {
             Self::Fixed { bytes, len } => &bytes[..*len],
             Self::Buffer(bytes) => bytes,
-            Self::Shared(bytes) => bytes,
+            Self::Alias(_) => &[],
         }
     }
 }
 
-impl Encoded<Body> {
-    pub fn share(&mut self) -> Self {
-        if let Body::Buffer(bytes) = &mut self.body {
-            self.body = Body::Shared(Arc::new(std::mem::take(bytes)));
-        }
-        self.clone()
+/// Variable-width values carry a length even when the layout is reused.
+pub(crate) fn width(tag: u8) -> Option<usize> {
+    match tag {
+        0 => Some(2),
+        1 | SLOT => Some(4),
+        2 | 3 => Some(8),
+        4 => Some(1),
+        ENTITY => Some(32),
+        _ => None,
     }
 }
 
@@ -140,9 +147,9 @@ fn json_bytes(value: &serde_json::Value, out: &mut Vec<u8>, depth: usize) -> Res
     }
     Ok(())
 }
-pub(crate) fn decode(bytes: &[u8], scope: SlotScope, entity_limit: usize) -> Result<Value, Error> {
+pub(crate) fn decode(tag: u8, bytes: &[u8], scope: SlotScope, entity_limit: usize) -> Result<Value, Error> {
     let mut input = Input::new(bytes);
-    let value = match input.u8()? {
+    let value = match tag {
         0 => Value::I16(i16::from_be_bytes(input.array()?)),
         1 => Value::I32(i32::from_be_bytes(input.array()?)),
         2 => Value::I64(i64::from_be_bytes(input.array()?)),
@@ -155,7 +162,7 @@ pub(crate) fn decode(bytes: &[u8], scope: SlotScope, entity_limit: usize) -> Res
         9 => {
             let json: serde_json::Value =
                 serde_json::from_slice(input.take(input.remaining())?).map_err(|_| Error::Invalid("JSON value"))?;
-            let mut canonical = vec![9];
+            let mut canonical = Vec::new();
             json_bytes(&json, &mut canonical, 0)?;
             if canonical != bytes {
                 return Err(Error::Invalid("noncanonical JSON"));
@@ -180,13 +187,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn binary_buffers_keep_their_allocation_even_when_shared() {
+    fn binary_buffers_keep_their_allocation() {
         let bytes = vec![42; 8192];
         let source = bytes.as_ptr();
-        let mut encoded = encode(Value::Binary(bytes), SlotScope::default(), 0).unwrap();
-        assert_eq!(encoded.body.as_ref().as_ptr(), source);
-        let sibling = encoded.share();
-        assert_eq!(sibling.body.as_ref().as_ptr(), source);
+        let encoded = encode(Value::Binary(bytes), SlotScope::default(), 0).unwrap();
         assert_eq!(encoded.body.as_ref().as_ptr(), source);
     }
 
@@ -196,6 +200,6 @@ mod tests {
         let encoded = encode(Value::Json(value), SlotScope::default(), 0).unwrap();
         let bytes = [&[encoded.tag][..], encoded.body.as_ref()].concat();
         assert_eq!(bytes, b"\x09[1.23,1e-8,1.0,-0.0,-9223372036854775808,18446744073709551615]");
-        decode(&bytes, SlotScope::default(), 0).unwrap();
+        decode(bytes[0], &bytes[1..], SlotScope::default(), 0).unwrap();
     }
 }

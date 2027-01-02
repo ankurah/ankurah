@@ -1,17 +1,20 @@
-# Stream format, version 1
+# Stream format, version 2
 
-All integers are unsigned big endian unless a value tag says otherwise.
+Integers are unsigned big endian except where marked compact or specified by a value tag.
 The eight-byte header is ASCII `ANKENU` (unsigned) or `ANKENV` (signed)
-followed by `00 01`. Both modes share the record format. The application
-chooses one before decoding and rejects a mismatched header before releasing
-any writes. Each record has a u8 tag, a u32 payload length and exactly that
-many payload bytes. I/O chunk boundaries have no meaning. Reserved tags, invalid widths, duplicate dictionary definitions,
-undefined indices, and content after the ending are errors.
+followed by `00 02`. Both modes share the record format. Version 1
+streams require a version 1 reader. The application chooses the mode before
+decoding and rejects a mismatched header before releasing any writes.
+Each record has a u8 tag, a u32 payload length and exactly that many
+payload bytes. I/O chunk boundaries have no meaning. Reserved tags, invalid
+widths, duplicate dictionary definitions, undefined indices and unexpected
+records after End are errors.
 
 | Tag | Content payload |
 | --- | --- |
 | 1 | Dictionary definition: full 32-byte EntityId. Its index is the next dense u32, starting at zero. |
 | 2 | Write an entity. Target, entry flag u8, components. |
+| 3 | Write with the previous layout. Target, entry flag u8, value bodies. |
 | 4 | End. Write count u64, component occurrence count u64, property occurrence count u64. |
 | 5 | Designate the entry point. Target only. |
 | 6 | Optional stream ID, 28 bytes. Valid only as the first record after the header. |
@@ -36,15 +39,27 @@ or IDs. Slot numbers must be below the configured entity limit.
 A stream can have at most one entry point. Designate it with the entry
 flag of a write or with a separate tag-5 record. Both are optional.
 
-Components are `count: u32`, followed by each component's dictionary index u32,
-must-understand flag u8, property count u32, and properties. Each property is its
-dictionary index u32 followed by `value_length: u32` and value bytes. Flags are
-exactly zero or one. Each component ID may occur once per record and each
-property ID once per component. All occurrences of a shared property in one
-record must have identical canonical value bytes. The Rust writer preserves
-component argument order and repeats the last supplied value at every
-occurrence. Omitted properties do not participate. Receivers reject
-conflicting bytes within a record.
+## Full writes and shared fields
+
+Compact integers are unsigned LEB128 encoding a u32. Emit seven bits per
+byte, least significant group first. Set the high bit on every byte except
+the last. Use the shortest encoding. A fifth byte must be in 1 through 15.
+For example, 127 is `7f` and 128 is `80 01`. Frame length, target, slot and
+End counters retain their fixed widths.
+
+After the target and entry flag, tag 2 carries a compact component count.
+Each component carries a compact dictionary index, a u8 must-understand
+flag, a compact property count, then the properties. Each property carries
+a compact dictionary index and a compact length followed by that many
+bytes. All flags are zero or one. Each component ID occurs at most once
+per write and each property ID at most once per component.
+
+The first occurrence of a property in a write includes the tag in its
+length. Every later occurrence in that write has length zero and refers
+to the first value. A missing first value or a second inline value is an
+error. A tagged empty string has length one. When several components supply
+a property, the Rust writer keeps component order and emits the last
+supplied value at the first occurrence. Omitted fields do not participate.
 
 Every supplied property replaces the current value for that property across
 the entity. Omitted fields retain their resident values. If the reader has
@@ -54,7 +69,26 @@ flag and a property definition retains its value type. Tags 6 and 10
 share the reference type. The End counters and resource limits count
 every write and every component and property occurrence, including repeats.
 
-Each value begins with a one-byte tag: 0 = i16, 1 = i32, 2 = i64 (two's complement,
+## Reusing a layout
+
+Tag 3 is valid only when the preceding write contained exactly one
+component with at least one property. It supplies a fresh target and entry
+flag and reuses the component ID, must-understand flag, property IDs in
+wire order and exact value tags. Only that metadata survives. A write
+with multiple components, zero components or no properties clears the
+layout. Dictionary, entry point and signature records leave it unchanged.
+
+Send each fresh value body in the same order. Omit the tag and, for
+fixed-width values, the length. For tags 5, 7, 8 and 9, prefix the body
+with its compact byte length excluding the tag. Zero denotes an empty
+body here. Every field consumes at least one byte. A repeat can follow
+a repeat. To change fields, order or tags (including a switch between
+slot and entity references), send a full write. A full write is always
+permitted. Either form counts as one write with all its occurrences.
+
+## Values
+
+Each inline value begins with a one-byte tag: 0 = i16, 1 = i32, 2 = i64 (two's complement,
 big endian); 3 = f64 (exact IEEE-754 bits, big endian); 4 = bool (one flag byte);
 5 = UTF-8 string; 6 = EntityId[32]; 7 = opaque object bytes; 8 = binary bytes;
 9 = canonical JSON UTF-8; 10 = anonymous slot u32. Variable-width values occupy
@@ -83,7 +117,7 @@ channel or a separate application decision.
 ## Signed transcript and signature statement
 
 SHA-256 is updated with the exact header and exact complete content frames, tags
-1, 2, 4, 5 and 6 including their type and length bytes. Tag 128 signatures and tag 255 are
+1, 2, 3, 4, 5 and 6 including their type and length bytes. Tag 128 signatures and tag 255 are
 excluded. End is content: its exact framing and counters are included before final
 signatures. Counts and byte lengths in each signature describe this actual
 cumulative transcript, including the header's bytes but excluding it from the
@@ -122,10 +156,14 @@ policy is encoded implicitly.
 `Limits` defaults to 16 MiB per frame, 256 MiB total bytes, 100,000 dictionary
 entries and entity writes, 1,000,000 component and property occurrences, and 1,024
 signatures. Readers check frame and total-byte limits before payload allocation,
-and count limits before iteration. These limit encoded bytes and logical items,
+and count limits before iteration. For a shared property, charge the
+tagged value length once per additional occurrence against the remaining
+frame budget before cloning. The payload plus these charges must fit
+`frame_bytes`. Only actual wire bytes count toward `total_bytes` and
+signature windows. These limits bound encoded bytes and logical items,
 not exact heap allocation: decoded JSON/container overhead, map entries, and
 explicitly collected Graph values can consume more memory than the wire bytes. Unknown component/property identities remain
-generic data; unknown record/value tags are unsupported version-1 syntax.
+generic data; unknown record/value tags are unsupported version-2 syntax.
 
 The signed writer reserves 185 bytes for End, one final signature and the terminator.
 Additional final signers require 151 bytes each and a signature slot per key.
@@ -148,7 +186,7 @@ received, valid signed stream; application retry semantics must account for it.
 
 ## Ordered lists
 
-`ListReader` restricts the existing version 1 records. A stream ID is
+`ListReader` restricts the version 2 records. A stream ID is
 required. Each write inserts the next anonymous slot, starting at zero.
 Only the first write may set the entry flag. Unsigned lists deliver every
 complete write immediately. For signed lists the application supplies

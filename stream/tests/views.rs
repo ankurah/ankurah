@@ -510,14 +510,17 @@ async fn a_rewrite_cannot_remove_a_requirement() -> Result<(), Box<dyn std::erro
     let writer = Writer::in_memory(&signer());
     let entry = writer.insert_entry_point(Artist { name: "Muse".into() }).await?;
     entry.add_components(Embargo { until: 2027 }).await?;
+    // A different layout forces the next write to specify its requirement.
+    entry.add_components(()).await?;
     entry.add_components(Embargo { until: 2028 }).await?;
     let mut bytes = writer.finish().await?;
     let update = support::frames(&bytes).into_iter().rfind(|r| bytes[r.start] == 2).unwrap();
     // Frame header, anonymous target, entry flag, component count and component index.
-    bytes[update.start + 5 + 5 + 1 + 4 + 4] = 0;
+    bytes[update.start + 5 + 5 + 1 + 1 + 1] = 0;
     let reader = Reader::new(bytes.as_slice());
     let artist = reader.entry_point::<Artist>().await?;
     let embargo = reader.wait_for::<Embargo>(&artist).await?;
+    reader.events().next().await?.unwrap();
     assert!(matches!(reader.events().next().await, Err(Error::Invalid("component requirement changed"))));
     assert!(matches!(artist.name(), Err(Error::NotUnderstood(_))));
     assert_eq!(embargo.until()?, 2027);

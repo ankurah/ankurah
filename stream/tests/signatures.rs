@@ -252,7 +252,7 @@ fn exact_content_dictionary_framing_and_signature_claims_are_authenticated() {
             assert!(Reader::new(Cursor::new(altered)).read_all().await.is_err(), "accepted tamper at {offset}");
         }
         let mut version = bytes.clone();
-        version[7] = 2;
+        version[7] = 1;
         assert!(Reader::new(Cursor::new(version)).read_all().await.is_err());
     });
 }
@@ -327,17 +327,17 @@ fn header_only_checkpoint_and_interleaved_signers_keep_exact_coverage() {
 }
 
 #[test]
-fn version_one_bytes_match_independently_constructed_sha256_and_openssl_signature() {
+fn version_two_bytes_match_independently_constructed_sha256_and_openssl_signature() {
     block_on(async {
         // Independently assembled framing + Python hashlib SHA-256 + OpenSSL 3
         // Ed25519, using the fixed test seed [1; 32]. This pins the protocol rather
         // than merely round-tripping our encoder through our own decoder.
         let hex = concat!(
-            "414e4b454e560001020000000a0000000000010000000004000000180000000000000001000000000000000000000000",
-            "000000008000000092018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c010000000000",
-            "000002000000000000003411ab487bb51f397c4fb89b36ece9e5bf03cecad2f47c36ddc76543f18abc583c7eb50918b6",
-            "bcd4c733860e33db015b9fcbadda1dea16b0dffb3b59c0204b09162bae099330ae54b4f7d7337508ba21a678b76f337d",
-            "69b637e2d844ec65a5cc0eff00000000",
+            "414e4b454e56000202000000070000000000010004000000180000000000000001000000000000000000000000000000",
+            "008000000092018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c010000000000000002",
+            "00000000000000313ccd260b4c0490f08380991d0376909a99ce77d60776f5f96766c08d167aeb60ef95dd73a573dfd2",
+            "593426d6b7d6f717f0b8936e25d75b0347c6dde4bef2bb063c866458fbf35f08d452849f4038501d2481a8bfc7435860",
+            "2e5efecb0a61a400ff00000000",
         );
         let expected: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
         let (graph, _) = Reader::new(Cursor::new(expected.clone())).read_all().await.unwrap();

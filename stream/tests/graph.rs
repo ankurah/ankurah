@@ -88,8 +88,8 @@ fn frame_limit_counts_every_copy_of_the_winning_value() {
         let sink = Sink::new();
         let probe = sink.0.clone();
         let writer = Writer::new(sink).with_limits(Limits { frame_bytes: 100, ..Default::default() }).unwrap();
-        // The two original strings fit together. Two copies of the winner do not.
-        let result = writer.insert((Text("a".into()), Label("z".repeat(40)))).await;
+        // Even with a short alias on the wire, a decoded event exposes both copies.
+        let result = writer.insert((Text("a".into()), Label("z".repeat(42)))).await;
         assert!(matches!(result, Err(Error::Limit("frame bytes"))));
         assert!(probe.lock().unwrap().bytes.is_empty());
         writer.insert((Label("z".repeat(100)), Text("a".into()))).await.unwrap();
@@ -333,7 +333,10 @@ async fn decoder_rejects_conflicting_values_in_one_write_before_publication() ->
     writer.insert_entry_point((Text("same".into()), Label("same".into()))).await?;
     let mut bytes = writer.finish().await?;
     let write = frames(&bytes).into_iter().find(|r| bytes[r.start] == 2).unwrap();
-    bytes[write.end - 1] = b'X';
+    assert_eq!(bytes[write.end - 1], 0); // shared property marker
+    bytes.splice(write.end - 1..write.end, [2, 5, b'X']);
+    let len = (write.len() - 5 + 2) as u32;
+    bytes[write.start + 1..write.start + 5].copy_from_slice(&len.to_be_bytes());
     let reader = Reader::new(bytes.as_slice());
     assert!(matches!(reader.events().next().await, Err(Error::ConflictingProperty(_))));
     Ok(())

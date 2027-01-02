@@ -187,7 +187,7 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
                 wire::SIGNATURE if length != wire::SIGNATURE_LEN => return Err(Error::Invalid("signature width")),
                 wire::TERMINATOR if length != 0 => return Err(Error::Invalid("terminator width")),
                 wire::STREAM_ID => {}
-                wire::WRITE => self.facts.check_write(&self.limits)?,
+                wire::WRITE | wire::REPEAT => self.facts.check_write(&self.limits)?,
                 wire::DICTIONARY | wire::ENTRY_POINT | wire::END | wire::SIGNATURE | wire::TERMINATOR => {}
                 _ => return Err(Error::Invalid("record tag")),
             }
@@ -219,6 +219,20 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
                     input.end()?;
                     self.facts.validate(entry_point, &encoded)?;
                     self.facts.record(entry_point, &encoded);
+                    self.dictionary.previous = if crate::record::reusable(&encoded).is_some() { encoded.into_iter().next() } else { None };
+                    Some(Event::Write { entity: EntityIdentity { target }, entry_point, components })
+                }
+                wire::REPEAT => {
+                    let target = self.scope.read_target(&mut input, &self.limits)?;
+                    let entry_point = input.flag()?;
+                    if entry_point {
+                        self.facts.check_entry()?;
+                    }
+                    let layout = self.dictionary.previous.as_ref().ok_or(Error::Invalid("missing repeat layout"))?;
+                    let component = layout.read_repeat(&mut input, self.scope, &self.facts.remaining(self.limits))?;
+                    input.end()?;
+                    self.facts.record(entry_point, std::slice::from_ref(layout));
+                    let components = vec![component];
                     Some(Event::Write { entity: EntityIdentity { target }, entry_point, components })
                 }
                 wire::ENTRY_POINT => {

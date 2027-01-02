@@ -81,17 +81,17 @@ fn frame_limit_includes_the_target_and_entry_flag_before_any_output() {
         let probe = sink.0.clone();
         let limits = Limits { frame_bytes: 64, ..Limits::default() };
         let writer = Writer::new(sink).with_limits(limits).unwrap();
-        // Anonymous target and entry flag (6), component and field metadata (21), string tag (1).
-        let too_big = writer.insert_entry_point(Text("x".repeat(37))).await;
+        // Anonymous target and entry flag (6), component and field metadata (6), string tag (1).
+        let too_big = writer.insert_entry_point(Text("x".repeat(52))).await;
         assert!(matches!(too_big, Err(Error::Limit("frame bytes"))));
         assert!(probe.lock().unwrap().bytes.is_empty());
-        writer.insert_entry_point(Text("x".repeat(36))).await.unwrap();
+        writer.insert_entry_point(Text("x".repeat(51))).await.unwrap();
         writer.finish().await.unwrap();
         let bytes = probe.lock().unwrap().bytes.clone();
         let reader = Reader::unsigned(&bytes[..]).with_limits(limits).unwrap();
         let (graph, rest) = reader.read_all().await.unwrap();
         assert!(rest.is_empty());
-        assert_eq!(graph.entry_point().unwrap().get::<Text>().unwrap().0, "x".repeat(36));
+        assert_eq!(graph.entry_point().unwrap().get::<Text>().unwrap().0, "x".repeat(51));
     });
 }
 

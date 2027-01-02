@@ -59,6 +59,7 @@ macro_rules! fixture {
         }
     };
 }
+fixture!(Title, String, 12, 21, "string", false, false);
 fixture!(Text, String, 1, 21, "string", false, false);
 fixture!(Label, String, 2, 21, "string", false, false);
 fixture!(Flag, bool, 3, 22, "bool", true, false);

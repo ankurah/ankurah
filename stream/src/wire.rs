@@ -1,12 +1,13 @@
 use crate::Error;
 
-pub(crate) const HEADER: &[u8; 8] = b"ANKENV\0\x01";
+pub(crate) const HEADER: &[u8; 8] = b"ANKENV\0\x02";
 // Different magic prevents a signed reader from exposing even the first
 // unsigned write. The caller selects the profile before reading the header.
-pub(crate) const UNSIGNED_HEADER: &[u8; 8] = b"ANKENU\0\x01";
+pub(crate) const UNSIGNED_HEADER: &[u8; 8] = b"ANKENU\0\x02";
 pub(crate) const UNSIGNED_TRAILER_LEN: u64 = (2 * 5 + END_LEN) as u64;
 pub(crate) const DICTIONARY: u8 = 1;
 pub(crate) const WRITE: u8 = 2;
+pub(crate) const REPEAT: u8 = 3;
 pub(crate) const END: u8 = 4;
 pub(crate) const ENTRY_POINT: u8 = 5;
 pub(crate) const STREAM_ID: u8 = 6;
@@ -60,9 +61,18 @@ pub(crate) fn frame_header(tag: u8, payload_len: usize, limits: &Limits) -> Resu
     frame.extend_from_slice(&len.to_be_bytes());
     Ok(frame)
 }
-pub(crate) fn count(value: usize) -> Result<[u8; 4], Error> {
-    Ok(u32::try_from(value).map_err(|_| Error::Limit("record elements"))?.to_be_bytes())
+/// Unsigned LEB128 for counts, dictionary indexes and value lengths.
+/// Outer frame lengths and targets stay fixed-width.
+pub(crate) fn compact(out: &mut Vec<u8>, mut value: u32) {
+    while value >= 128 {
+        out.push((value as u8) | 128);
+        value >>= 7;
+    }
+    out.push(value as u8);
 }
+
+pub(crate) fn compact_len(value: u32) -> usize { ((u32::BITS - (value | 1).leading_zeros()).div_ceil(7)) as usize }
+
 pub(crate) struct Input<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -86,16 +96,50 @@ impl<'a> Input<'a> {
     }
     pub(crate) fn u32(&mut self) -> Result<u32, Error> { Ok(u32::from_be_bytes(self.array()?)) }
     pub(crate) fn u64(&mut self) -> Result<u64, Error> { Ok(u64::from_be_bytes(self.array()?)) }
-    pub(crate) fn sized(&mut self) -> Result<&'a [u8], Error> {
-        let len = self.u32()? as usize;
-        self.take(len)
+    pub(crate) fn compact(&mut self) -> Result<u32, Error> {
+        let mut value = 0;
+        for shift in (0..=28).step_by(7) {
+            let b = self.u8()?;
+            if (shift == 28 && b > 15) || (shift != 0 && b == 0) {
+                return Err(Error::Invalid("invalid compact integer"));
+            }
+            value |= u32::from(b & 127) << shift;
+            if b < 128 {
+                return Ok(value);
+            }
+        }
+        unreachable!("the fifth byte was checked above")
     }
+    pub(crate) fn len(&self) -> usize { self.bytes.len() }
     pub(crate) fn remaining(&self) -> usize { self.bytes.len() - self.at }
     pub(crate) fn end(&self) -> Result<(), Error> {
         if self.remaining() == 0 {
             Ok(())
         } else {
             Err(Error::Invalid("trailing record bytes"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_integers_use_the_shortest_encoding() {
+        for n in [0, 1, 127, 128, 16_383, 16_384, (1 << 21) - 1, 1 << 21, (1 << 28) - 1, 1 << 28, u32::MAX] {
+            let mut bytes = vec![];
+            compact(&mut bytes, n);
+            assert_eq!(bytes.len(), compact_len(n));
+            let mut input = Input::new(&bytes);
+            assert_eq!(input.compact().unwrap(), n);
+            input.end().unwrap();
+            for cut in 0..bytes.len() {
+                assert!(Input::new(&bytes[..cut]).compact().is_err());
+            }
+        }
+        for bytes in [&[128, 0][..], &[129, 128, 0], &[255, 255, 255, 255, 16], &[128, 128, 128, 128, 128, 1]] {
+            assert!(Input::new(bytes).compact().is_err());
         }
     }
 }

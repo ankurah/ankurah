@@ -200,6 +200,11 @@ and `Credit.name` share a property ID, writing `(Artist { name: "A".into() },
 Credit { name: "B".into() })` sets both to `"B"`. An optional field set to
 `None` leaves the previous value in place. There is no clear operation.
 
+[Version 2](WIRE.md) sends a shared field once per write. It can also
+reuse the layout of a preceding single-component write. The reader needs
+only the layout to interpret the next record, so it can release the
+previous values immediately. Both endpoints must use the same version.
+
 A reference getter like `album.artist()?` captures the current target.
 If the sender changes the artist, call the getter again for the new target.
 

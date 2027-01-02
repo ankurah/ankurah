@@ -323,14 +323,16 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
         // for an arbitrary time while the peer is still reading this record.
         let components = component::written(components)?;
         state.facts.check_write(&state.limits)?;
-        let (mut encoded, component_bytes) =
-            EncodedComponent::encode_all(components, state.scope, state.next_slot, &state.facts.remaining(state.limits))?;
+        let mut encoded = EncodedComponent::encode_all(components, state.scope, state.next_slot, &state.facts.remaining(state.limits))?;
         state.facts.validate(entry, &encoded)?;
         let mut prefix = encode_target(target);
         prefix.push(u8::from(entry));
-        let write = state.dictionary.prepare_write(&prefix, &mut encoded, component_bytes, &state.limits)?;
+        let write = state.dictionary.prepare_write(&prefix, &mut encoded, &state.limits)?;
         let mut operation = state.write_update(&self.lifecycle, write.frames, window).await?;
-        state.dictionary.commit(write.definitions);
+        if !write.repeated {
+            state.dictionary.previous = EncodedComponent::layout(&encoded);
+            state.dictionary.commit(write.definitions);
+        }
         if named.is_none() {
             state.next_slot += 1;
         }
