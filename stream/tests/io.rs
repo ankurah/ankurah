@@ -8,7 +8,7 @@ fn insert_observes_backpressure_and_emits_before_finish() {
     let sink = Sink::new();
     let probe = sink.0.clone();
     probe.lock().unwrap().pending_after = Some(8);
-    let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+    let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
     let mut insert = Box::pin(stream.insert_entry_point(Text("entry".into())));
     assert!(poll(insert.as_mut()).is_pending());
     assert_eq!(probe.lock().unwrap().bytes.len(), 8);
@@ -25,7 +25,7 @@ fn short_writes_and_short_reads_preserve_exact_transcript() {
     block_on(async {
         let sink = Sink::new();
         sink.0.lock().unwrap().chunk = 1;
-        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
         stream.insert_entry_point(Blob(vec![7; 10000])).await.unwrap();
         let sink = stream.finish().await.unwrap();
         let bytes = sink.0.lock().unwrap().bytes.clone();
@@ -37,7 +37,7 @@ fn short_writes_and_short_reads_preserve_exact_transcript() {
 fn canceled_partial_insert_poison_is_observed_by_finish_and_surviving_handles() {
     let sink = Sink::new();
     let probe = sink.0.clone();
-    let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+    let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
     let entity = block_on(stream.insert_entry_point(Text("first".into()))).unwrap();
     {
         let mut p = probe.lock().unwrap();
@@ -57,7 +57,7 @@ fn unpolled_insert_and_canceled_lock_waiter_do_not_poison_accepted_operation() {
     let sink = Sink::new();
     let probe = sink.0.clone();
     probe.lock().unwrap().pending_after = Some(9);
-    let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+    let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
     drop(stream.insert(Text("never polled".into())));
     let mut first = Box::pin(stream.insert_entry_point(Text("accepted".into())));
     assert!(poll(first.as_mut()).is_pending());
@@ -74,7 +74,7 @@ fn write_failure_preserves_sink_and_permanently_poisoned_state() {
         let sink = Sink::new();
         let probe = sink.0.clone();
         probe.lock().unwrap().fail_after = Some(10);
-        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
         assert!(matches!(stream.insert_entry_point(Text("partial".into())).await, Err(Error::Io(_))));
         let failure = stream.finish().await.unwrap_err();
         assert!(matches!(failure.error, Error::Failed));
@@ -87,7 +87,7 @@ fn flush_failure_returns_sink_even_when_remote_bytes_are_already_complete() {
         let sink = Sink::new();
         let probe = sink.0.clone();
         probe.lock().unwrap().fail_flush = true;
-        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
         let handle = stream.insert_entry_point(()).await.unwrap();
         let failure = stream.finish().await.unwrap_err();
         assert!(matches!(failure.error, Error::Io(_)));
@@ -102,7 +102,7 @@ fn flush_failure_returns_sink_even_when_remote_bytes_are_already_complete() {
 fn finish_seals_synchronously_and_unpolled_cancellation_drops_its_sink() {
     let sink = Sink::new();
     let probe = sink.0.clone();
-    let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+    let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
     let handle = block_on(stream.insert_entry_point(())).unwrap();
     let finish = stream.finish();
     assert!(matches!(block_on(handle.add_components(())), Err(Error::Closed)));
@@ -115,7 +115,7 @@ fn canceled_finish_during_trailer_or_flush_never_recovers_locally() {
     for during_flush in [false, true] {
         let sink = Sink::new();
         let probe = sink.0.clone();
-        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
         let handle = block_on(stream.insert_entry_point(())).unwrap();
         {
             let mut p = probe.lock().unwrap();
@@ -139,7 +139,7 @@ fn dropping_writer_closes_retained_handles() {
     for pending in [false, true] {
         let sink = Sink::new();
         let probe = sink.0.clone();
-        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
         let handle = block_on(stream.insert_entry_point(())).unwrap();
         let mut update = Box::pin(handle.add_components(()));
         if pending {
@@ -184,7 +184,7 @@ fn operation_and_whole_stream_limits_fail_before_emission() {
     block_on(async {
         let sink = Sink::new();
         let probe = sink.0.clone();
-        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish)
+        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish)
             .with_limits(Limits { frame_bytes: 160, total_bytes: 1000, ..Limits::default() })
             .unwrap();
         assert!(matches!(stream.insert_entry_point(Blob(vec![0; 1024])).await, Err(Error::Limit(_))));
@@ -205,7 +205,7 @@ fn completion_failure_before_output_returns_original_resource() {
 fn borrowed_sink_returns_its_borrow_while_handles_remain_alive() {
     block_on(async {
         let mut buffer = Vec::new();
-        let stream = Writer::new(&mut buffer, &key(1), SigningSchedule::OnFinish);
+        let stream = Writer::signed(&mut buffer, &key(1), SigningSchedule::OnFinish);
         let handle = stream.insert_entry_point(()).await.unwrap();
         let returned = stream.finish().await.unwrap();
         returned.push(17);
@@ -220,7 +220,7 @@ fn canceled_finish_releases_its_sink_after_an_inflight_add_unlocks() {
         for poll_finish in [false, true] {
             let sink = Sink::new();
             let probe = sink.0.clone();
-            let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+            let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
             let entity = block_on(stream.insert_entry_point(())).unwrap();
             {
                 let mut state = probe.lock().unwrap();

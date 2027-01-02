@@ -493,8 +493,14 @@ impl StorageEngine for Postgres {
         load_states(&snapshot, &[id]).await?.into_iter().next().ok_or(RetrievalError::EntityNotFound(id))
     }
 
-    async fn fetch_states(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-        query::Query::prepare(self, selection).await?.states(self).await
+    fn scan_states<'a>(&'a self, selection: &'a ankql::ast::Selection<ankql::ast::Resolved>) -> ankurah_core::storage::SelectionStream<'a> {
+        ankurah_core::storage::selection_stream(
+            move |out| async move { query::Query::prepare(self, selection).await?.states(self, out).await },
+        )
+    }
+
+    async fn select_heads(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<ankurah_proto::KnownEntity>, RetrievalError> {
+        query::Query::prepare(self, selection).await?.heads(self).await
     }
 
     async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {

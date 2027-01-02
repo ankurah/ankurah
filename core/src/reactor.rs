@@ -48,6 +48,14 @@ pub trait AbstractEntity: Clone + std::fmt::Debug {
     fn value(&self, property: &ankql::ast::PropertyId) -> Option<Value>;
 }
 
+/// Authorization of one immutable outgoing live snapshot and its history.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LiveAccess {
+    Denied,
+    State,
+    StateAndEvents,
+}
+
 /// Local retrieval and read checks for a query's credential source.
 // TODO: This is basically a thinner DynContextInner which we have to make tests simpler
 // I'm not sure it's pulling weight. Consider renaming to QueryReadSource; this also enforces per-query read policy.
@@ -55,6 +63,9 @@ pub trait AbstractEntity: Clone + std::fmt::Debug {
 pub trait LocalEntitySource<E: AbstractEntity + Filterable + Send + 'static = Entity>: Send + Sync + 'static {
     /// Recheck an entity before publishing it, including changes arriving after the initial fetch.
     fn can_read(&self, _entity: &E) -> bool { true }
+
+    /// Only sources that can authorize an exact snapshot may publish to peers.
+    fn live_access(&self, _state: &proto::EntityState, _events: &[proto::Attested<proto::Event>]) -> LiveAccess { LiveAccess::Denied }
 
     async fn fetch_entities_from_local(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<E>, RetrievalError>;
 }
@@ -189,6 +200,19 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
     }
 
     /// Clone the private subscription registered under `id`.
+    pub(crate) fn live_access(&self, id: ReactorSubscriptionId, item: &ReactorUpdateItem, state: &proto::EntityState) -> LiveAccess {
+        let Some(subscription) = self.subscription(id) else { return LiveAccess::Denied };
+        let mut access = LiveAccess::Denied;
+        for source in subscription.live_sources(state.entity_id, &item.predicate_relevance) {
+            match source.live_access(state, &item.events) {
+                LiveAccess::StateAndEvents => return LiveAccess::StateAndEvents,
+                LiveAccess::State => access = LiveAccess::State,
+                LiveAccess::Denied => (),
+            }
+        }
+        access
+    }
+
     fn subscription(&self, id: ReactorSubscriptionId) -> Option<Subscription<E, Ev>> {
         self.0.subscriptions.lock().unwrap().get(&id).cloned()
     }

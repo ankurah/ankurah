@@ -19,7 +19,7 @@ pub struct Insert<C: ComponentTuple> {
 /// # Example
 ///
 /// ```rust
-/// # use ankurah::{Component, EntityId, Ref, stream::{SigningKey, Writer}};
+/// # use ankurah::{Component, EntityId, Ref, stream::Writer};
 /// # #[derive(Component)]
 /// # #[component(mint = "../examples/artist.evpack")]
 /// # pub struct Artist { name: String }
@@ -28,9 +28,8 @@ pub struct Insert<C: ComponentTuple> {
 /// # pub struct Album { name: String, artist: Ref<Artist> }
 /// # #[tokio::main(flavor = "current_thread")]
 /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// # let signer = SigningKey::from_bytes(&[42; 32]);
 /// # let album_id = EntityId::random();
-/// let writer = Writer::in_memory(&signer);
+/// let writer = Writer::new(Vec::new());
 /// let artist = writer.insert(Artist { name: "Muse".into() }).await?;
 /// let album = Album { name: "Absolution".into(), artist: artist.r() };
 /// let entry = writer.insert_entry_point((album_id, album)).await?;

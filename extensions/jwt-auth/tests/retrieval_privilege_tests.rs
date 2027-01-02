@@ -199,6 +199,26 @@ async fn guest_retrieves_named_rows_and_scans_nothing() -> anyhow::Result<()> {
     assert!(matches!(remote.get::<Note>(missing).await, Err(RetrievalError::EntityNotFound(id)) if id == missing));
     assert!(remote.fetch::<Note>("true").await?.is_empty(), "a scan still filters unauthorized rows silently");
 
+    // An open Fetch allows by-ID comparisons for visible rows without
+    // extending the token's authority to other rows or past key rotation.
+    use ankurah::{core::node::FetchItem, proto};
+    use futures::{SinkExt, TryStreamExt};
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let selection = Predicate::member_of(member.resolve_model_id::<User>().await?).into();
+        let mut fetch = client.request(node.id, &member_ctx("member-2"), proto::Fetch { selection }).await?;
+        assert!(!fetch.requires_close());
+        let known = |entity_id| proto::KnownEntity { entity_id, head: proto::Clock::default() };
+        fetch.send(known(user_id)).await?;
+        assert!(matches!(fetch.try_next().await?, Some(FetchItem::Delta(delta)) if delta.entity_id == user_id));
+        fetch.send(known(note_id)).await?;
+        assert!(matches!(fetch.try_next().await?, Some(FetchItem::NoDelta(id)) if id == note_id));
+        agent.set_keys(ankurah_jwt_auth::JwtKeys::Signing(common::test_keys_alt()));
+        fetch.send(known(user_id)).await?;
+        assert!(fetch.try_next().await.is_err(), "a stale token cannot continue to retrieve rows");
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+
     // The member's roster is intact.
     assert_eq!(member.fetch::<User>("true").await?.len(), 1);
 

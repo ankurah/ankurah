@@ -1,11 +1,10 @@
 use crate::entity::RemoteTrxEntity;
-use crate::error::{ApplyError, ApplyErrorItem};
+use crate::error::{ApplyError, ApplyErrorItem, RequestError};
 use crate::internal::prelude::*;
 use crate::reactor::{ChangeNotification, ReactorTransaction};
 use crate::retrieval::{CachedEventGetter, LocalStateGetter, SuspenseEvents};
 use crate::storage::StorageTransaction;
-use crate::util::ready_chunks::ReadyChunks;
-use futures::stream::StreamExt;
+use futures::{Stream, TryStreamExt};
 use proto::{Attested, EventStructureError};
 use std::convert::identity;
 
@@ -19,32 +18,38 @@ impl NodeApplier {
     pub(crate) async fn apply_updates<SE, PA>(
         node: &Node<SE, PA>,
         from_peer_id: &proto::EntityId,
-        items: Vec<proto::SubscriptionUpdateItem>,
+        items: impl Stream<Item = Result<proto::SubscriptionUpdateItem, RetrievalError>>,
     ) -> Result<(), ApplyError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
     {
-        tracing::debug!("received subscription update for {} items", items.len());
-
-        // In theory, if initialized_predicate is specified, we could potentially narrow it down to just the context for that predicate
-        // but this feels brittle, because failure to apply this event would affect the other contexts on this node.
-        let Some(relay) = &node.subscription_relay else {
-            return Err(MutationError::InvalidUpdate("Should not be receiving updates without a subscription relay").into());
-        };
-        // A peer may push only what we asked it for, so a push is admissible
-        // only against a standing query of ours with that peer.
-        if !relay.has_subscription_with_peer(from_peer_id) {
-            return Err(MutationError::InvalidUpdate("Should not be receiving updates from a peer we hold no subscription with").into());
-        }
-        let cdata = relay.get_contexts_for_peer(from_peer_id);
-
+        futures::pin_mut!(items);
         // Apply all updates. One bad item must not poison the batch: failures
         // are collected per item, the remaining items still apply, and the
         // reactor is notified for the successfully applied subset.
         let mut reactor_trx = node.reactor.transaction();
         let mut errors: Vec<ApplyErrorItem> = Vec::new();
-        for update in items {
+        let mut failure = None;
+        loop {
+            let update = match items.try_next().await {
+                Ok(Some(update)) => update,
+                Ok(None) => break,
+                Err(error) => {
+                    failure = Some(error.into());
+                    break;
+                }
+            };
+            // A standing query can be removed during an exchange. Drain
+            // the remaining records so its rejection can still be signed.
+            let Some(relay) = node.subscription_relay.as_ref().filter(|relay| relay.has_subscription_with_peer(from_peer_id)) else {
+                failure = Some(MutationError::InvalidUpdate("no standing subscription with this peer").into());
+                continue;
+            };
+            if failure.is_some() {
+                continue;
+            }
+            let cdata = relay.get_contexts_for_peer(from_peer_id);
             let entity_id = update.entity_id;
             let event_getter = CachedEventGetter::new(node, &cdata);
             let state_getter = LocalStateGetter::new(node.storage.clone());
@@ -54,7 +59,12 @@ impl NodeApplier {
             }
         }
 
+        // Verified prefixes are already durable. Publish them exactly once
+        // even if the stream was subsequently truncated or disconnected.
         reactor_trx.commit().await;
+        if let Some(error) = failure {
+            return Err(error);
+        }
 
         if !errors.is_empty() {
             return Err(ApplyError::Items(errors));
@@ -122,7 +132,7 @@ impl NodeApplier {
                 // Batch preparation requires parents before their children.
                 let mut attested_events = crate::event_dag::ordering::topo_sort_events(attested_events)?;
 
-                let state: Attested<proto::EntityState> = (entity_id, state_fragment.clone()).into();
+                let state: Attested<proto::EntityState> = (entity_id, state_fragment).into();
                 node.policy_agent.validate_received_state(node, from_peer_id, &state)?;
 
                 if Self::save_new_entity(node, reactor_trx, &state.payload, &mut attested_events, event_getter, state_getter).await? {
@@ -317,53 +327,34 @@ impl NodeApplier {
         })
     }
 
-    /// Apply multiple EntityDeltas in parallel with batched reactor notification
-    /// Drains all ready futures per wake and notifies the reactor once per batch
-    /// Collects all errors and returns them at the end - caller decides whether to fail or log
-    pub(crate) async fn apply_deltas<SE, PA, E, S>(
+    /// Publish a verified delta before pulling the next one. Keep only
+    /// per-item failures so one bad entity does not discard good siblings.
+    pub(crate) async fn apply_deltas<SE, PA>(
         node: &Node<SE, PA>,
-        from_peer_id: &proto::EntityId,
-        deltas: Vec<proto::EntityDelta>,
-        event_getter: &E,
-        state_getter: &S,
-    ) -> Result<(), ApplyError>
+        peer: proto::EntityId,
+        cdata: &Vec<PA::ContextData>,
+        deltas: impl Stream<Item = Result<proto::EntityDelta, RequestError>>,
+    ) -> Result<(), RetrievalError>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
-        E: SuspenseEvents + Send + Sync,
-        S: crate::retrieval::GetState + Send + Sync,
     {
-        // do not wait for all apply_delta futures to complete - we need to apply all updates in a timely fashion
-        // if there are stragglers, they will be picked up on the next wake
-        // this should in theory be deterministic for eventbridge cases where all events are immediately available
-        let mut ready_chunks = ReadyChunks::new(deltas.into_iter().map(|delta| {
+        futures::pin_mut!(deltas);
+        let state_getter = LocalStateGetter::new(node.storage.clone());
+        let mut errors = Vec::new();
+        while let Some(delta) = deltas.try_next().await? {
             let entity_id = delta.entity_id;
-            async move {
-                let mut reactor_trx = node.reactor.transaction();
-                Self::apply_delta(node, &mut reactor_trx, from_peer_id, delta, event_getter, state_getter)
-                    .await
-                    .map(|()| reactor_trx)
-                    .map_err(|cause| ApplyErrorItem { entity_id, cause })
+            let mut change = node.reactor.transaction();
+            // A bridge may need more events. Release its cache with this item.
+            let getter = CachedEventGetter::new(node, cdata);
+            match Self::apply_delta(node, &mut change, &peer, delta, &getter, &state_getter).await {
+                Ok(()) => change.commit().await,
+                Err(cause) => errors.push(ApplyErrorItem { entity_id, cause }),
             }
-        }));
-
-        let mut all_errors = Vec::new();
-
-        while let Some(results) = ready_chunks.next().await {
-            let mut batch = node.reactor.transaction();
-            for result in results {
-                match result {
-                    Ok(reactor_trx) => batch.merge(reactor_trx),
-                    Err(error) => all_errors.push(error),
-                }
-            }
-            batch.commit().await;
         }
-
-        if !all_errors.is_empty() {
-            return Err(ApplyError::Items(all_errors));
+        if !errors.is_empty() {
+            return Err(ApplyError::Items(errors).into());
         }
-
         Ok(())
     }
 

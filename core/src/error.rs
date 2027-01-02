@@ -49,6 +49,8 @@ pub struct NodeDropped;
 #[cfg_attr(feature = "uniffi", derive(uniffi::Error))]
 #[cfg_attr(feature = "uniffi", uniffi(flat_error))]
 pub enum RetrievalError {
+    #[error("selection changed while reading its rows")]
+    SelectionChanged,
     #[error(transparent)]
     NodeDropped(#[from] NodeDropped),
     #[error("node initialization is not complete")]
@@ -156,6 +158,8 @@ impl From<Infallible> for RetrievalError {
 
 #[derive(Error, Debug, Clone)]
 pub enum RequestError {
+    #[error("peer selection changed during Fetch")]
+    SelectionChanged,
     #[error("node initialization is not complete")]
     NodeNotReady,
     #[error("node halted: {0}")]

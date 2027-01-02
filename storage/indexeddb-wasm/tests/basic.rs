@@ -22,3 +22,36 @@ pub async fn test_indexeddb_basic_workflow() -> Result<(), anyhow::Error> {
     IndexedDBStorageEngine::cleanup(&db_name).await?;
     Ok(())
 }
+
+#[wasm_bindgen_test]
+async fn compact_selection_survives_a_yield_and_detects_changes() -> anyhow::Result<()> {
+    use ankurah::{core::storage::StorageEngine, policy::DEFAULT_CONTEXT, Node, PermissiveAgent};
+    use futures::TryStreamExt;
+    setup();
+    let db = format!("scan-{}", ulid::Ulid::new());
+    {
+        let storage = std::sync::Arc::new(IndexedDBStorageEngine::open(&db).await?);
+        let node = Node::new_durable(storage.clone(), PermissiveAgent::new());
+        let ctx = node.context_async(DEFAULT_CONTEXT).await?;
+        create_albums(&ctx, vec![("A", "2025"), ("B", "2026")]).await?;
+        let selection = ankql::ast::Predicate::member_of(ctx.resolve_model_id::<Album>().await?).into();
+        let heads = storage.select_heads(&selection).await?;
+        assert_eq!(heads.len(), 2);
+        let mut scan = storage.scan_states(&selection);
+        let first = scan.try_next().await?.unwrap();
+        assert_eq!(first.payload.entity_id, heads[0].entity_id);
+        assert_eq!(first.payload.state.head, heads[0].head);
+        gloo_timers::future::TimeoutFuture::new(10).await;
+        let tx = ctx.begin();
+        ctx.get::<Album>(heads[1].entity_id).await?.edit(&tx)?.year()?.replace("2027")?;
+        tx.commit().await?;
+        assert!(matches!(scan.try_next().await, Err(ankurah::error::RetrievalError::SelectionChanged)));
+        let mut fresh = storage.scan_states(&selection);
+        assert!(fresh.try_next().await?.is_some());
+        gloo_timers::future::TimeoutFuture::new(10).await;
+        assert!(fresh.try_next().await?.is_some());
+        assert!(fresh.try_next().await?.is_none());
+    }
+    IndexedDBStorageEngine::cleanup(&db).await?;
+    Ok(())
+}

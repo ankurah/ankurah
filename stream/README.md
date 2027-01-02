@@ -7,6 +7,12 @@ subgraph in memory or process entities as they arrive and release them.
 The sender can designate one entity as the **entry point** for following
 references. A list of independent entities needs no entry point.
 
+Use `Writer::new(sink)` and `Reader::unsigned(source)` to exchange
+records over a trusted connection without a signing key. Signatures are
+optional. They are useful when someone needs to check who endorsed the
+content independently of the connection. Both modes use the same entity,
+component, reference and ending records.
+
 ## Explore stream shapes
 
 Arrows show references. The bottom row shows stream order.
@@ -41,7 +47,7 @@ properties. They give Core and the stream the same IDs for those definitions.
 
 ```rust
 # use ankurah::{Component, Ref};
-# use ankurah::stream::{self, SigningKey};
+# use ankurah::stream;
 # use futures::executor::block_on;
 
 #[derive(Component)]
@@ -58,9 +64,8 @@ pub struct Album {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> { block_on(async {
-# let signer = SigningKey::from_bytes(&[42; 32]);
 // Send the album.
-let writer = stream::Writer::in_memory(&signer);
+let writer = stream::Writer::new(Vec::new());
 let artist = writer.insert(Artist { name: "Muse".into() }).await?;
 writer.insert_entry_point(
     Album { name: "Absolution".into(), artist: artist.r() }, // Or a tuple of components
@@ -68,7 +73,7 @@ writer.insert_entry_point(
 let bytes = writer.finish().await?;
 
 // Read the album and follow its reference to the artist.
-let reader = stream::Reader::new(bytes.as_slice());
+let reader = stream::Reader::unsigned(bytes.as_slice());
 let album = reader.entry_point::<Album>().await?;
 let artist = album.artist()?.await?;
 assert_eq!(album.name()?, "Absolution");
@@ -80,8 +85,8 @@ assert_eq!(artist.name()?, "Muse");
 ```
 
 The reader stops as soon as the sender designates the entry point. The album
-can already refer to the artist because the artist arrived first. Neither
-lookup waits for the final signature.
+can already refer to the artist because the artist arrived first. Read
+through the ending when you need to establish that the stream is complete.
 
 The default features of `ankurah` include everything used here. To build
 without Core, set `default-features = false` and enable `["derive", "stream"]`.
@@ -93,7 +98,7 @@ Muse, the writer sends an album and adds a `FeaturedAlbum` component to Muse.
 The reader waits for that component and follows its reference to the album.
 
 ```rust
-# use ankurah::{Component, Ref, stream::{self, SigningKey, SigningSchedule}};
+# use ankurah::{Component, Ref, stream};
 # use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 # #[derive(Component)]
 # #[component(mint = "../examples/artist.evpack")]
@@ -108,13 +113,11 @@ pub struct FeaturedAlbum {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> { futures::executor::block_on(async {
-# let signer = SigningKey::from_bytes(&[42; 32]);
-# let trusted_key = signer.verifying_key();
 # let (output, input) = tokio::io::duplex(4096);
 # let (sink, source) = (output.compat_write(), input.compat());
 // Connect the writer and reader to opposite ends of a pipe.
-let writer = stream::Writer::new(sink, &signer, SigningSchedule::EACH);
-let reader = stream::Reader::new(source).with_required_signer(&trusted_key)?;
+let writer = stream::Writer::new(sink);
+let reader = stream::Reader::unsigned(source);
 
 let artist = writer.insert_entry_point(Artist { name: "Muse".into() }).await?;
 let muse = reader.entry_point::<Artist>().await?;
@@ -139,7 +142,7 @@ writer.finish().await?;
 ```
 
 The same `muse` view sees the addition as the reader advances. Each update
-becomes visible once the trusted signer covers it. The writer can stay open.
+becomes visible as soon as the complete write arrives. The writer can stay open.
 
 ## Choose what to include
 
@@ -311,7 +314,7 @@ of the same entity. The writer rejects tuples that mix entities or transaction c
 Use `let views = artist.cast::<(ArtistView, LabelView)>()?;` followed by
 `writer.insert(&views).await?` or `writer.insert_entry_point(&views).await?`.
 
-Copying a view creates a new signed write. The outgoing component declaration
+Copying a view creates a new write. The outgoing component declaration
 sets `must_understand`. To preserve the sender’s requirements and signatures
 exactly, forward the original bytes.
 
@@ -345,9 +348,30 @@ values without having the component declarations.
 
 ## Stream to a file or connection
 
+`Writer::new(sink)` writes to any `futures::io::AsyncWrite`, including
+a `Vec<u8>`. Ordinary inserts flush immediately. For a run of ready items,
+`insert_deferred` writes each one and lets the sink coalesce bytes until the
+window fills. Call `flush_checkpoint()` before waiting for a response.
+The unsigned reader never waits for a signature. It checks record structure,
+ending counters and the terminator. Those checks detect truncation but cannot
+authenticate the sender or detect all changes to payloads. The graph reader
+still reports a content digest via `boundary()`.
+
+For an ordered list of independent records, set a stream ID and use
+`ListReader::unsigned(source, limits)`. It decodes one insertion at a time,
+without a graph, transcript hash or checkpoint queue. It accepts consecutive
+anonymous slots and an optional entry flag on the first insertion. A caller
+can discard each view after use. Read through `None` to check completion.
+
+## Signing a stream
+
+Choose the mode before reading any bytes. A different header byte lets either
+reader reject the other mode before publishing writes. It does not establish
+trust. Never fall back to unsigned decoding after a signature error.
+
 `Writer::in_memory(&signer)` collects the bytes in a `Vec<u8>` and signs
 at the end. For a file or connection, pass a `futures::io::AsyncWrite` sink,
-the signing key, and a schedule to `Writer::new`. Each insertion waits for
+the signing key, and a schedule to `Writer::signed`. Each insertion waits for
 the sink to accept its bytes. The writer flushes at checkpoints and finish.
 
 `SigningSchedule::OnFinish` is the default. Use `SigningSchedule::EACH`
@@ -358,14 +382,28 @@ can proceed. The default limit of 1,024 signatures includes the final
 signature. For longer streams, increase the interval or raise the limit on
 both ends.
 
+For independently consumable signed records, use `ListReader::signed` with an expected
+stream ID and verifying key. It accepts consecutive anonymous insertions,
+an optional entry point on the first insertion, and a checkpoint after
+each write. It releases verified views in order without building a graph.
+Only a valid signed ending and terminator produce `None`.
+
+To share the cost of signing, choose a `CheckpointWindow::new(writes, bytes)`
+and set `ListReader::with_window` on the reader. Use
+`writer.insert_deferred(item, window).await?` on ready items. The writer
+writes immediately and signs when a write reaches either threshold.
+Call `writer.flush_checkpoint().await?` before waiting on the peer and
+before `finish`. A final signature alone cannot release pending list items.
+A receiver with a smaller window can reject the stream.
+
 `with_required_signer` gates publication of the preceding records. A key
 can sign a checkpoint without signing the end. To require that key to endorse
 the complete message, call `graph.require_final_signature(&key)?` after
 `read_all` and before acting on the contents.
 
 Calling `finish` immediately prevents further writes, even through cloned
-handles. Await it to sign the complete stream, flush the output, and get
-the open sink back. Use `finish_with_signers` to add other signers alongside
+handles. Await it to write the ending and any required signatures, flush
+the output, and get the open sink back. Use `finish_with_signers` to add other signers alongside
 the writer's own key.
 
 If finishing fails, `FinishError` returns the sink with potentially partial

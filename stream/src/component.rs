@@ -93,7 +93,7 @@ tuples!(A, B, C, D, E, F, G, H, I, J);
 tuples!(A, B, C, D, E, F, G, H, I, J, K);
 tuples!(A, B, C, D, E, F, G, H, I, J, K, L);
 
-pub(crate) fn written<C: ComponentTuple>(components: &C) -> Result<Vec<ComponentData>, Error> {
+pub(crate) fn written<C: ComponentTuple>(components: C) -> Result<Vec<ComponentData>, Error> {
     let mut out = Vec::new();
     components.collect(&mut out)?;
     out.sort_unstable_by_key(|c| c.id);

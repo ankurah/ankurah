@@ -93,6 +93,21 @@ impl WeakEntitySet {
         Ok((false, entity))
     }
 
+    /// The caller just re-read the selected row from canonical storage.
+    /// Install it once or merge with the resident that won the race.
+    pub(crate) async fn with_stored_state<E: GetEvents + Send + Sync>(
+        &self,
+        event_getter: &E,
+        id: EntityId,
+        state: State,
+    ) -> Result<Entity, RetrievalError> {
+        let (resident, entity) = self.get_or_insert_state(id, &state)?;
+        if resident {
+            entity.state.apply_state(event_getter, &state).await?;
+        }
+        Ok(Entity::from_resident(entity))
+    }
+
     /// Reconstitute or merge committed state without replacing a retained resident entity.
     /// Returns `(changed, entity)`; `changed` is `None` when first loading the entity.
     pub async fn with_state<S, E>(

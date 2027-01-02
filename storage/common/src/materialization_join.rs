@@ -47,7 +47,7 @@ impl MaterializationJoin {
     /// Property values are repeated in each of an entity's materializations; COALESCE
     /// reads them from whichever participating table has that entity.
     pub fn sql(&self, entity_table: &str, properties: &[PropertyId], models: &[ComponentId]) -> String {
-        let mut columns = vec![r#"e."id" AS "id""#.to_owned()];
+        let mut columns = vec![r#"e."id" AS "id", e."state_buffer", e."head", e."attestations""#.to_owned()];
         let mut joins = Vec::new();
         for model in models.iter().filter(|model| !self.tables.iter().any(|table| table.model == **model)) {
             columns.push(format!("FALSE AS {}", quote(&membership_column(model))));

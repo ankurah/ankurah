@@ -1,6 +1,7 @@
 mod common;
 
 use ankql::ast::Predicate;
+use ankurah::core::node::FetchItem;
 use ankurah::core::{
     entity::Entity,
     error::ValidationError,
@@ -15,6 +16,7 @@ use ankurah_connector_local_process::LocalProcessConnection;
 use ankurah_storage_sled::SledStorageEngine;
 use anyhow::Result;
 use async_trait::async_trait;
+use futures_util::{SinkExt, TryStreamExt};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -42,17 +44,18 @@ async fn peer_get_preserves_denial_and_absence_even_with_a_cached_entity() -> Re
 
     let model = *Pet::descriptor().id().as_entity_id().unwrap();
     let missing = proto::EntityId::random();
-    let response = client.request(server.id, &DEFAULT_CONTEXT, proto::NodeRequestBody::Get { ids: vec![id, missing, model] }).await?;
-    // Exercise the actual wire shape, including a successful catalog bootstrap read in the same batch.
-    let response: proto::NodeResponseBody = bincode::deserialize(&bincode::serialize(&response)?)?;
-    match response {
-        proto::NodeResponseBody::Get(results) => assert!(matches!(
-            results.as_slice(),
-            [proto::GetResult::AccessDenied(denied), proto::GetResult::NotFound(absent), proto::GetResult::Found(state)]
-                if *denied == id && *absent == missing && state.payload.entity_id == model
-        )),
-        response => panic!("unexpected response: {response:?}"),
+    let mut read = client.request(server.id, &DEFAULT_CONTEXT, proto::GetBatch).await?;
+    for entity in [id, missing, model] {
+        read.send(entity).await?;
     }
+    read.close().await?;
+    let results: Vec<_> = read.try_collect().await?;
+    let results: Vec<proto::GetResult> = bincode::deserialize(&bincode::serialize(&results)?)?;
+    assert!(matches!(
+        results.as_slice(),
+        [proto::GetResult::AccessDenied(denied), proto::GetResult::NotFound(absent), proto::GetResult::Found(state)]
+            if *denied == id && *absent == missing && state.payload.entity_id == model
+    ));
     for cached in [false, true] {
         let result = if cached { reader.get_cached::<Pet>(id).await } else { reader.get::<Pet>(id).await };
         assert!(matches!(result, Err(RetrievalError::AccessDenied(_))), "peer denial must not fall back to retained state");
@@ -279,42 +282,48 @@ async fn catalog_reads_bypass_policy_including_event_bridges() -> Result<()> {
         let events = storage.dump_entity_events(entity_id).await?;
         assert!(!events.is_empty());
 
-        let requests = [
-            proto::NodeRequestBody::Get { ids: vec![entity_id] },
-            proto::NodeRequestBody::GetEvents { event_ids: events.iter().map(|event| event.payload.id()).collect() },
-            proto::NodeRequestBody::Fetch {
-                selection: Predicate::member_of(model).into(),
-                known_matches: vec![proto::KnownEntity { entity_id, head: known_head.clone() }],
-            },
-            proto::NodeRequestBody::SubscribeQuery {
-                query_id: proto::QueryId::new(),
-                selection: Predicate::member_of(model).into(),
-                version: 1,
-                known_matches: vec![proto::KnownEntity { entity_id, head: known_head }],
-            },
-        ];
-        for request in requests {
-            match client.request(server.id, &credentials, request).await? {
-                proto::NodeResponseBody::Get(results) => assert!(matches!(results.as_slice(), [proto::GetResult::Found(_)])),
-                proto::NodeResponseBody::GetEvents(received) => assert_eq!(received.len(), events.len()),
-                proto::NodeResponseBody::Fetch(deltas) | proto::NodeResponseBody::QuerySubscribed { deltas, .. } => {
-                    let delta = deltas.iter().find(|delta| delta.entity_id == entity_id).expect("catalog row must be readable");
-                    assert!(matches!(&delta.content, proto::DeltaContent::EventBridge { events } if events.len() == 1), "{delta:?}");
-                }
-                response => panic!("catalog read failed for {label}: {response:?}"),
-            }
+        let mut get = client.request(server.id, &credentials, proto::Get).await?;
+        get.send(entity_id).await?;
+        get.close().await?;
+        assert!(matches!(get.try_next().await?, Some(proto::GetResult::Found(_))));
+        assert!(get.try_next().await?.is_none());
+
+        let mut read = client.request(server.id, &credentials, proto::GetEvents).await?;
+        for e in &events {
+            read.send(e.payload.id()).await?;
+        }
+        read.close().await?;
+        assert_eq!(read.try_filter_map(|item| std::future::ready(Ok(item.found()))).try_collect::<Vec<_>>().await?.len(), events.len());
+
+        let known = proto::KnownEntity { entity_id, head: known_head };
+        let mut fetch = client.request(server.id, &credentials, proto::Fetch { selection: Predicate::member_of(model).into() }).await?;
+        fetch.send(known.clone()).await?;
+        fetch.close().await?;
+        let fetched = fetch.try_collect::<Vec<_>>().await?;
+        let mut sub = client
+            .request(
+                server.id,
+                &credentials,
+                proto::SubscribeQuery { query_id: proto::QueryId::new(), selection: Predicate::member_of(model).into(), version: 1 },
+            )
+            .await?;
+        sub.send(known).await?;
+        sub.close().await?;
+        let subscribed = sub.try_collect::<Vec<_>>().await?;
+        let fetched = fetched.into_iter().filter_map(|item| if let FetchItem::Delta(delta) = item { Some(delta) } else { None }).collect();
+        for deltas in [fetched, subscribed] {
+            let delta = deltas.iter().find(|delta| delta.entity_id == entity_id).expect("catalog row must be readable");
+            assert!(matches!(&delta.content,proto::DeltaContent::EventBridge{events} if events.len() == 1), "{delta:?}");
         }
     }
 
     for model in [context.resolve_model_id::<Pet>().await?, proto::ComponentId::EntityId(proto::EntityId::random())] {
-        let response = client
-            .request(
-                server.id,
-                &DEFAULT_CONTEXT,
-                proto::NodeRequestBody::Fetch { selection: Predicate::member_of(model).into(), known_matches: vec![] },
-            )
-            .await?;
-        assert!(matches!(response, proto::NodeResponseBody::Error(message) if message.contains("all reads denied")));
+        let mut request =
+            client.request(server.id, &DEFAULT_CONTEXT, proto::Fetch { selection: Predicate::member_of(model).into() }).await?;
+        request.close().await?;
+        assert!(
+            matches!(request.try_next().await, Err(ankurah::error::RequestError::ServerError(message)) if message.contains("all reads denied"))
+        );
     }
     Ok(())
 }
@@ -492,45 +501,26 @@ async fn get_events_retrieves_identities_across_model_memberships() -> Result<()
         trx.create(&Album { name: "other-model".into(), year: "2026".into() }).await?;
         trx.commit_and_return_events().await?.into_iter().next().expect("album genesis event")
     };
-    let response = client
-        .request(server.id, &DEFAULT_CONTEXT, proto::NodeRequestBody::GetEvents { event_ids: vec![pet_event.id(), album_event.id()] })
-        .await?;
-
-    match response {
-        proto::NodeResponseBody::GetEvents(events) => {
-            let ids: HashSet<_> = events.iter().map(|event| event.payload.id()).collect();
-            assert_eq!(ids, [pet_event.id(), album_event.id()].into());
-        }
-        other => panic!("expected GetEvents response, got {other}"),
-    }
+    let get_events = async |ids: Vec<EventId>| {
+        let request = client.request(server.id, &DEFAULT_CONTEXT, proto::GetEvents).await?;
+        request
+            .with_inputs(futures_util::stream::iter(ids))
+            .try_filter_map(|item| std::future::ready(Ok(item.found())))
+            .try_collect::<Vec<_>>()
+            .await
+    };
+    let events = get_events(vec![pet_event.id(), album_event.id()]).await?;
+    let ids: HashSet<_> = events.iter().map(|event| event.payload.id()).collect();
+    assert_eq!(ids, [pet_event.id(), album_event.id()].into());
 
     agent.deny_read_events.lock().unwrap().insert(pet_event.id());
-    let response = client
-        .request(server.id, &DEFAULT_CONTEXT, proto::NodeRequestBody::GetEvents { event_ids: vec![pet_event.id(), album_event.id()] })
-        .await?;
-    assert!(
-        matches!(response, proto::NodeResponseBody::GetEvents(events)
-        if events.len() == 1 && events[0].payload.id() == album_event.id()),
-        "event-specific denial still applies"
-    );
-
+    let events = get_events(vec![pet_event.id(), album_event.id()]).await?;
+    assert!(events.len() == 1 && events[0].payload.id() == album_event.id(), "event-specific denial still applies");
     let model = *Pet::descriptor().id().as_entity_id().unwrap();
     let catalog_event = server.storage.dump_entity_events(model).await?.into_iter().next().unwrap();
     agent.deny_read_events.lock().unwrap().insert(catalog_event.payload.id());
     agent.deny_reads.store(true, Ordering::SeqCst);
-    let response = client
-        .request(
-            server.id,
-            &DEFAULT_CONTEXT,
-            proto::NodeRequestBody::GetEvents {
-                event_ids: vec![pet_event.id(), album_event.id(), catalog_event.payload.id(), EventId::from_bytes([0xfe; 32])],
-            },
-        )
-        .await?;
-    assert!(
-        matches!(response, proto::NodeResponseBody::GetEvents(events) if events == vec![catalog_event]),
-        "entity denial excludes user events but cannot block catalog bootstrap"
-    );
-
+    let events = get_events(vec![pet_event.id(), album_event.id(), catalog_event.payload.id(), EventId::from_bytes([0xfe; 32])]).await?;
+    assert_eq!(events, vec![catalog_event], "entity denial excludes user events but cannot block catalog bootstrap");
     Ok(())
 }

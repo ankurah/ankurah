@@ -1,6 +1,7 @@
 mod common;
 use ankurah::error::RetrievalError;
 use common::*;
+use futures_util::{SinkExt, TryStreamExt};
 
 /// context.get() with a nonexistent entity ID returns an error.
 #[tokio::test]
@@ -36,7 +37,6 @@ async fn server_rejects_update_for_nonexistent() -> anyhow::Result<()> {
     let _conn: LocalProcessConnection<SledStorageEngine, PermissiveAgent, SledStorageEngine, PermissiveAgent> =
         LocalProcessConnection::new(&server, &client).await?;
     client.wait_ready().await?;
-    let album_model = server.context(DEFAULT_CONTEXT)?.resolve_model_id::<Album>().await?;
 
     // A synthetic genesis parent keeps the update structurally valid; its entity is unknown.
     let fake_update = proto::Event::update(
@@ -46,18 +46,12 @@ async fn server_rejects_update_for_nonexistent() -> anyhow::Result<()> {
         proto::OperationSet::default(),
     );
 
-    let resp = client
-        .request(
-            server.id,
-            &DEFAULT_CONTEXT,
-            proto::NodeRequestBody::CommitTransaction {
-                id: proto::TransactionId::new(),
-                events: vec![proto::Attested::opt(fake_update, None)],
-            },
-        )
-        .await?;
+    let mut request = client.request(server.id, &DEFAULT_CONTEXT, proto::CommitTransaction { id: proto::TransactionId::new() }).await?;
+    request.send(proto::Attested::opt(fake_update, None)).await?;
+    request.close().await?;
+    let resp = request.try_next().await;
 
-    assert!(matches!(resp, proto::NodeResponseBody::Error(_)));
+    assert!(matches!(resp, Err(ankurah::error::RequestError::ServerError(_))));
     Ok(())
 }
 
@@ -93,17 +87,11 @@ async fn server_refuses_a_genesis_whose_content_derives_a_different_id() -> anyh
     );
     fake_create.entity_id = existing_id;
 
-    let resp = client
-        .request(
-            server.id,
-            &DEFAULT_CONTEXT,
-            proto::NodeRequestBody::CommitTransaction {
-                id: proto::TransactionId::new(),
-                events: vec![proto::Attested::opt(fake_create, None)],
-            },
-        )
-        .await?;
+    let mut request = client.request(server.id, &DEFAULT_CONTEXT, proto::CommitTransaction { id: proto::TransactionId::new() }).await?;
+    request.send(proto::Attested::opt(fake_create, None)).await?;
+    request.close().await?;
+    let resp = request.try_next().await;
 
-    assert!(matches!(resp, proto::NodeResponseBody::Error(_)));
+    assert!(matches!(resp, Err(ankurah::error::RequestError::ServerError(_))));
     Ok(())
 }

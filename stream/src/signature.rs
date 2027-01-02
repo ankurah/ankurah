@@ -32,10 +32,10 @@ pub(crate) struct Transcript {
     bytes: u64,
 }
 impl Transcript {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(header: &[u8]) -> Self {
         let mut hash = Sha256::new();
-        hash.update(wire::HEADER);
-        Self { hash, records: 0, bytes: wire::HEADER.len() as u64 }
+        hash.update(header);
+        Self { hash, records: 0, bytes: header.len() as u64 }
     }
     pub(crate) fn include(&mut self, frame: &[u8]) {
         self.hash.update(frame);

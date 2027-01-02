@@ -36,10 +36,26 @@ impl SigningSchedule {
     pub const EACH: Self = Self::Every(std::num::NonZeroUsize::MIN);
 }
 
+/// Bound how much work can share one checkpoint. Close the group after the
+/// write crossing either threshold. One large record is still limited by the
+/// frame budget. The receiver needs the same or a larger window.
+#[derive(Clone, Copy, Debug)]
+pub struct CheckpointWindow {
+    writes: usize,
+    bytes: u64,
+}
+impl CheckpointWindow {
+    pub const fn new(writes: usize, bytes: u64) -> Self {
+        assert!(writes > 0 && bytes > 0);
+        Self { writes, bytes }
+    }
+    pub(crate) fn full(self, writes: usize, bytes: u64) -> bool { writes >= self.writes || bytes >= self.bytes }
+}
+
 /// Write entities and their relationships to a stream.
 pub struct Writer<S> {
     shared: Arc<Shared<S>>,
-    signer: Arc<SigningKey>,
+    signer: Option<Arc<SigningKey>>,
 }
 struct Shared<S> {
     lifecycle: AtomicU8,
@@ -51,10 +67,11 @@ struct State<S> {
     // Entity handles may trigger a checkpoint but must not keep the signing key alive.
     signer: Weak<SigningKey>,
     schedule: SigningSchedule,
-    unsigned_writes: usize,
+    pending_writes: usize,
+    checkpoint_bytes: u64,
     limits: Limits,
     bytes: u64,
-    transcript: Transcript,
+    transcript: Option<Transcript>,
     dictionary: Dictionary,
     facts: Facts,
     next_slot: u32,
@@ -87,24 +104,32 @@ impl Reservation {
 
 impl Writer<Vec<u8>> {
     /// Write to a byte buffer and sign it when you call [`finish`](Self::finish).
-    pub fn in_memory(signer: &SigningKey) -> Self { Self::new(Vec::new(), signer, SigningSchedule::default()) }
+    pub fn in_memory(signer: &SigningKey) -> Self { Self::signed(Vec::new(), signer, SigningSchedule::default()) }
 }
 impl<S: AsyncWrite + Unpin> Writer<S> {
+    /// Write an unsigned stream to `sink`. Ordinary insertions flush immediately.
+    /// The caller must provide any required channel integrity.
+    pub fn new(sink: S) -> Self { Self::build(sink, None, SigningSchedule::EACH) }
+
     /// Write to `sink` with the given signing key and checkpoint schedule.
-    pub fn new(sink: S, signer: &SigningKey, schedule: SigningSchedule) -> Self {
-        let signer = Arc::new(signer.clone());
+    pub fn signed(sink: S, signer: &SigningKey, schedule: SigningSchedule) -> Self {
+        Self::build(sink, Some(Arc::new(signer.clone())), schedule)
+    }
+
+    fn build(sink: S, signer: Option<Arc<SigningKey>>, schedule: SigningSchedule) -> Self {
         Self {
             shared: Arc::new(Shared {
                 lifecycle: AtomicU8::default(),
                 state: Mutex::new(State {
                     scope: SlotScope::default(),
                     sink: Some(sink),
-                    signer: Arc::downgrade(&signer),
+                    signer: signer.as_ref().map(Arc::downgrade).unwrap_or_default(),
                     schedule,
-                    unsigned_writes: 0,
+                    pending_writes: 0,
+                    checkpoint_bytes: 0,
                     limits: Limits::default(),
                     bytes: 0,
-                    transcript: Transcript::new(),
+                    transcript: signer.as_ref().map(|_| Transcript::new(wire::HEADER)),
                     dictionary: Dictionary::default(),
                     facts: Facts::default(),
                     next_slot: 0,
@@ -159,7 +184,7 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
         components: impl IntoComponentTuple<C>,
     ) -> Result<StreamEntity<WriteAccess<S>>, Error> {
         let input = Insert { id: None, components: components.into_tuple() };
-        self.shared.write(input, false, Some(reservation.target)).await
+        self.shared.write(input, false, Some(reservation.target), None).await
     }
 
     /// Insert a component or tuple of components as one anonymous entity.
@@ -171,12 +196,37 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
     /// References to anonymous entities in a different stream must be
     /// replaced with references to their new targets before insertion.
     pub async fn insert<K, I: IntoEntity<K>>(&self, input: I) -> Result<StreamEntity<WriteAccess<S>>, I::Error> {
-        Ok(self.shared.write(input.into_entity()?, false, None).await?)
+        Ok(self.shared.write(input.into_entity()?, false, None, None).await?)
     }
+    /// Write now, deferring this insertion's checkpoint until the window fills.
+    /// With `SigningSchedule::EACH`, a normal insert closes the window as well.
+    /// Call [Self::flush_checkpoint] before waiting for a peer to respond.
+    /// On unsigned streams this defers only the sink flush. Each record is
+    /// independently readable as soon as it reaches the receiver.
+    pub async fn insert_deferred<K, I: IntoEntity<K>>(
+        &self,
+        input: I,
+        window: CheckpointWindow,
+    ) -> Result<StreamEntity<WriteAccess<S>>, I::Error> {
+        Ok(self.shared.write(input.into_entity()?, false, None, Some(window)).await?)
+    }
+
+    /// Flush deferred writes. On signed streams this also signs any pending
+    /// writes, without duplicating an automatic checkpoint.
+    pub async fn flush_checkpoint(&self) -> Result<(), Error> {
+        let mut state = self.shared.lock().await;
+        self.shared.require_open()?;
+        if state.pending_writes != 0 {
+            let mut operation = state.flush_group(&self.shared.lifecycle, Vec::new()).await?;
+            operation.complete();
+        }
+        Ok(())
+    }
+
     /// Insert an entity and designate it as the entry point.
     /// Accepts the same inputs as [`insert`](Self::insert).
     pub async fn insert_entry_point<K, I: IntoEntity<K>>(&self, input: I) -> Result<StreamEntity<WriteAccess<S>>, I::Error> {
-        Ok(self.shared.write(input.into_entity()?, true, None).await?)
+        Ok(self.shared.write(input.into_entity()?, true, None, None).await?)
     }
     /// Designate an already inserted entity exactly once.
     pub async fn set_entry_point(&self, entity: &StreamEntity<WriteAccess<S>>) -> Result<(), Error> {
@@ -187,27 +237,30 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
         self.shared.require_open()?;
         state.facts.check_entry()?;
         let frame = wire::frame(wire::ENTRY_POINT, &encode_target(entity.target), &state.limits)?;
-        let mut operation = state.write_update(&self.shared.lifecycle, vec![frame]).await?;
+        let mut operation = state.write_update(&self.shared.lifecycle, vec![frame], None).await?;
         state.facts.entry_point = true;
         operation.complete();
         Ok(())
     }
     /// Sign and flush the current prefix now, restarting the checkpoint interval.
-    pub async fn sign_now(&self) -> Result<(), Error> { self.sign_with(&self.signer).await }
+    pub async fn sign_now(&self) -> Result<(), Error> {
+        self.sign_with(self.signer.as_deref().ok_or(Error::Invalid("unsigned stream"))?).await
+    }
 
     /// Add a checkpoint from a specific signer without closing the stream.
     pub async fn sign_with(&self, key: &SigningKey) -> Result<(), Error> {
+        let signer = self.signer.as_ref().ok_or(Error::Invalid("unsigned stream"))?;
         let mut state = self.shared.lock().await;
         self.shared.require_open()?;
         let mut operation = state.checkpoint(&self.shared.lifecycle, Vec::new(), key).await?;
-        if key.verifying_key() == self.signer.verifying_key() {
-            state.unsigned_writes = 0;
+        if key.verifying_key() == signer.verifying_key() {
+            state.flushed();
         }
         operation.complete();
         Ok(())
     }
 
-    /// Seal the stream, sign it, flush the output, and return the open sink.
+    /// Seal the stream, sign if configured, flush the output, and return the open sink.
     pub fn finish(self) -> impl Future<Output = Result<S, FinishError<S>>> { self.finish_with_signers(&[]) }
 
     /// Finish with additional signatures alongside the writer's own signature.
@@ -218,7 +271,7 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
         async move {
             let writer = self;
             let mut state = writer.shared.lock().await;
-            let result = if writer.shared.failed() { Err(Error::Failed) } else { state.finish(&writer.signer, additional).await };
+            let result = if writer.shared.failed() { Err(Error::Failed) } else { state.finish(writer.signer.as_deref(), additional).await };
             let sink = state.sink.take().expect("only the consumed writer takes its sink");
             writer.shared.finished(result.is_ok());
             match result {
@@ -237,7 +290,7 @@ impl<S: AsyncWrite + Unpin> StreamEntity<WriteAccess<S>> {
     /// Components in the same call must agree on shared values.
     pub async fn add_components<C: ComponentTuple>(&self, components: impl IntoComponentTuple<C>) -> Result<(), Error> {
         let input = Insert { id: None, components: components.into_tuple() };
-        self.access.shared.write(input, false, Some(self.target)).await?;
+        self.access.shared.write(input, false, Some(self.target), None).await?;
         Ok(())
     }
 }
@@ -247,6 +300,7 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
         input: Insert<C>,
         entry: bool,
         existing: Option<RefTarget>,
+        window: Option<CheckpointWindow>,
     ) -> Result<StreamEntity<WriteAccess<S>>, Error> {
         let Insert { id, components } = input;
         let mut state = self.lock().await;
@@ -264,14 +318,17 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
             }
             None => state.fresh_target()?,
         };
-        let components = component::written(&components)?;
+        // Consume each representation before building the next. The sink may stall
+        // for an arbitrary time while the peer is still reading this record.
+        let components = component::written(components)?;
         state.facts.check_write(&state.limits)?;
-        let encoded = EncodedComponent::encode_all(&components, state.scope, state.next_slot, &state.facts.remaining(state.limits))?;
+        let (encoded, component_bytes) =
+            EncodedComponent::encode_all(components, state.scope, state.next_slot, &state.facts.remaining(state.limits))?;
         state.facts.validate(entry, &encoded)?;
         let mut prefix = encode_target(target);
         prefix.push(u8::from(entry));
-        let write = state.dictionary.prepare_write(prefix, &encoded, &state.limits)?;
-        let mut operation = state.write_update(&self.lifecycle, write.frames).await?;
+        let write = state.dictionary.prepare_write(&prefix, &encoded, component_bytes, &state.limits)?;
+        let mut operation = state.write_update(&self.lifecycle, write.frames, window).await?;
         state.dictionary.commit(write.definitions);
         if named.is_none() {
             state.next_slot += 1;
@@ -289,6 +346,12 @@ impl<S: AsyncWrite + Unpin> State<S> {
         Ok(self.scope.target(self.next_slot))
     }
     fn check_update(&self, frames: &[Vec<u8>]) -> Result<(), Error> {
+        if self.transcript.is_none() {
+            if self.limits.frame_bytes < wire::END_LEN {
+                return Err(Error::Limit("frame bytes"));
+            }
+            return self.check_output(frames, wire::UNSIGNED_TRAILER_LEN);
+        }
         if self.limits.frame_bytes < wire::SIGNATURE_LEN {
             return Err(Error::Limit("frame bytes"));
         }
@@ -311,8 +374,10 @@ impl<S: AsyncWrite + Unpin> State<S> {
     async fn write_content(&mut self, frames: &[Vec<u8>]) -> Result<(), Error> {
         self.write_frames(frames).await?;
         self.endorsements.clear();
-        for frame in frames {
-            self.transcript.include(frame);
+        if let Some(transcript) = &mut self.transcript {
+            for frame in frames {
+                transcript.include(frame);
+            }
         }
         Ok(())
     }
@@ -320,7 +385,7 @@ impl<S: AsyncWrite + Unpin> State<S> {
     async fn write_frames(&mut self, frames: &[Vec<u8>]) -> Result<(), Error> {
         let sink = self.sink.as_mut().ok_or(Error::Closed)?;
         if self.bytes == 0 {
-            sink.write_all(wire::HEADER).await?;
+            sink.write_all(if self.transcript.is_some() { wire::HEADER } else { wire::UNSIGNED_HEADER }).await?;
             self.bytes += wire::HEADER.len() as u64;
         }
         for frame in frames {
@@ -329,25 +394,53 @@ impl<S: AsyncWrite + Unpin> State<S> {
         }
         Ok(())
     }
-    async fn write_update<'a>(&mut self, lifecycle: &'a AtomicU8, frames: Vec<Vec<u8>>) -> Result<Accepted<'a>, Error> {
-        if let SigningSchedule::Every(interval) = self.schedule {
-            if self.unsigned_writes == interval.get() - 1 {
-                let key = self.signer.upgrade().ok_or(Error::Closed)?;
-                let operation = self.checkpoint(lifecycle, frames, &key).await?;
-                self.unsigned_writes = 0;
-                return Ok(operation);
+    fn flushed(&mut self) {
+        self.pending_writes = 0;
+        self.checkpoint_bytes = self.bytes;
+    }
+
+    async fn write_update<'a>(
+        &mut self,
+        lifecycle: &'a AtomicU8,
+        frames: Vec<Vec<u8>>,
+        window: Option<CheckpointWindow>,
+    ) -> Result<Accepted<'a>, Error> {
+        let checkpoint = match window {
+            Some(limit) => {
+                let pending = if self.bytes == 0 { wire::HEADER.len() as u64 } else { self.bytes - self.checkpoint_bytes };
+                let bytes = frames.iter().fold(pending, |n, f| n.saturating_add(f.len() as u64));
+                limit.full(self.pending_writes + 1, bytes)
             }
+            None => matches!(self.schedule, SigningSchedule::Every(interval) if self.pending_writes>=interval.get()-1),
+        };
+        if checkpoint {
+            return self.flush_group(lifecycle, frames).await;
         }
         self.check_update(&frames)?;
         let operation = Accepted::new(lifecycle);
         self.write_content(&frames).await?;
-        self.unsigned_writes += 1;
+        self.pending_writes += 1;
+        Ok(operation)
+    }
+
+    async fn flush_group<'a>(&mut self, lifecycle: &'a AtomicU8, frames: Vec<Vec<u8>>) -> Result<Accepted<'a>, Error> {
+        let operation = if self.transcript.is_some() {
+            let key = self.signer.upgrade().ok_or(Error::Closed)?;
+            self.checkpoint(lifecycle, frames, &key).await?
+        } else {
+            self.check_update(&frames)?;
+            let operation = Accepted::new(lifecycle);
+            self.write_frames(&frames).await?;
+            self.sink.as_mut().ok_or(Error::Closed)?.flush().await?;
+            operation
+        };
+        self.flushed();
         Ok(operation)
     }
 
     async fn checkpoint<'a>(&mut self, lifecycle: &'a AtomicU8, mut frames: Vec<Vec<u8>>, key: &SigningKey) -> Result<Accepted<'a>, Error> {
         // Validate the update and its signature together before emitting either.
-        let mut transcript = self.transcript.clone();
+        let mut transcript = self.transcript.clone().ok_or(Error::Invalid("unsigned stream"))?;
         for frame in &frames {
             transcript.include(frame);
         }
@@ -365,8 +458,9 @@ impl<S: AsyncWrite + Unpin> State<S> {
         let operation = Accepted::new(lifecycle);
         self.write_frames(&frames).await?;
         self.sink.as_mut().ok_or(Error::Closed)?.flush().await?;
-        self.transcript = transcript;
+        self.transcript = Some(transcript);
         self.signatures += 1;
+
         if advances {
             self.endorsements.clear();
         }
@@ -374,9 +468,12 @@ impl<S: AsyncWrite + Unpin> State<S> {
         Ok(operation)
     }
 
-    async fn finish(&mut self, signer: &SigningKey, additional: &[&SigningKey]) -> Result<(), Error> {
-        let signers = std::iter::once(signer).chain(additional.iter().copied());
-        if self.signatures.saturating_add(additional.len()) >= self.limits.signatures {
+    async fn finish(&mut self, signer: Option<&SigningKey>, additional: &[&SigningKey]) -> Result<(), Error> {
+        if signer.is_none() && !additional.is_empty() {
+            return Err(Error::Invalid("unsigned stream"));
+        }
+        let signers = signer.into_iter().chain(additional.iter().copied());
+        if signer.is_some() && self.signatures.saturating_add(additional.len()) >= self.limits.signatures {
             return Err(Error::Limit("signatures"));
         }
         let mut keys = BTreeSet::new();
@@ -386,12 +483,13 @@ impl<S: AsyncWrite + Unpin> State<S> {
             }
         }
         let ending = wire::frame(wire::END, &self.facts.ending(), &self.limits)?;
-        let mut transcript = self.transcript.clone();
-        transcript.include(&ending);
-        let boundary = transcript.boundary(true);
         let mut frames = vec![ending];
-        for signer in signers {
-            frames.push(wire::frame(wire::SIGNATURE, &signature::encode(signer, &boundary), &self.limits)?);
+        if let Some(mut transcript) = self.transcript.clone() {
+            transcript.include(&frames[0]);
+            let boundary = transcript.boundary(true);
+            for signer in signers {
+                frames.push(wire::frame(wire::SIGNATURE, &signature::encode(signer, &boundary), &self.limits)?);
+            }
         }
         frames.push(wire::frame(wire::TERMINATOR, &[], &self.limits)?);
         self.check_output(&frames, 0)?;

@@ -13,9 +13,14 @@ enum Delivery {
     Stream(PeerStream),
 }
 
-fn pipe(end: tokio::io::DuplexStream) -> PeerStream {
+fn pipe(end: tokio::io::DuplexStream, signed: bool) -> PeerStream {
     let (read, write) = tokio::io::split(end);
-    PeerStream::new(read.compat(), write.compat_write())
+    let stream = PeerStream::new(read.compat(), write.compat_write());
+    if signed {
+        stream
+    } else {
+        stream.trust_transport()
+    }
 }
 
 use ankurah_core::connector::{PeerSender, SendError};
@@ -25,18 +30,22 @@ use ankurah_core::node::{Node, WeakNode};
 /// Sender for local process connection
 pub struct LocalProcessSender {
     sender: mpsc::Sender<Delivery>,
+    abort: tokio::sync::watch::Sender<bool>,
     connection: ConnectionId,
     node_id: proto::EntityId,
+    signed: bool,
 }
 
 #[async_trait]
 impl PeerStreams for LocalProcessSender {
     fn connection_id(&self) -> ConnectionId { self.connection }
 
+    fn abort(&self) { self.abort.send_replace(true); }
+
     async fn open(&self) -> Result<PeerStream, SendError> {
         let (local, remote) = tokio::io::duplex(64 * 1024);
-        self.sender.send(Delivery::Stream(pipe(remote))).await.map_err(|_| SendError::ConnectionClosed)?;
-        Ok(pipe(local))
+        self.sender.send(Delivery::Stream(pipe(remote, self.signed))).await.map_err(|_| SendError::ConnectionClosed)?;
+        Ok(pipe(local, self.signed))
     }
 }
 
@@ -76,20 +85,34 @@ where
     SE2: StorageEngine + Send + Sync + 'static,
     PA2: PolicyAgent + Send + Sync + 'static,
 {
-    /// Create a new LocalConnector and establish connection between the nodes
-    pub async fn new(node1: &Node<SE1, PA1>, node2: &Node<SE2, PA2>) -> anyhow::Result<Self> {
+    /// Establish an in-process connection using the integrity of the private pipes.
+    pub async fn new(node1: &Node<SE1, PA1>, node2: &Node<SE2, PA2>) -> anyhow::Result<Self> { Self::connect(node1, node2, false).await }
+
+    /// Require signed streams in both directions, including on local pipes.
+    pub async fn new_signed(node1: &Node<SE1, PA1>, node2: &Node<SE2, PA2>) -> anyhow::Result<Self> {
+        Self::connect(node1, node2, true).await
+    }
+
+    async fn connect(node1: &Node<SE1, PA1>, node2: &Node<SE2, PA2>, signed: bool) -> anyhow::Result<Self> {
         let (node1_tx, node1_rx) = mpsc::channel(1024);
         let (node2_tx, node2_rx) = mpsc::channel(1024);
 
         let connection = ConnectionId::new();
+        let (abort, closed) = tokio::sync::watch::channel(false);
         let register_node1 = async {
             node1
-                .register_peer(node2.presence().await?, Box::new(LocalProcessSender { connection, sender: node2_tx, node_id: node2.id }))
+                .register_peer(
+                    node2.presence().await?,
+                    Box::new(LocalProcessSender { connection, signed, abort: abort.clone(), sender: node2_tx, node_id: node2.id }),
+                )
                 .await
         };
         let register_node2 = async {
             node2
-                .register_peer(node1.presence().await?, Box::new(LocalProcessSender { connection, sender: node1_tx, node_id: node1.id }))
+                .register_peer(
+                    node1.presence().await?,
+                    Box::new(LocalProcessSender { connection, signed, abort: abort.clone(), sender: node1_tx, node_id: node1.id }),
+                )
                 .await
         };
         register_node1.await?;
@@ -98,8 +121,8 @@ where
             return Err(error.into());
         }
 
-        let receiver1_task = Self::setup_receiver(node1.clone(), node2.id, node2.state(), connection, node1_rx);
-        let receiver2_task = Self::setup_receiver(node2.clone(), node1.id, node1.state(), connection, node2_rx);
+        let receiver1_task = Self::setup_receiver(node1.clone(), node2.id, node2.state(), connection, node1_rx, closed.clone());
+        let receiver2_task = Self::setup_receiver(node2.clone(), node1.id, node1.state(), connection, node2_rx, closed.clone());
 
         Ok(Self {
             connection,
@@ -118,6 +141,7 @@ where
         peer_state: Read<NodeState>,
         connection: ConnectionId,
         mut rx: mpsc::Receiver<Delivery>,
+        mut closed: tokio::sync::watch::Receiver<bool>,
     ) -> tokio::task::JoinHandle<()>
     where
         SE: StorageEngine + Send + Sync + 'static,
@@ -128,6 +152,7 @@ where
             loop {
                 let message = tokio::select! {
                     biased;
+                    _ = closed.wait_for(|abort| *abort) => break,
                     _ = node_state.wait_for(|state| state.halt_reason().is_some()) => break,
                     _ = peer_state.wait_for(|state| state.halt_reason().is_some()) => break,
                     message = rx.recv() => match message { Some(message) => message, None => break },

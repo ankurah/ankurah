@@ -1,23 +1,25 @@
 use ankql::ast::{Predicate, Resolved, Selection};
 use ankurah_core::{error::RetrievalError, storage::StorageEngine};
-use ankurah_proto::{Attested, EntityId, EntityState, PropertyId};
+use ankurah_proto::PropertyId;
+#[cfg(test)]
+use ankurah_proto::{Attested, EntityId, EntityState};
 use ankurah_storage_common::{
     materialization_join::{MaterializationJoin, MaterializationTable},
     materialization_plan::MaterializationPlan,
     selection::needs_reference_sort,
-    selection::select_states,
+    selection::RowFilter,
 };
 use tokio_postgres::types::ToSql;
 
 use crate::{
-    load_states, read_snapshot,
+    read_snapshot,
     sql_builder::{split_predicate_for_postgres, SqlBuilder},
-    Postgres, ENTITY_TABLE,
+    Postgres, ENTITY_MODEL_TABLE, ENTITY_TABLE,
 };
 
 /// A selection over joined materializations, with any unsupported predicate retained for Rust.
 pub(super) struct Query {
-    sql: String,
+    source: String,
     params: Vec<Box<dyn ToSql + Send + Sync>>,
     remaining: Selection<Resolved>,
 }
@@ -57,10 +59,7 @@ impl Query {
         builder.selection(&join.lower(&pushed))?;
         let (predicate_sql, params) = builder.build_where_clause();
         Ok(Self {
-            sql: format!(
-                r#"SELECT "id" FROM ({}) AS materialized WHERE {predicate_sql}"#,
-                join.sql(ENTITY_TABLE, &properties, &plan.models)
-            ),
+            source: format!(r#"FROM ({}) AS materialized WHERE {predicate_sql}"#, join.sql(ENTITY_TABLE, &properties, &plan.models)),
             params,
             remaining: Selection {
                 predicate: split.remaining_predicate,
@@ -70,23 +69,66 @@ impl Query {
         })
     }
 
-    async fn read_ids(&self, snapshot: &tokio_postgres::Transaction<'_>) -> Result<Vec<EntityId>, RetrievalError> {
-        let params: Vec<&(dyn ToSql + Sync)> = self.params.iter().map(|value| value.as_ref() as _).collect();
-        snapshot
-            .query(&self.sql, &params)
-            .await
-            .map_err(RetrievalError::storage)?
-            .into_iter()
-            .map(|row| row.try_get("id").map_err(RetrievalError::storage))
-            .collect()
+    fn sql(&self) -> String {
+        format!(
+            r#"SELECT "id", "state_buffer", "head", "attestations",
+                   ARRAY(SELECT "model_key" FROM "{ENTITY_MODEL_TABLE}" WHERE "entity_id" = materialized."id") AS memberships
+                   {}"#,
+            self.source
+        )
     }
 
-    pub async fn states(self, engine: &Postgres) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+    pub async fn heads(self, engine: &Postgres) -> Result<Vec<ankurah_proto::KnownEntity>, RetrievalError> {
+        use futures_util::TryStreamExt;
+        // Only project directly when the entire predicate, order and limit
+        // ran in SQL. Otherwise finish the very same plan on canonical rows.
+        if self.remaining.order_by.is_some() || !matches!(self.remaining.predicate, Predicate::True) {
+            return ankurah_core::storage::selection_stream(move |out| self.states(engine, out))
+                .map_ok(|row| ankurah_proto::KnownEntity { entity_id: row.payload.entity_id, head: row.payload.state.head })
+                .try_collect()
+                .await;
+        }
+        let sql = format!(r#"SELECT "id", "head" {}"#, self.source);
+        let mut client = engine.pool.get().await.map_err(RetrievalError::storage)?;
+        engine.ensure_shared_tables(&mut client).await.map_err(RetrievalError::storage)?;
+        let params = self.params.iter().map(|value| value.as_ref() as &(dyn ToSql + Sync));
+        client
+            .query_raw(&sql, params)
+            .await
+            .map_err(RetrievalError::storage)?
+            .and_then(|row| async move { Ok(ankurah_proto::KnownEntity { entity_id: row.try_get("id")?, head: row.try_get("head")? }) })
+            .try_collect()
+            .await
+            .map_err(RetrievalError::storage)
+    }
+
+    pub async fn states(self, engine: &Postgres, out: ankurah_core::storage::SelectionSender) -> Result<(), RetrievalError> {
+        use futures_util::TryStreamExt;
         let mut client = engine.pool.get().await.map_err(RetrievalError::storage)?;
         engine.ensure_shared_tables(&mut client).await.map_err(RetrievalError::storage)?;
         let snapshot = read_snapshot(&mut client).await?;
-        let ids = self.read_ids(&snapshot).await?;
-        select_states(load_states(&snapshot, &ids).await?, &self.remaining)
+        // One row includes its memberships. Starting a second query behind a
+        // backpressured RowStream on the same connection can deadlock.
+        let params = self.params.iter().map(|value| value.as_ref() as &(dyn ToSql + Sync));
+        let rows = snapshot.query_raw(&self.sql(), params).await.map_err(RetrievalError::storage)?;
+        futures_util::pin_mut!(rows);
+        let mut filter = RowFilter::new(&self.remaining);
+        while !filter.full() && !out.is_closed() {
+            let Some(row) = rows.try_next().await.map_err(RetrievalError::storage)? else { break };
+            let keys: Vec<Vec<u8>> = row.try_get("memberships").map_err(RetrievalError::storage)?;
+            let memberships = keys.iter().map(|key| bincode::deserialize(key)).collect::<Result<_, _>>()?;
+            if let Some(state) = filter.push(crate::state_from_row(&row, memberships)?)? {
+                if out.send(state).await.is_err() {
+                    return Ok(());
+                }
+            }
+        }
+        for row in filter.finish() {
+            if out.send(row).await.is_err() {
+                break;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -123,7 +165,7 @@ mod tests {
         let transaction = client.transaction().await?;
         transaction.execute("SET LOCAL enable_seqscan = off", &[]).await?;
         let params: Vec<&(dyn ToSql + Sync)> = query.params.iter().map(|value| value.as_ref() as _).collect();
-        let explained: serde_json::Value = transaction.query_one(&format!("EXPLAIN (FORMAT JSON) {}", query.sql), &params).await?.get(0);
+        let explained: serde_json::Value = transaction.query_one(&format!("EXPLAIN (FORMAT JSON) {}", query.sql()), &params).await?.get(0);
         let mut nodes = Vec::new();
         let mut pending = vec![explained[0]["Plan"].clone()];
         while let Some(node) = pending.pop() {
@@ -193,6 +235,13 @@ mod tests {
             for (direction, scan) in [(OrderDirection::Asc, "Forward"), (OrderDirection::Desc, "Backward")] {
                 selection.order_by = Some(vec![OrderByItem { path: PropertyPath::id(), direction: direction.clone() }]);
                 selection.limit = Some(5);
+                let rows = engine.fetch_states(&selection).await?;
+                let heads = engine.select_heads(&selection).await?;
+                assert_eq!(heads.len(), rows.len());
+                for (head, row) in heads.iter().zip(rows) {
+                    assert_eq!(head.entity_id, row.payload.entity_id);
+                    assert_eq!(head.head, row.payload.state.head);
+                }
                 let nodes = plan(&engine, &selection).await?;
                 let context = format!("{case} ORDER BY id {direction:?}: {nodes:#?}");
                 let index_scan = nodes.iter().find(|node| node["Index Name"] == "_ankurah_entity_id_bytes_idx").expect(&context);

@@ -42,6 +42,7 @@ impl SimNode {
             .register_peer(
                 proto::Presence {
                     stream_key: [0; 32],
+                    streaming_fetch: false,
                     node_id: peer.id(),
                     durable: peer.durable,
                     protocol_version: proto::PROTOCOL_VERSION,

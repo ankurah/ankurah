@@ -12,6 +12,11 @@ use ankurah_core_types::EntityId;
 use futures::io::{AsyncRead, AsyncReadExt};
 use std::collections::{BTreeSet, VecDeque};
 
+// Reuse scratch space for repeated small and medium records. A single
+// multi-MiB write must not pin its wire image for the life of an idle stream.
+// This controls reuse only. Limits::frame_bytes governs admission.
+const REUSABLE_FRAME_BYTES: usize = 256 * 1024;
+
 pub(super) struct Decoder<R> {
     source: R,
     limits: Limits,
@@ -21,7 +26,8 @@ pub(super) struct Decoder<R> {
     complete: bool,
     bytes: u64,
     signatures: usize,
-    transcript: Transcript,
+    signed: bool,
+    transcript: Option<Transcript>,
     dictionary: Dictionary,
     facts: Facts,
     endorsements: BTreeSet<[u8; 32]>,
@@ -34,7 +40,15 @@ pub(super) struct Decoder<R> {
     pending: VecDeque<Event>,
 }
 impl<R: AsyncRead + Unpin> Decoder<R> {
-    pub(super) fn new(source: R, scope: SlotScope) -> Self {
+    pub(super) fn new(source: R, scope: SlotScope, signed: bool) -> Self {
+        // Graph readers expose a content digest through boundary(), even
+        // for unsigned documents. A transport list never needs one.
+        Self::build(source, scope, signed, true)
+    }
+
+    pub(super) fn for_list(source: R, signed: bool) -> Self { Self::build(source, SlotScope::default(), signed, signed) }
+
+    fn build(source: R, scope: SlotScope, signed: bool, track_boundary: bool) -> Self {
         Self {
             source,
             limits: Limits::default(),
@@ -44,7 +58,8 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
             complete: false,
             bytes: 0,
             signatures: 0,
-            transcript: Transcript::new(),
+            signed,
+            transcript: track_boundary.then(|| Transcript::new(if signed { wire::HEADER } else { wire::UNSIGNED_HEADER })),
             dictionary: Dictionary::default(),
             facts: Facts::default(),
             endorsements: BTreeSet::new(),
@@ -56,11 +71,19 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
         }
     }
     pub(super) fn can_configure(&self) -> bool { self.bytes == 0 && self.received == 0 && !self.poisoned }
-    pub(super) fn boundary(&self) -> super::Boundary { self.transcript.boundary(self.ended) }
+    pub(super) fn boundary(&self) -> super::Boundary {
+        self.transcript.as_ref().expect("graph readers and signed lists track boundaries").boundary(self.ended)
+    }
 
     pub(super) fn set_limits(&mut self, limits: Limits) { self.limits = limits; }
     pub(super) fn bytes_read(&self) -> u64 { self.bytes }
-    pub(super) fn require_signer(&mut self, key: [u8; 32]) { self.required_signer = Some(key); }
+    pub(super) fn require_signer(&mut self, key: [u8; 32]) -> Result<(), Error> {
+        if !self.signed {
+            return Err(Error::Invalid("unsigned stream"));
+        }
+        self.required_signer = Some(key);
+        Ok(())
+    }
     pub(super) fn into_source(self) -> R { self.source }
 
     pub(super) async fn read_batch(&mut self) -> Result<Option<VecDeque<Event>>, Error> {
@@ -71,8 +94,9 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
             return Ok(None);
         }
         loop {
-            let event = match self.next_record().await {
-                Ok(event) => event,
+            let event = match self.next_record(false).await {
+                Ok(Some(event)) => event,
+                Ok(None) => Event::Complete(self.boundary()),
                 Err(error) => {
                     self.poisoned = true;
                     self.pending.clear();
@@ -117,13 +141,15 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
         Ok(())
     }
 
-    pub(super) async fn next_record(&mut self) -> Result<Event, Error> {
+    // Only a valid ending followed by a terminator returns None.
+    pub(super) async fn next_record(&mut self, require_checkpoint: bool) -> Result<Option<Event>, Error> {
         if self.bytes == 0 {
             if wire::HEADER.len() as u64 > self.limits.total_bytes {
                 return Err(Error::Limit("total bytes"));
             }
             self.fill(wire::HEADER.len()).await?;
-            if &self.frame[..wire::HEADER.len()] != wire::HEADER {
+            let expected = if self.signed { wire::HEADER } else { wire::UNSIGNED_HEADER };
+            if &self.frame[..wire::HEADER.len()] != expected {
                 return Err(Error::Invalid("protocol header or version"));
             }
             self.received = 0;
@@ -134,6 +160,11 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
             self.fill(5).await?;
             let header: [u8; 5] = self.frame[..5].try_into().unwrap();
             let tag = header[0];
+            // A full signed-list group cannot accept another payload. Reject
+            // it from the header, before allocating or waiting for its body.
+            if require_checkpoint && tag != wire::SIGNATURE {
+                return Err(Error::Limit("checkpoint window"));
+            }
             let length = u32::from_be_bytes(header[1..].try_into().expect("four byte length")) as usize;
             if length > self.limits.frame_bytes {
                 return Err(Error::Limit("frame bytes"));
@@ -152,6 +183,7 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
                 wire::DICTIONARY if length != 32 => return Err(Error::Invalid("dictionary width")),
                 wire::ENTRY_POINT if !matches!(length, 5 | 33) => return Err(Error::Invalid("entry point width")),
                 wire::END if length != wire::END_LEN => return Err(Error::Invalid("ending width")),
+                wire::SIGNATURE if !self.signed => return Err(Error::Invalid("signature in unsigned stream")),
                 wire::SIGNATURE if length != wire::SIGNATURE_LEN => return Err(Error::Invalid("signature width")),
                 wire::TERMINATOR if length != 0 => return Err(Error::Invalid("terminator width")),
                 wire::STREAM_ID => {}
@@ -205,7 +237,7 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
                 }
                 wire::SIGNATURE => {
                     self.signatures += 1;
-                    let signature = signature::verify(payload, &self.transcript.boundary(self.ended))?;
+                    let signature = signature::verify(payload, &self.boundary())?;
                     if !self.endorsements.insert(signature.signer) {
                         return Err(Error::Invalid("duplicate signer at boundary"));
                     }
@@ -215,19 +247,29 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
                     Some(Event::Signature(signature))
                 }
                 wire::TERMINATOR => {
-                    if !self.ended || !self.has_final_signature {
+                    if !self.ended {
+                        return Err(Error::Invalid("terminator before ending"));
+                    }
+                    if self.signed && !self.has_final_signature {
                         return Err(Error::MissingFinalSignature);
                     }
-                    Some(Event::Complete(self.transcript.boundary(true)))
+                    return Ok(None);
                 }
                 _ => unreachable!("tag checked before allocation"),
             };
             if tag < wire::SIGNATURE {
                 self.endorsements.clear();
-                self.transcript.include(&self.frame[..end]);
+                if let Some(transcript) = &mut self.transcript {
+                    transcript.include(&self.frame[..end]);
+                }
+            }
+            // Only release a complete frame after validation and hashing.
+            // A cancelled partial read must retain its bytes for the next poll.
+            if self.frame.capacity() > REUSABLE_FRAME_BYTES {
+                self.frame = Vec::new();
             }
             if let Some(event) = event {
-                return Ok(event);
+                return Ok(Some(event));
             }
         }
     }

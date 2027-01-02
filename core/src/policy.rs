@@ -54,6 +54,18 @@ impl AccessDenied {}
 
 pub use crate::schema::mint::{MintDefinitions, PlannedModelPropertyMembership};
 
+/// How a peer may authenticate the known heads in a Fetch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchAuthorization {
+    /// Sign and check the complete list before processing it.
+    Complete,
+    /// The signed selection authorizes head comparisons for this exchange.
+    Selection,
+    /// Recheck the original selection credentials before each read.
+    /// Use this for credentials that can expire or be revoked mid-request.
+    Revalidate,
+}
+
 /// PolicyAgents control access to resources, by:
 /// - signing requests which are sent to other nodes - this may come in the form of a bearer token, or a signature, or some other arbitrary method of authentication as defined by the PolicyAgent
 /// - checking access for requests. If approved, yield a ContextData
@@ -93,6 +105,17 @@ pub trait PolicyAgent: Clone + Send + Sync + 'static {
     ) -> Result<(), RetrievalError> {
         Ok(())
     }
+
+    /// Opt in only if signing and authorizing a Fetch with an empty known
+    /// list also authorizes subsequent head comparisons for this selection.
+    /// Each state and bridge still passes the normal read checks. Policies
+    /// which inspect or sign the complete list keep the batch contract.
+    fn fetch_authorization(&self) -> FetchAuthorization { FetchAuthorization::Complete }
+
+    /// Opt in only when sign_request produces the same credentials for
+    /// an empty or populated member list. The receiver's check_request
+    /// still inspects the complete subscription, event query or transaction.
+    fn request_auth_ignores_members(&self) -> bool { false }
 
     /// Create relevant auth data for a given request
     /// This could be a JWT or a cryptographic signature, or some other arbitrary method of authentication as defined by the PolicyAgent
@@ -225,6 +248,9 @@ impl PermissiveAgent {
 
 #[async_trait]
 impl PolicyAgent for PermissiveAgent {
+    fn fetch_authorization(&self) -> FetchAuthorization { FetchAuthorization::Selection }
+    fn request_auth_ignores_members(&self) -> bool { true }
+
     type ContextData = &'static DefaultContext;
 
     fn policy_loaded(&self, _model: proto::ComponentId) -> bool { true }

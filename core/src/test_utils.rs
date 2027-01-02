@@ -255,6 +255,11 @@ impl StorageEngine for TestStorage {
         self.data.lock().unwrap().states.get(&id).cloned().ok_or(RetrievalError::EntityNotFound(id))
     }
 
+    fn scan_states<'a>(&'a self, selection: &'a ankql::ast::Selection<ankql::ast::Resolved>) -> crate::storage::SelectionStream<'a> {
+        use futures::{stream, TryStreamExt};
+        Box::pin(stream::once(self.fetch_states(selection)).map_ok(|states| stream::iter(states.into_iter().map(Ok))).try_flatten())
+    }
+
     async fn fetch_states(
         &self,
         selection: &ankql::ast::Selection<ankql::ast::Resolved>,

@@ -9,6 +9,7 @@ use ankql::ast::{Parsed, Resolved};
 use ankurah_derive::cancel_on_halt;
 use ankurah_proto::{Attested, Event, EventId};
 use async_trait::async_trait;
+use futures::TryStreamExt;
 use std::{collections::BTreeSet, sync::Arc};
 use tracing::debug;
 
@@ -43,7 +44,7 @@ where
 
         if !node.durable {
             // Fetch from peers and commit first response
-            match node.get_from_peer(vec![id], &cdata).await {
+            match node.get_from_peer(id, &cdata).await {
                 Ok(_) => (),
                 Err(RetrievalError::NoDurablePeers) if cached => (),
                 Err(e) => {
@@ -99,21 +100,26 @@ where
         if let Some(first) = missing.first() {
             // TODO: Revisit which peer to fetch missing events from once we have configured peer relationships (local first).
             let peer = node.get_durable_peer_random().ok_or_else(|| RetrievalError::EventNotFound(first.clone()))?;
-            let request = proto::NodeRequestBody::GetEvents { event_ids: missing.iter().cloned().collect() };
-            let fetched = match node.request(peer, &policy.credentials(), request).await? {
-                proto::NodeResponseBody::GetEvents(events) => events,
-                proto::NodeResponseBody::Error(error) => return Err(RetrievalError::Other(error)),
-                _ => return Err(RetrievalError::Other("unexpected response to GetEvents".into())),
-            };
-            for event in &fetched {
-                validate(event, &mut missing)?;
+            let request = node.request(peer, &policy.credentials(), proto::GetEvents).await?;
+            let mut replies = request.with_inputs(futures::stream::iter(missing.iter().cloned()));
+            while let Some(result) = replies.try_next().await? {
+                let Some(event) = result.found() else { continue };
+                event.payload.validate_structure()?;
                 crate::node::event_admissibility::check_genesis_membership(&event.payload).map_err(MutationError::from)?;
-                node.policy_agent.validate_received_event(node.as_ref(), &peer, event)?;
+                node.policy_agent.validate_received_event(node.as_ref(), &peer, &event)?;
+                events.push(event);
+            }
+            drop(replies);
+            // The wire checks each lookup ID. Message-only peers may answer
+            // out of order. Check coverage before caching any of the events.
+            for event in &events[cached..] {
+                if !missing.remove(&event.payload.id()) {
+                    return Err(RetrievalError::InvalidState("unexpected or duplicate event".into()));
+                }
             }
             if let Some(id) = missing.pop_first() {
                 return Err(RetrievalError::EventNotFound(id));
             }
-            events.extend(fetched);
         }
 
         let states = crate::node::handler::entity_states(node.as_ref(), events.iter().map(|event| event.payload.entity_id)).await?;
@@ -154,7 +160,8 @@ where
                 if node.durable || !local.is_empty() {
                     return Ok(local);
                 }
-                node.fetch_from_peer(args.selection, &cdata).await?
+                node.fetch_from_peer(&args.selection, &cdata).await?;
+                node.fetch_entities_from_local(&args.selection).await?
             }
             ReadPolicy::Durable => Self::fetch_durable(&node, args.selection, cdata).await?,
         };
@@ -167,18 +174,12 @@ where
         cdata: Vec<PA::ContextData>,
     ) -> Result<Vec<Entity>, RetrievalError> {
         if !node.durable {
-            return node.fetch_from_peer(selection, &cdata).await;
+            node.fetch_from_peer(&selection, &cdata).await?;
+            return node.fetch_entities_from_local(&selection).await;
         }
 
-        let states = node.storage.fetch_states(&selection).await?;
-        let mut entities = Vec::new();
-        let state_getter = crate::retrieval::LocalStateGetter::new(node.storage.clone());
-        let event_getter = CachedEventGetter::new(node, &cdata);
-        for state in states {
-            let (_, entity) = node.entities.with_state(&state_getter, &event_getter, state.payload.entity_id, state.payload.state).await?;
-            entities.push(entity);
-        }
-        Ok(entities)
+        let events = CachedEventGetter::new(node, &cdata);
+        node.selected_entities(&selection, &events).await
     }
 }
 
@@ -257,6 +258,22 @@ where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
 {
+    fn live_access(&self, row: &proto::EntityState, events: &[Attested<Event>]) -> crate::reactor::LiveAccess {
+        use crate::reactor::LiveAccess;
+        let Ok(node) = self.node.upgrade() else { return LiveAccess::Denied };
+        let policy = ContextPolicy::new(&node.policy_agent, self.auth.clone());
+        if policy.check_read(&row.entity_id, &row.state).is_err() {
+            return LiveAccess::Denied;
+        }
+        if events.iter().all(|event| event.payload.entity_id == row.entity_id && policy.check_read_event(event, &row.state).is_ok()) {
+            LiveAccess::StateAndEvents
+        } else {
+            // A partial history could break the causal chain. Send only the
+            // authorized snapshot, as for an unavailable Fetch bridge.
+            LiveAccess::State
+        }
+    }
+
     fn can_read(&self, entity: &Entity) -> bool {
         let Ok(node) = self.node.upgrade() else { return false };
         ContextPolicy::new(&node.policy_agent, self.auth.clone()).can_read(entity)

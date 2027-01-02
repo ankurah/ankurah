@@ -71,7 +71,13 @@ impl NodeComms for HeldAdmission {
         let release = self.0.release_presence.lock().unwrap().take().unwrap();
         self.0.presence_started.set(true);
         release.await.map_err(|_| NodeHaltReason::CatalogLoad("presence cancelled".into()))?;
-        Ok(proto::Presence { stream_key: [0; 32], node_id: self.id(), durable: false, protocol_version: proto::PROTOCOL_VERSION })
+        Ok(proto::Presence {
+            stream_key: [0; 32],
+            streaming_fetch: false,
+            node_id: self.id(),
+            durable: false,
+            protocol_version: proto::PROTOCOL_VERSION,
+        })
     }
     async fn register_peer(&self, _: proto::Presence, _: Box<dyn PeerSender>) -> Result<(), PeerConnectionError> {
         let release = self.0.release.lock().unwrap().take().unwrap();
@@ -127,6 +133,7 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
             }));
             let client = Arc::new(ClientInner {
                 server_url: "ws://mock.invalid".into(),
+                stream_policy: Default::default(),
                 connection: RefCell::new(None),
                 state: Mut::new(ConnectionState::None),
                 node: Box::new(node.clone()),
@@ -163,6 +170,7 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
                 &bincode::serialize(&proto::Message::Presence(proto::Presence {
                     node_id: peer,
                     stream_key: [0; 32],
+                    streaming_fetch: false,
                     durable: true,
                     protocol_version: proto::PROTOCOL_VERSION,
                 }))
@@ -274,40 +282,80 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
     assert!(matches!(outcome, futures::future::Either::Left(_)), "admission test exceeded five seconds");
 }
 
+#[derive(ankurah::Component, Debug, serde::Serialize, serde::Deserialize)]
+#[component(mint = "../../../../tests/tests/album.evpack")]
+pub struct Album {
+    pub name: String,
+    pub year: String,
+}
+
 /// Requires the native peer_stream::browser_fixture loopback server.
 #[wasm_bindgen_test]
 #[ignore]
 async fn browser_duplex() {
     use ankurah::{policy::DEFAULT_CONTEXT, PermissiveAgent};
     use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
-    use futures::{stream, StreamExt};
+    use futures::{SinkExt, TryStreamExt};
+    let second_db = format!("ankurah-live-{}", proto::EntityId::random());
     let db = format!("ankurah-duplex-{}", proto::EntityId::random());
     {
         let storage = IndexedDBStorageEngine::open(&db).await.unwrap();
         let node = Node::new(Arc::new(storage), PermissiveAgent::new());
-        let client = WebsocketClient::new(node.clone(), "ws://127.0.0.1:47651").unwrap();
+        let client = WebsocketClient::new_trusting_transport(node.clone(), "ws://127.0.0.1:47651").unwrap();
         client.ready().await.unwrap();
         node.wait_ready().await.unwrap();
         let peer = node.get_durable_peer_random().unwrap();
         let first = proto::EntityId::random();
         let second = proto::EntityId::random();
-        let (release, wait) = oneshot::channel();
-        let mut release = Some(release);
-        let ids = stream::once(async { first }).chain(stream::once(async { wait.await.unwrap() }));
-        let mut count = 0;
-        node.get_stream(peer, &DEFAULT_CONTEXT, ids, |reply| {
-            count += 1;
-            let expected = if count == 1 { first } else { second };
-            assert!(matches!(reply,proto::GetResult::NotFound(id) if id == expected));
-            if let Some(tx) = release.take() {
-                tx.send(second).unwrap();
+        use ankurah::ankql::ast::{Predicate, Selection};
+        // Discover a real Sled identity without sharing a test ID out of band.
+        let mut selection = Selection::from(Predicate::True);
+        selection.limit = Some(1);
+        let mut results = node.request(peer, &DEFAULT_CONTEXT, proto::Fetch { selection }).await.unwrap();
+        results.close().await.unwrap();
+        let existing = results.try_next().await.unwrap().unwrap().entity_id();
+        assert!(results.try_next().await.unwrap().is_none());
+
+        // A previously known member outside the predicate still needs its delta.
+        let mut fetch = node.request(peer, &DEFAULT_CONTEXT, proto::Fetch { selection: Predicate::False.into() }).await.unwrap();
+        fetch.send(proto::KnownEntity { entity_id: existing, head: proto::Clock::default() }).await.unwrap();
+        assert!(matches!(fetch.try_next().await.unwrap(), Some(ankurah::core::node::FetchItem::Delta(d)) if d.entity_id == existing));
+        for entity_id in [first, second] {
+            fetch.send(proto::KnownEntity { entity_id, head: proto::Clock::default() }).await.unwrap();
+            assert!(matches!(fetch.try_next().await.unwrap(), Some(ankurah::core::node::FetchItem::NoDelta(id)) if id == entity_id));
+        }
+        fetch.close().await.unwrap();
+        assert!(fetch.try_next().await.unwrap().is_none());
+        let mut get = node.request(peer, &DEFAULT_CONTEXT, proto::Get).await.unwrap();
+        for entity_id in [first, second] {
+            get.send(entity_id).await.unwrap();
+            assert!(matches!(get.try_next().await.unwrap(), Some(proto::GetResult::NotFound(id)) if id == entity_id));
+        }
+        get.close().await.unwrap();
+        assert!(get.try_next().await.unwrap().is_none());
+
+        // A second browser node writes through Sled. Only a server push
+        // can notify the first browser's already established live query.
+        use ankurah::signals::Peek;
+        let context = node.context_async(DEFAULT_CONTEXT).await.unwrap();
+        let live = context.query_wait::<Album>("name = 'browser push'").await.unwrap();
+        let before = live.peek().len();
+        let other = Node::new(Arc::new(IndexedDBStorageEngine::open(&second_db).await.unwrap()), PermissiveAgent::new());
+        let second_client = WebsocketClient::new(other.clone(), "ws://127.0.0.1:47651").unwrap();
+        second_client.ready().await.unwrap();
+        let writer = other.context_async(DEFAULT_CONTEXT).await.unwrap();
+        let tx = writer.begin();
+        tx.create(&Album { name: "browser push".into(), year: "2027".into() }).await.unwrap();
+        tx.commit().await.unwrap();
+        for _ in 0..200 {
+            if live.peek().len() > before {
+                break;
             }
-            std::future::ready(Ok(()))
-        })
-        .await
-        .unwrap();
-        assert_eq!(count, 2);
+            sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(live.peek().len(), before + 1);
     }
     sleep(Duration::ZERO).await;
     IndexedDBStorageEngine::cleanup(&db).await.unwrap();
+    IndexedDBStorageEngine::cleanup(&second_db).await.unwrap();
 }

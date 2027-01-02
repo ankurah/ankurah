@@ -1,5 +1,5 @@
 mod common;
-use ankurah::stream::{self, SigningKey, SigningSchedule};
+use ankurah::stream;
 use ankurah::{Component, Ref};
 use common::test_stream;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
@@ -19,16 +19,14 @@ pub struct Album {
 
 #[tokio::test]
 async fn send_an_album_and_read_its_artist() -> Result<(), Box<dyn std::error::Error>> {
-    let signer = SigningKey::from_bytes(&[42; 32]);
-
-    let writer = stream::Writer::in_memory(&signer);
+    let writer = stream::Writer::new(Vec::new());
     let artist = writer.insert(Artist { name: "Muse".into() }).await?;
 
     writer.insert_entry_point(Album { name: "Absolution".into(), artist: artist.r() }).await?;
     let bytes = writer.finish().await?;
 
     // Read the album and follow its reference to the artist.
-    let reader = stream::Reader::new(bytes.as_slice());
+    let reader = stream::Reader::unsigned(bytes.as_slice());
     let album = reader.entry_point::<Album>().await?;
     let artist = album.artist()?.await?;
     assert_eq!(album.name()?, "Absolution");
@@ -69,12 +67,9 @@ pub struct FeaturedAlbum {
 
 #[tokio::test]
 async fn read_while_the_writer_is_still_open() -> Result<(), Box<dyn std::error::Error>> {
-    let signer = SigningKey::from_bytes(&[42; 32]);
-    let trusted_key = signer.verifying_key();
     let (sink, source) = tokio::io::duplex(4096);
-
-    let writer = stream::Writer::new(sink.compat_write(), &signer, SigningSchedule::EACH);
-    let reader = stream::Reader::new(source.compat()).with_required_signer(&trusted_key)?;
+    let writer = stream::Writer::new(sink.compat_write());
+    let reader = stream::Reader::unsigned(source.compat());
 
     // Observe each write without taking the entity from the reader.
     let mut entities = reader.observe();

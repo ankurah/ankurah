@@ -17,7 +17,7 @@ use crate::id::EntityId;
 /// History:
 /// - absent: 0.9.x and earlier carried no version in Presence and are unsupported.
 /// - 1: 0.10.
-/// - 2: 0.11 removes schema registration requests and uses signed peer streams.
+/// - 2: 0.11 removes schema registration requests and uses peer streams with optional signatures.
 pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Whether a peer advertising `remote` can interoperate with this binary.
@@ -32,9 +32,11 @@ pub fn protocol_compatible(remote: u32) -> bool { remote == PROTOCOL_VERSION }
 pub struct Presence {
     pub node_id: EntityId,
     pub durable: bool,
-    /// Pins this node's stream signer to the current Presence exchange.
+    /// Public key for signed exchanges in this registration.
     /// It confers no authority beyond the underlying connection.
     pub stream_key: [u8; 32],
+    /// This peer can authorize a Fetch selection before its members arrive.
+    pub streaming_fetch: bool,
     /// See [`PROTOCOL_VERSION`].
     pub protocol_version: u32,
 }
@@ -68,7 +70,13 @@ mod tests {
     use super::*;
 
     fn presence() -> Presence {
-        Presence { stream_key: [0; 32], node_id: EntityId::random(), durable: true, protocol_version: PROTOCOL_VERSION }
+        Presence {
+            stream_key: [0; 32],
+            streaming_fetch: false,
+            node_id: EntityId::random(),
+            durable: true,
+            protocol_version: PROTOCOL_VERSION,
+        }
     }
 
     #[test]

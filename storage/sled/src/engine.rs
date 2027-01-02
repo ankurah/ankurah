@@ -139,26 +139,25 @@ impl StorageEngine for SledStorageEngine {
         *self.resolver.lock().unwrap() = Some(resolver);
     }
 
-    async fn fetch_states(
-        &self,
-        selection: &ankql::ast::Selection<ankql::ast::Resolved>,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-        let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
-        // Queries can open materialization trees or create/backfill indexes.
-        // Their native workers keep this stable gate across database resets.
-        let reset = self.map_locks.share_reset().await;
-        if let Some((model, selection)) = plan.indexed_materialization() {
-            let resolver = self.resolver.lock().unwrap().as_ref().and_then(std::sync::Weak::upgrade);
-            let sort_in_rust = ankurah_storage_common::selection::needs_reference_sort(&selection, |id| {
-                resolver.as_ref().and_then(|r| r.property_value_type(&id))
-            });
-            return match self.materialization(&model)? {
-                Some(materialization) => materialization.fetch_states(selection, sort_in_rust, reset).await,
-                None => Ok(Vec::new()),
-            };
-        }
-        let database = self.database.lock().unwrap().clone();
-        query::fetch(database, selection.clone(), reset).await
+    fn scan_states<'a>(&'a self, selection: &'a ankql::ast::Selection<ankql::ast::Resolved>) -> ankurah_core::storage::SelectionStream<'a> {
+        ankurah_core::storage::selection_stream(move |out| async move {
+            let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
+            // Queries can open materialization trees or create/backfill indexes.
+            // Their native workers keep this stable gate across database resets.
+            let reset = self.map_locks.share_reset().await;
+            if let Some((model, selection)) = plan.indexed_materialization() {
+                let resolver = self.resolver.lock().unwrap().as_ref().and_then(std::sync::Weak::upgrade);
+                let sort_in_rust = ankurah_storage_common::selection::needs_reference_sort(&selection, |id| {
+                    resolver.as_ref().and_then(|r| r.property_value_type(&id))
+                });
+                return match self.materialization(&model)? {
+                    Some(materialization) => materialization.fetch_states(selection, sort_in_rust, reset, out).await,
+                    None => Ok(()),
+                };
+            }
+            let database = self.database.lock().unwrap().clone();
+            query::fetch(database, selection.clone(), reset, out).await
+        })
     }
 
     async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {

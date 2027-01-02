@@ -131,6 +131,7 @@ pub(crate) fn presence(node_id: proto::EntityId) -> proto::Presence {
         node_id,
         durable: true,
         stream_key: [0; 32],
+        streaming_fetch: false,
         protocol_version: proto::PROTOCOL_VERSION,
     }
 }

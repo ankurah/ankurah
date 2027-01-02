@@ -179,10 +179,11 @@ impl IndexedDBBucket {
     }
 
     /// Query this model's projection and hydrate matching canonical states.
-    pub(crate) async fn fetch_states(
+    pub(crate) async fn select<T: Send>(
         &self,
         selection: &ankql::ast::Selection<Resolved>,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+        project: fn(Attested<EntityState>) -> T,
+    ) -> Result<Vec<T>, RetrievalError> {
         let _lock = self.mutex.lock().await;
 
         // Resolve, through this engine's own durable map, the field for every
@@ -233,7 +234,7 @@ impl IndexedDBBucket {
             // Preserve fail-closed comparisons under NOT; NULL folding can change their meaning.
             let mut selection = selection.clone();
             selection.predicate = Predicate::And(Box::new(Predicate::member_of(self.model_id)), Box::new(selection.predicate));
-            return crate::engine::query::fetch(&self.db, &selection).await;
+            return crate::engine::query::fetch(&self.db, &selection, project).await;
         }
         let selection = if absent.is_empty() { selection.clone() } else { selection.assume_null(&absent) };
 
@@ -293,6 +294,7 @@ impl IndexedDBBucket {
                             eq_prefix_values,
                             &order_by_spill,
                             &field_types,
+                            project,
                         )
                         .await?;
 
@@ -560,7 +562,7 @@ impl IndexedDBBucket {
         Ok(())
     }
 
-    async fn execute_plan_query(
+    async fn execute_plan_query<T: Send>(
         &self,
         index: &web_sys::IdbIndex,
         entities: &web_sys::IdbObjectStore,
@@ -574,7 +576,8 @@ impl IndexedDBBucket {
         eq_prefix_values: Vec<ankurah_core::value::Value>,
         order_by_spill: &OrderByComponents,
         field_types: &BTreeMap<String, ValueType>,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+        project: fn(Attested<EntityState>) -> T,
+    ) -> Result<Vec<T>, RetrievalError> {
         if limit == Some(0) {
             return Ok(Vec::new());
         }
@@ -597,6 +600,7 @@ impl IndexedDBBucket {
             crate::scanner::IdbIndexScanner::new(index.clone(), key_range, cursor_direction, effective_prefix_len, eq_prefix_values);
 
         let mut stream = std::pin::pin!(scanner.scan());
+        let mut states = Vec::new();
         let mut rows: Vec<IdbRecord> = Vec::new();
 
         while let Some(result) = stream.next().await {
@@ -609,9 +613,13 @@ impl IndexedDBBucket {
 
             // Apply predicate filtering (uses lazy extraction from IdbRecord)
             if evaluate_predicate(&record, predicate).map_err(|e| RetrievalError::storage(format!("Predicate evaluation failed: {}", e)))? {
-                rows.push(record);
-                if !needs_spill_sort && limit.is_some_and(|limit| rows.len() as u64 >= limit) {
-                    break;
+                if needs_spill_sort {
+                    rows.push(record);
+                } else {
+                    states.push(project(crate::engine::load_state_in_store(entities, record.id).await?));
+                    if limit.is_some_and(|limit| states.len() as u64 >= limit) {
+                        break;
+                    }
                 }
             }
         }
@@ -632,9 +640,9 @@ impl IndexedDBBucket {
         } else {
             rows
         };
-        let mut states = Vec::with_capacity(selected.len());
+        states.reserve(selected.len());
         for record in selected {
-            states.push(crate::engine::load_state_in_store(entities, record.id).await?);
+            states.push(project(crate::engine::load_state_in_store(entities, record.id).await?));
         }
         Ok(states)
     }

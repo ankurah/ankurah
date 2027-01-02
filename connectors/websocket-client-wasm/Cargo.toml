@@ -17,12 +17,12 @@ default = []
 
 [dependencies]
 ankurah-websocket-stream = { path = "../websocket-stream", version = "=0.11.0" }
-ankurah            = { path = "../../ankurah", features = ["derive", "wasm"], version = "=0.11.0" }
-ankurah-core       = { path = "../../core", version = "=0.11.0" }
-ankurah-proto      = { path = "../../proto", version = "=0.11.0", features = ["wasm"] }
-ankurah-derive     = { path = "../../derive", version = "=0.11.0" }
-serde              = { version = "1.0", features = ["derive"] }
-serde-wasm-bindgen = "0.6"
+ankurah                  = { path = "../../ankurah", features = ["derive", "wasm"], version = "=0.11.0" }
+ankurah-core             = { path = "../../core", version = "=0.11.0" }
+ankurah-proto            = { path = "../../proto", version = "=0.11.0", features = ["wasm"] }
+ankurah-derive           = { path = "../../derive", version = "=0.11.0" }
+serde                    = { version = "1.0", features = ["derive"] }
+serde-wasm-bindgen       = "0.6"
 
 
 wasm-bindgen = "0.2.84"
@@ -74,7 +74,7 @@ getrandom = { version = "0.3", features = ["wasm_js"] }
 
 [dev-dependencies]
 ankurah-storage-indexeddb-wasm = { path = "../../storage/indexeddb-wasm", version = "=0.11.0" }
-wasm-bindgen-test = "0.3"
+wasm-bindgen-test              = "0.3"
 
     [package.metadata.wasm-pack.profile.dev.wasm-bindgen]
     # Should we enable wasm-bindgen's debug assertions in its generated JS glue?

@@ -1,0 +1,23 @@
+[XfY5YEUkj8cfFELd7FWe8kI819_mnKS1LpaANlOoZlo]
+nonce: Y-qdmBQ6g0qW0IrgI1jfySzRRY8Mbv2SEprZPhlpmPg, timestamp: 2027-01-02T03:51:14.703Z
+lww: { label: "org.ankurah.peer.update-end", name: "UpdateEnd" }, member: system:model
+
+[BUQ8sXVls2xIcH-4rRObHSqONEQHIYuZHd4ICRalFzI]
+nonce: kwOXIqSj5tNUIcxxc9_DnEMsq9_Nr5lNQgDcMui2NDM, timestamp: 2027-01-02T03:51:14.703Z
+lww: {
+    name: "update"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.ankurah.peer.update-end
+    target_model: none
+}
+member: system:property
+
+[j3SfunKkJEQeEr-JQnKmrU1YE9LUPv8Svwf0bWGmtig]
+nonce: 0Np37hENCiBWu8XGTk-9cPq6-LKJAFx2QmCMQsxUS0s, timestamp: 2027-01-02T03:51:14.703Z
+lww: {
+    model: $org.ankurah.peer.update-end
+    property: $update
+    optional: false
+}
+member: system:model-property

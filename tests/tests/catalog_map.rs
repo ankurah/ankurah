@@ -102,23 +102,25 @@ async fn standing_query_membership_can_change_but_version_cannot_regress() -> an
     let (server, client, _connection) = connected_pair().await?;
     let query_id = proto::QueryId::new();
     let selection = ankql::ast::Selection { predicate: ankql::ast::Predicate::True, order_by: None, limit: None };
-    let subscribe = |model: proto::SystemComponent, version| proto::NodeRequestBody::SubscribeQuery {
-        query_id,
-        selection: selection.clone().and_member_of(proto::ComponentId::System(model)),
-        version,
-        known_matches: Vec::new(),
+    use futures_util::{SinkExt, TryStreamExt};
+    let subscribe = async |model: proto::SystemComponent, version| {
+        let mut request = client
+            .request(
+                server.id,
+                &DEFAULT_CONTEXT,
+                proto::SubscribeQuery { query_id, selection: selection.clone().and_member_of(proto::ComponentId::System(model)), version },
+            )
+            .await?;
+        request.close().await?;
+        while request.try_next().await?.is_some() {}
+        Ok::<_, ankurah::error::RequestError>(())
     };
-
-    assert!(matches!(
-        client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemComponent::Model, 2)).await?,
-        proto::NodeResponseBody::QuerySubscribed { .. }
-    ));
-    let stale = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemComponent::Model, 1)).await?;
-    assert!(matches!(stale, proto::NodeResponseBody::Error(message) if message.contains("stale subscription version")));
-    let rebound = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemComponent::Property, 3)).await?;
-    assert!(matches!(rebound, proto::NodeResponseBody::QuerySubscribed { .. }), "membership is part of the updatable predicate");
-    let stale = client.request(server.id, &DEFAULT_CONTEXT, subscribe(proto::SystemComponent::Model, 2)).await?;
-    assert!(matches!(stale, proto::NodeResponseBody::Error(message) if message.contains("stale subscription version")));
+    subscribe(proto::SystemComponent::Model, 2).await?;
+    let stale = subscribe(proto::SystemComponent::Model, 1).await;
+    assert!(matches!(stale,Err(ankurah::error::RequestError::ServerError(message)) if message.contains("stale subscription version")));
+    subscribe(proto::SystemComponent::Property, 3).await.expect("membership is part of the updatable predicate");
+    let stale = subscribe(proto::SystemComponent::Model, 2).await;
+    assert!(matches!(stale,Err(ankurah::error::RequestError::ServerError(message)) if message.contains("stale subscription version")));
     Ok(())
 }
 

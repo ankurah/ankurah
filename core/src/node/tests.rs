@@ -28,7 +28,7 @@ impl PeerSender for RecordingSender {
 }
 
 fn presence(id: proto::EntityId) -> proto::Presence {
-    proto::Presence { stream_key: [0; 32], node_id: id, durable: false, protocol_version: proto::PROTOCOL_VERSION }
+    proto::Presence { stream_key: [0; 32], streaming_fetch: false, node_id: id, durable: false, protocol_version: proto::PROTOCOL_VERSION }
 }
 
 #[tokio::test]
@@ -116,12 +116,16 @@ async fn disconnect_releases_pending_requests() {
     let peer = proto::EntityId::random();
     let (sent, _messages) = tokio::sync::mpsc::unbounded_channel();
     node.register_peer(presence(peer), Box::new(RecordingSender(peer, sent))).await.unwrap();
-    let request = node.request(peer, &DEFAULT_CONTEXT, proto::NodeRequestBody::Get { ids: vec![] });
+    let request = async {
+        let mut exchange = node.request(peer, &DEFAULT_CONTEXT, proto::Get).await?;
+        exchange.close().await?;
+        exchange.try_next().await
+    };
     tokio::pin!(request);
     assert!(futures::poll!(&mut request).is_pending());
 
     node.deregister_peer(peer);
-    assert!(matches!(futures::poll!(&mut request), std::task::Poll::Ready(Err(RequestError::InternalChannelClosed))));
+    assert!(matches!(futures::poll!(&mut request), std::task::Poll::Ready(Err(RequestError::ConnectionLost))));
 }
 
 #[tokio::test]
@@ -202,7 +206,7 @@ async fn halt_cancels_an_inflight_read_and_rejects_new_work() {
     assert!(release.send(()).is_err());
     assert!(matches!(node.fetch_entities_from_local(&selection).await, Err(RetrievalError::NodeHalted(error)) if error == reason));
     assert!(matches!(
-        node.request(peer, &DEFAULT_CONTEXT, proto::NodeRequestBody::Get { ids: vec![id] }).await,
+        node.request(peer, &DEFAULT_CONTEXT, proto::Get).await,
         Err(RequestError::NodeHalted(error)) if error == reason
     ));
     assert!(node.handle_message(proto::NodeMessage::UnsubscribeQuery { from: peer, query_id: proto::QueryId::new() }).await.is_err());
@@ -270,7 +274,7 @@ async fn remote_commit_waits_for_the_winners_resident_publication() -> anyhow::R
     let id = genesis.entity_id;
     commit_transaction(&node, &DEFAULT_CONTEXT, proto::TransactionId::new(), vec![Attested::opt(genesis.clone(), None)]).await?;
     let getter = LocalEventGetter::new(storage.clone(), true);
-    let entity = node.entities.get_or_retrieve(&LocalStateGetter::new(storage.clone()), &getter, &id).await?.unwrap();
+    let entity = node.entities.get_or_retrieve(&crate::retrieval::LocalStateGetter::new(storage.clone()), &getter, &id).await?.unwrap();
     let ours = proto::Event::update(id, proto::Clock::singleton(&genesis), proto::AuthorId::Unknown, membership(c));
     let other = proto::Event::update(id, proto::Clock::singleton(&genesis), proto::AuthorId::Unknown, membership(b));
     let expected_events = [other.id(), ours.id()];

@@ -166,6 +166,7 @@ impl GatedConnection {
                 .register_peer(
                     proto::Presence {
                         stream_key: [0; 32],
+                        streaming_fetch: false,
                         node_id: gated.id,
                         durable: gated.durable,
                         protocol_version: proto::PROTOCOL_VERSION,
@@ -180,6 +181,7 @@ impl GatedConnection {
                 .register_peer(
                     proto::Presence {
                         stream_key: [0; 32],
+                        streaming_fetch: false,
                         node_id: other.id,
                         durable: other.durable,
                         protocol_version: proto::PROTOCOL_VERSION,
@@ -647,6 +649,12 @@ macro_rules! clock_eq {
 /// Start a test websocket server and return the server node, URL, and task handle
 #[allow(unused)]
 pub async fn start_test_server() -> anyhow::Result<(Node<SledStorageEngine, PermissiveAgent>, String, tokio::task::JoinHandle<()>)> {
+    start_test_server_with_transport_trust(false).await
+}
+
+pub async fn start_test_server_with_transport_trust(
+    trusted: bool,
+) -> anyhow::Result<(Node<SledStorageEngine, PermissiveAgent>, String, tokio::task::JoinHandle<()>)> {
     use ankurah_websocket_server::WebsocketServer;
     use rand::Rng;
     use tracing::info;
@@ -674,7 +682,8 @@ pub async fn start_test_server() -> anyhow::Result<(Node<SledStorageEngine, Perm
         let bind_addr_clone = bind_addr.clone();
 
         let server_task = tokio::spawn(async move {
-            let mut server = WebsocketServer::new(server_node_clone);
+            let server = WebsocketServer::new(server_node_clone);
+            let mut server = if trusted { server.trust_transport() } else { server };
             if let Err(e) = server.run(&bind_addr_clone).await {
                 tracing::warn!("Test server error on {}: {}", bind_addr_clone, e);
             }

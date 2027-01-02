@@ -120,6 +120,21 @@ pub struct IndexedDBStorageEngine {
 }
 
 impl IndexedDBStorageEngine {
+    async fn select<T: Send>(
+        &self,
+        selection: &ankql::ast::Selection<ankql::ast::Resolved>,
+        project: fn(Attested<EntityState>) -> T,
+    ) -> Result<Vec<T>, RetrievalError> {
+        let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
+        if let Some((model, selection)) = plan.indexed_materialization() {
+            if registered_materialization_name(&self.db, &model).await?.is_none() {
+                return Ok(Vec::new());
+            }
+            return self.materialization(&model).await?.select(&selection, project).await;
+        }
+        query::fetch(&self.db, selection, project).await
+    }
+
     /// Open or create an IndexedDB-backed storage engine.
     pub async fn open(name: &str) -> anyhow::Result<Self> {
         let db = Database::open(name).await?;
@@ -302,14 +317,30 @@ impl StorageEngine for IndexedDBStorageEngine {
         &self,
         selection: &ankql::ast::Selection<ankql::ast::Resolved>,
     ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-        let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
-        if let Some((model, selection)) = plan.indexed_materialization() {
-            if registered_materialization_name(&self.db, &model).await?.is_none() {
-                return Ok(Vec::new());
-            }
-            return self.materialization(&model).await?.fetch_states(&selection).await;
-        }
-        query::fetch(&self.db, selection).await
+        self.select(selection, std::convert::identity).await
+    }
+
+    async fn select_heads(
+        &self,
+        selection: &ankql::ast::Selection<ankql::ast::Resolved>,
+    ) -> Result<Vec<ankurah_proto::KnownEntity>, RetrievalError> {
+        self.select(selection, |row| ankurah_proto::KnownEntity { entity_id: row.payload.entity_id, head: row.payload.state.head }).await
+    }
+
+    fn scan_states<'a>(&'a self, selection: &'a ankql::ast::Selection<ankql::ast::Resolved>) -> ankurah_core::storage::SelectionStream<'a> {
+        // A cursor cannot remain active between arbitrary polls in a browser.
+        // Close its transaction first and verify each point read against it.
+        use futures::{stream, TryStreamExt};
+        Box::pin(
+            stream::once(self.select_heads(selection))
+                .map_ok(move |heads| {
+                    stream::try_unfold(heads.into_iter(), move |mut heads| async move {
+                        let Some(head) = heads.next() else { return Ok(None) };
+                        Ok(Some((self.selected_state(&head).await?, heads)))
+                    })
+                })
+                .try_flatten(),
+        )
     }
 
     async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {

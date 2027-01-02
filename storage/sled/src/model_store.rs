@@ -6,9 +6,9 @@ use std::sync::atomic::AtomicBool;
 
 use ankql::ast::Predicate;
 use ankurah_core::indexing::KeySpec;
+use ankurah_core::storage::SelectionSender;
 use ankurah_core::{error::RetrievalError, ComponentId};
 use ankurah_proto::PropertyId;
-use ankurah_proto::{Attested, EntityState};
 use ankurah_storage_common::{filtering::ValueSetStream, KeyBounds, OrderByComponents, Plan, Planner, PlannerConfig, ScanDirection};
 use futures::Stream;
 use std::sync::Arc;
@@ -64,22 +64,41 @@ impl SledModelStore {
         selection: ankql::ast::Selection<Resolved>,
         sort_in_rust: bool,
         reset: tokio::sync::OwnedRwLockReadGuard<()>,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+        out: SelectionSender,
+    ) -> Result<(), RetrievalError> {
         let inner = self.0.clone();
         Ok(task::spawn_blocking(move || {
             let _reset = reset;
-            inner.fetch_states_blocking(selection, sort_in_rust)
+            Scan { inner, out }.fetch_states_blocking(selection, sort_in_rust)
         })
         .await??)
     }
 }
 
-impl SledModelStoreInner {
-    fn fetch_states_blocking(
-        &self,
-        selection: ankql::ast::Selection<Resolved>,
-        sort_in_rust: bool,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+struct Scan {
+    inner: SledModelStoreInner,
+    out: SelectionSender,
+}
+
+impl std::ops::Deref for Scan {
+    type Target = SledModelStoreInner;
+    fn deref(&self) -> &Self::Target { &self.inner }
+}
+
+impl Scan {
+    fn drain(&self, mut rows: impl EntityStateStream) -> Result<(), RetrievalError> {
+        use futures::TryStreamExt;
+        futures::executor::block_on(async {
+            while let Some(row) = rows.try_next().await? {
+                if self.out.send(row).await.is_err() {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn fetch_states_blocking(&self, selection: ankql::ast::Selection<Resolved>, sort_in_rust: bool) -> Result<(), RetrievalError> {
         let resolved_selection = selection.clone();
         let manager = &self.database.property_manager;
 
@@ -122,13 +141,13 @@ impl SledModelStoreInner {
         if let Some(order) = order {
             match &mut plan {
                 Plan::Index { order_by_spill, .. } | Plan::TableScan { order_by_spill, .. } => order_by_spill.spill = order,
-                Plan::EmptyScan => return Ok(Vec::new()),
+                Plan::EmptyScan => return Ok(()),
             }
         }
 
         // Execute the chosen plan using streaming pipeline architecture
         match plan {
-            Plan::EmptyScan => Ok(Vec::new()),
+            Plan::EmptyScan => Ok(()),
 
             Plan::Index { index_spec, bounds, scan_direction, remaining_predicate, order_by_spill } =>
             //
@@ -149,7 +168,7 @@ impl SledModelStoreInner {
         remaining_predicate: Predicate<EngineColumns>,
         order_by_spill: OrderByComponents,
         selection: &ankql::ast::Selection<Resolved>,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+    ) -> Result<(), RetrievalError> {
         use ankurah_core::{
             indexing::IndexKeyPart,
             value::{Value, ValueType},
@@ -186,7 +205,7 @@ impl SledModelStoreInner {
         let limit = selection.limit;
 
         if remaining_predicate == Predicate::True && order_by_spill.is_satisfied() {
-            return futures::executor::block_on(ids.limit(limit).entities(&self.database.entities_tree).collect_states());
+            return self.drain(ids.limit(limit).entities(&self.database.entities_tree));
         }
 
         // Values path: ids → projected-value lookup → filter/sort/limit →
@@ -202,13 +221,12 @@ impl SledModelStoreInner {
         ids: impl EntityIdStream,
         selection: &ankql::ast::Selection<Resolved>,
         ordered: bool,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-        use ankurah_core::{entity::TemporaryEntity, selection::filter::evaluate_predicate};
+    ) -> Result<(), RetrievalError> {
         use ankurah_storage_common::materialization_plan::MaterializationPlan;
         use futures::{StreamExt, TryStreamExt};
 
         if selection.limit == Some(0) {
-            return Ok(Vec::new());
+            return Ok(());
         }
         futures::executor::block_on(async {
             let plan = MaterializationPlan::new(selection);
@@ -220,22 +238,25 @@ impl SledModelStoreInner {
                 )
             });
             let mut states = ids.entities(&self.database.entities_tree);
-            if !ordered {
-                return ankurah_storage_common::selection::select_states(states.collect_states().await?, selection);
+            let mut remaining = selection.clone();
+            if ordered {
+                remaining.order_by = None;
             }
-            let mut matches = Vec::new();
-            while let Some(state) = states.next().await {
-                let state = state?;
-                let entity = TemporaryEntity::new(state.payload.entity_id, &state.payload.state)?;
-                if !evaluate_predicate(&entity, &selection.predicate).unwrap_or(false) {
-                    continue;
+            let mut filter = ankurah_storage_common::selection::RowFilter::new(&remaining);
+            while !filter.full() && !self.out.is_closed() {
+                let Some(state) = states.next().await else { break };
+                if let Some(row) = filter.push(state?)? {
+                    if self.out.send(row).await.is_err() {
+                        return Ok(());
+                    }
                 }
-                matches.push(state);
-                if selection.limit.is_some_and(|limit| matches.len() as u64 >= limit) {
+            }
+            for row in filter.finish() {
+                if self.out.send(row).await.is_err() {
                     break;
                 }
             }
-            Ok(matches)
+            Ok(())
         })
     }
     fn exec_table_scan_plan(
@@ -245,7 +266,7 @@ impl SledModelStoreInner {
         remaining_predicate: Predicate<EngineColumns>,
         order_by_spill: OrderByComponents,
         selection: &ankql::ast::Selection<Resolved>,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+    ) -> Result<(), RetrievalError> {
         if !selection.predicate.referenced_models().is_empty() {
             let ids = SledMaterializationKeyScanner::new(&self.tree, &bounds, scan_direction)?;
             return self.filter_candidate_states(ids, selection, order_by_spill.is_satisfied());
@@ -254,7 +275,7 @@ impl SledModelStoreInner {
         if remaining_predicate == Predicate::True && order_by_spill.is_satisfied() {
             let ids = SledMaterializationKeyScanner::new(&self.tree, &bounds, scan_direction)?;
             let states = SledEntityLookup::new(&self.database.entities_tree, ids.limit(limit));
-            return futures::executor::block_on(states.collect_states());
+            return self.drain(states);
         }
 
         // Values path: scan the model's projected-value tree, then share the
@@ -269,7 +290,7 @@ impl SledModelStoreInner {
         remaining_predicate: Predicate<EngineColumns>,
         order_by_spill: OrderByComponents,
         limit: Option<u64>,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError>
+    ) -> Result<(), RetrievalError>
     where
         S: Stream<Item = ProjectedEntity> + Unpin,
     {
@@ -277,20 +298,16 @@ impl SledModelStoreInner {
         let needs_spill = !order_by_spill.spill.is_empty();
         match remaining_predicate {
             Predicate::True => match (needs_spill, limit) {
-                (true, Some(limit)) => {
-                    futures::executor::block_on(projected.top_k(order_by_spill, limit as usize).entities(entities_tree).collect_states())
-                }
-                (true, None) => futures::executor::block_on(projected.sort_by(order_by_spill).entities(entities_tree).collect_states()),
-                (false, limit) => futures::executor::block_on(projected.limit(limit).entities(entities_tree).collect_states()),
+                (true, Some(limit)) => self.drain(projected.top_k(order_by_spill, limit as usize).entities(entities_tree)),
+                (true, None) => self.drain(projected.sort_by(order_by_spill).entities(entities_tree)),
+                (false, limit) => self.drain(projected.limit(limit).entities(entities_tree)),
             },
             _ => {
                 let filtered = projected.filter_predicate(&remaining_predicate);
                 match (needs_spill, limit) {
-                    (true, Some(limit)) => {
-                        futures::executor::block_on(filtered.top_k(order_by_spill, limit as usize).entities(entities_tree).collect_states())
-                    }
-                    (true, None) => futures::executor::block_on(filtered.sort_by(order_by_spill).entities(entities_tree).collect_states()),
-                    (false, limit) => futures::executor::block_on(filtered.limit(limit).entities(entities_tree).collect_states()),
+                    (true, Some(limit)) => self.drain(filtered.top_k(order_by_spill, limit as usize).entities(entities_tree)),
+                    (true, None) => self.drain(filtered.sort_by(order_by_spill).entities(entities_tree)),
+                    (false, limit) => self.drain(filtered.limit(limit).entities(entities_tree)),
                 }
             }
         }
@@ -305,6 +322,7 @@ mod tests {
         storage::{StorageCommitOutcome, StorageEngine, StorageTransaction},
         value::Value,
     };
+    use ankurah_proto::EntityState;
     use ankurah_proto::{Attested, Clock, EntityId, EventId, PropertyId, State, StateBuffers};
     use std::collections::{BTreeMap, BTreeSet};
 

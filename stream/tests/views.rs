@@ -52,7 +52,7 @@ fn entry_point_and_traversal_are_available_before_the_writer_finishes() {
     block_on(async {
         let sink = support::Sink::new();
         let output = sink.0.clone();
-        let writer = Writer::new(sink, &signer(), SigningSchedule::OnFinish);
+        let writer = Writer::signed(sink, &signer(), SigningSchedule::OnFinish);
         let artist = writer.insert(Artist { name: "Muse".into() }).await.unwrap();
         let album = Album { title: "Absolution".into(), artist: artist.r(), previous: None };
         let entry = writer.insert(album).await.unwrap();
@@ -222,7 +222,7 @@ async fn live_views_see_only_covered_additions_and_recheck_required_components()
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
     let (sink, source) = tokio::io::duplex(4096);
-    let writer = Writer::new(sink.compat_write(), &signer(), SigningSchedule::OnFinish);
+    let writer = Writer::signed(sink.compat_write(), &signer(), SigningSchedule::OnFinish);
     let reader = Reader::new(source.compat()).with_required_signer(&signer().verifying_key())?;
     let other = reader.clone();
 

@@ -30,6 +30,9 @@ pub trait StorageDump: StorageEngine {
 mod catalog;
 pub use catalog::CatalogResolver;
 
+mod selection;
+pub use selection::{selection_stream, SelectionSender, SelectionStream};
+
 mod read;
 pub use read::GetStateResult;
 
@@ -214,8 +217,30 @@ pub trait StorageEngine: Send + Sync {
     /// Retrieve canonical state by entity identity.
     async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError>;
 
-    /// Fetch entities matching the selection, including its model-membership predicates.
-    async fn fetch_states(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<Attested<EntityState>>, RetrievalError>;
+    /// Yield matching rows in selection order, including membership checks and LIMIT.
+    /// A scan may own a local read transaction. Drain it before awaiting peer I/O.
+    fn scan_states<'a>(&'a self, selection: &'a ankql::ast::Selection<Resolved>) -> SelectionStream<'a>;
+
+    async fn fetch_states(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+        use futures::TryStreamExt;
+        self.scan_states(selection).try_collect().await
+    }
+
+    /// Project identity and head together. No state buffers or transaction survive the scan.
+    async fn select_heads(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<ankurah_proto::KnownEntity>, RetrievalError> {
+        use futures::TryStreamExt;
+        self.scan_states(selection).map_ok(selection::head).try_collect().await
+    }
+
+    /// Rehydrate one compact selection member after releasing the read.
+    /// A newer row might no longer satisfy the predicate, order or limit.
+    async fn selected_state(&self, known: &ankurah_proto::KnownEntity) -> Result<Attested<EntityState>, RetrievalError> {
+        match self.get_state(known.entity_id).await {
+            Ok(row) if row.payload.entity_id == known.entity_id && row.payload.state.head == known.head => Ok(row),
+            Ok(_) | Err(RetrievalError::EntityNotFound(_)) => Err(RetrievalError::SelectionChanged),
+            Err(error) => Err(error),
+        }
+    }
 
     /// Retrieve one outcome per requested identity, in input order, distinguishing absence from predicate mismatch.
     /// Engines may batch reads or join materializations; existence and predicate checks must use the same state.

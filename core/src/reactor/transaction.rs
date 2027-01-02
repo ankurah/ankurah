@@ -43,7 +43,8 @@ where
         });
     }
 
-    /// Deltas can commit independently and publish together as each batch becomes ready.
+    /// Merge test transactions before a single publication.
+    #[cfg(test)]
     pub(crate) fn merge(&mut self, other: Self) {
         self.generation = self.generation.min(other.generation);
         for (id, watchers) in other.affected {

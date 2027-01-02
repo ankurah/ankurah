@@ -97,7 +97,7 @@ async fn test_event_only_multi_event_wire_order_is_untrusted() -> Result<()> {
         to: client.id,
         body: proto::NodeUpdateBody::SubscriptionUpdate { items: vec![item] },
     };
-    client.handle_message(proto::NodeMessage::Update(update)).await?;
+    assert!(server.send_test_update(update).await?.is_none());
 
     // Both events applied in causal order: the parent's write survives.
     assert_eq!(view.title().unwrap(), "t-child", "child's write applied");
@@ -165,11 +165,8 @@ async fn test_event_only_unknown_entity_does_not_poison_batch() -> Result<()> {
         },
     };
 
-    // handle_message reports per-update failures to the sender via
-    // NodeUpdateAck::Error rather than its own return value; the aggregate
-    // ApplyError::Items surfaces there. What this test pins is the state
-    // outcome: containment, not batch poisoning.
-    client.handle_message(proto::NodeMessage::Update(update)).await?;
+    // One signed failure receipt covers the logical update.
+    assert!(server.send_test_update(update).await?.is_some());
 
     // Items one and three applied despite the failure in the middle.
     assert_eq!(view_a.title().unwrap(), "a1", "item 1 must apply");

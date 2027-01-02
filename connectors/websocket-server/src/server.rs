@@ -1,6 +1,7 @@
 use ankurah_core::storage::StorageEngine;
 use ankurah_core::{connector::PeerConnectionError, signals::Wait};
 use ankurah_proto as proto;
+use ankurah_websocket_stream::StreamPolicy;
 use anyhow::Result;
 use axum::{
     extract::{
@@ -38,6 +39,7 @@ where
     PA: PolicyAgent + Send + Sync + 'static,
 {
     node: Option<Node<SE, PA>>,
+    stream_policy: StreamPolicy,
 }
 
 impl<SE, PA> WebsocketServer<SE, PA>
@@ -45,7 +47,14 @@ where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
 {
-    pub fn new(node: Node<SE, PA>) -> Self { Self { node: Some(node) } }
+    pub fn new(node: Node<SE, PA>) -> Self { Self { node: Some(node), stream_policy: StreamPolicy::default() } }
+
+    /// Permit unsigned streams with clients that also opt in. Only use
+    /// where every connection and any TLS termination are trusted.
+    pub fn trust_transport(mut self) -> Self {
+        self.stream_policy = StreamPolicy::TrustTransport;
+        self
+    }
 
     pub fn route_handler(
         &self,
@@ -53,9 +62,10 @@ where
     {
         let node = self.node.as_ref().expect("websocket server cannot produce a route after being run").clone();
 
+        let stream_policy = self.stream_policy;
         move |ws: WebSocketUpgrade, SmartClientIp(client_ip): SmartClientIp, OptionalUserAgent(user_agent)| {
             let node = node.clone();
-            Box::pin(async move { upgrade_connection(ws, client_ip, user_agent, node) })
+            Box::pin(async move { upgrade_connection(ws, client_ip, user_agent, node, stream_policy) })
         }
     }
 
@@ -63,7 +73,7 @@ where
         let Some(node) = self.node.take() else {
             return Err(anyhow::anyhow!("Already been run"));
         };
-        let app = Router::new().route("/ws", get(ws_handler)).with_state(node).layer(
+        let app = Router::new().route("/ws", get(ws_handler)).with_state((node, self.stream_policy)).layer(
             ServiceBuilder::new()
                 .layer(
                     TraceLayer::new_for_http()
@@ -87,17 +97,23 @@ async fn ws_handler<SE, PA>(
     ws: WebSocketUpgrade,
     SmartClientIp(client_ip): SmartClientIp,
     user_agent: Option<TypedHeader<headers::UserAgent>>,
-    State(node): State<Node<SE, PA>>,
+    State((node, stream_policy)): State<(Node<SE, PA>, StreamPolicy)>,
 ) -> impl IntoResponse
 where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
 {
     let user_agent = user_agent.map(|TypedHeader(user_agent)| user_agent.to_string());
-    upgrade_connection(ws, client_ip, user_agent, node)
+    upgrade_connection(ws, client_ip, user_agent, node, stream_policy)
 }
 
-fn upgrade_connection<SE, PA>(ws: WebSocketUpgrade, client_ip: IpAddr, user_agent: Option<String>, node: Node<SE, PA>) -> Response
+fn upgrade_connection<SE, PA>(
+    ws: WebSocketUpgrade,
+    client_ip: IpAddr,
+    user_agent: Option<String>,
+    node: Node<SE, PA>,
+    stream_policy: StreamPolicy,
+) -> Response
 where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
@@ -105,13 +121,13 @@ where
     debug!("Websocket server upgrading connection");
     let user_agent = format_user_agent(user_agent);
     debug!("`{user_agent}` at {client_ip} connected.");
-    ws.on_upgrade(move |socket| handle_websocket(socket, client_ip, node))
+    ws.on_upgrade(move |socket| handle_websocket(socket, client_ip, node, stream_policy))
 }
 
 fn format_user_agent(user_agent: Option<String>) -> String { user_agent.unwrap_or_else(|| String::from("Unknown browser")) }
 
 #[cfg_attr(feature = "instrument", instrument(level = "debug", skip_all, fields(client_ip = %client_ip)))]
-async fn handle_websocket<SE, PA>(socket: WebSocket, client_ip: IpAddr, node: Node<SE, PA>)
+async fn handle_websocket<SE, PA>(socket: WebSocket, client_ip: IpAddr, node: Node<SE, PA>, stream_policy: StreamPolicy)
 where
     SE: StorageEngine + Send + Sync + 'static,
     PA: PolicyAgent + Send + Sync + 'static,
@@ -147,13 +163,18 @@ where
                         break;
                     }
                 }
+            } else if let Connection::Established(sender) = &conn {
+                tokio::select! {
+                    _ = sender.mux.stopped() => break,
+                    next = receiver.next() => next,
+                }
             } else {
-                receiver.next().await
+                break;
             };
             let Some(msg) = next else { break };
 
             if let Ok(msg) = msg {
-                if process_message(msg, client_ip, &mut conn, node.clone()).await.is_break() {
+                if process_message(msg, client_ip, &mut conn, node.clone(), stream_policy).await.is_break() {
                     break;
                 }
             } else {
@@ -184,6 +205,7 @@ async fn process_message<SE, PA>(
     client_ip: IpAddr,
     state: &mut Connection,
     node: Node<SE, PA>,
+    stream_policy: StreamPolicy,
 ) -> ControlFlow<(), ()>
 where
     SE: StorageEngine + Send + Sync + 'static,
@@ -231,7 +253,7 @@ where
 
                                     use super::sender::WebSocketClientSender;
                                     // Register peer sender for this client
-                                    let sender = WebSocketClientSender::new(presence.node_id, sender);
+                                    let sender = WebSocketClientSender::new(presence.node_id, stream_policy, sender);
 
                                     match node.register_peer(presence, Box::new(sender.clone())).await {
                                         Ok(()) => *state = Connection::Established(sender),

@@ -176,6 +176,24 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         QueryInbox { subscription: self, id, predicate }
     }
 
+    /// Snapshot the relevant credential sources under the lock. Perform
+    /// policy checks outside it. A removal is no longer in its result set.
+    pub(super) fn live_sources(
+        &self,
+        entity: proto::EntityId,
+        relevance: &[(proto::QueryId, MembershipChange)],
+    ) -> Vec<Arc<dyn LocalEntitySource<E>>> {
+        let state = self.state.lock().unwrap();
+        state
+            .queries
+            .iter()
+            .filter(|(id, query)| {
+                !query.paused && (query.resultset.contains_key(&entity) || relevance.iter().any(|(query, _)| query == *id))
+            })
+            .map(|(_, query)| query.source.clone())
+            .collect()
+    }
+
     /// Add entity subscription
     pub fn add_entity_subscription(&self, entity_id: proto::EntityId) {
         let mut state = self.state.lock().unwrap();
@@ -244,7 +262,8 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         true
     }
 
-    /// Register a query if absent, preserving an existing resultset. Returns whether it was inserted.
+    /// Preserve the result set on replacement, but bind reads and gap fills
+    /// to the new registration's credentials. Returns whether it was inserted.
     pub fn ensure_query_registered(
         &self,
         query_id: proto::QueryId,
@@ -253,7 +272,12 @@ impl<E: AbstractEntity + Filterable + Send + 'static, Ev: Clone + Send + 'static
         source: Arc<dyn LocalEntitySource<E>>,
     ) -> bool {
         let mut state = self.state.lock().unwrap();
-        if state.closed || state.queries.contains_key(&query_id) {
+        if state.closed {
+            return false;
+        }
+        if let Some(query) = state.queries.get_mut(&query_id) {
+            query.gap_fetcher = gap_fetcher;
+            query.source = source;
             return false;
         }
         let resultset = new_resultset();

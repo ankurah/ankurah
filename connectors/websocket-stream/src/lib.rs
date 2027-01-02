@@ -1,10 +1,10 @@
-//! Ordered virtual byte streams over one WebSocket. Each DATA message spends
-//! one credit. Only consuming the last byte returns it. Neither endpoint
-//! has to enqueue an entire entity, or block dispatch on a slow reader.
-use ankurah_core::connector::{ConnectionId, PeerStream, PeerStreams, SendError};
+//! Ordered virtual byte streams over one WebSocket. Credit counts consumed
+//! bytes, independently of stream records or WebSocket frame boundaries.
+//! A stalled reader exhausts its own window without blocking peer dispatch.
+use ankurah_core::connector::{ConnectionId, PeerStream, PeerStreams, SendError, StreamId};
 use futures::io::{AsyncRead, AsyncWrite};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io::{self, ErrorKind, Result},
     pin::Pin,
     sync::{Arc, Mutex},
@@ -14,22 +14,47 @@ use std::{
 const PREFIX: &[u8] = b"AKS";
 const HEADER: usize = 12; // magic, opcode, big-endian stream ID
 const FRAME: usize = 64 * 1024;
+// Cover a 1 MiB snapshot plus its framing with room for the next write.
+// Windows are limits, not up-front allocations.
+const WINDOW: usize = 2 * 1024 * 1024;
+const CREDIT_BYTES: usize = FRAME;
+// Per registration, across both initiators. Reserve room for the first
+// frame on OPEN and charge larger buffers as they actually grow. Untrusted
+// idle opens therefore cannot spawn tasks without spending any budget.
+const RECEIVE_BUDGET: usize = 256 * 1024 * 1024;
 const OPEN: u8 = 0;
 const DATA: u8 = 1;
 const CREDIT: u8 = 2;
 const FIN: u8 = 3;
 const RESET: u8 = 4;
+const HELLO: u8 = 5;
+const HELLO_TRUSTED: u8 = 6;
+
+/// Local policy, fixed for the registration. A peer can always require
+/// signing. It cannot disable our requirement by changing its own HELLO.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StreamPolicy {
+    #[default]
+    RequireSignatures,
+    TrustTransport,
+}
 
 #[derive(Default)]
 struct State {
-    input: Vec<u8>,
-    offset: usize,
-    outstanding: bool,
+    input: VecDeque<u8>,
+    // Bytes already read locally but not yet returned to the sender.
+    consumed: usize,
+    // Outgoing bytes for which we have not yet received credit.
+    outstanding: usize,
     remote_finished: bool,
     reader: Option<Waker>,
     writer: Option<Waker>,
     halves: u8,
 }
+impl State {
+    fn charge(&self) -> usize { self.input.capacity().max(FRAME) }
+}
+
 impl Drop for State {
     fn drop(&mut self) {
         if let Some(w) = self.reader.take() {
@@ -45,12 +70,32 @@ struct Table {
     next: u64,
     expected: u64,
     streams: HashMap<u64, State>,
+    reserved: usize,
     closed: bool,
+    advertised: bool,
+    unsigned: bool,
+    challenge: Option<futures::channel::oneshot::Sender<StreamId>>,
+    remote: Option<StreamId>,
+}
+
+impl Table {
+    fn room(&self) -> bool { self.reserved <= RECEIVE_BUDGET - FRAME }
+
+    fn remove(&mut self, id: u64) -> Option<State> {
+        let state = self.streams.remove(&id)?;
+        self.reserved -= state.charge();
+        Some(state)
+    }
 }
 
 #[derive(Clone)]
 pub struct Mux {
+    shutdown: Arc<Mutex<Option<futures::channel::oneshot::Sender<()>>>>,
+    stopped: futures::future::Shared<futures::channel::oneshot::Receiver<()>>,
     id: ConnectionId,
+    local: StreamId,
+    policy: StreamPolicy,
+    ready: futures::future::Shared<futures::channel::oneshot::Receiver<StreamId>>,
     table: Arc<Mutex<Table>>,
     send: Arc<dyn Fn(Vec<u8>) -> Result<()> + Send + Sync>,
 }
@@ -61,15 +106,56 @@ fn closed() -> io::Error { ErrorKind::ConnectionReset.into() }
 impl Mux {
     /// The emitter must enqueue in order and never re-enter the mux.
     pub fn new(client: bool, send: impl Fn(Vec<u8>) -> Result<()> + Send + Sync + 'static) -> Self {
-        let table = Table { next: u64::from(client), expected: u64::from(!client), streams: HashMap::new(), closed: false };
-        Self { id: ConnectionId::new(), table: Arc::new(Mutex::new(table)), send: Arc::new(send) }
+        Self::with_policy(client, StreamPolicy::default(), send)
+    }
+
+    /// Configure before the first HELLO. The emitter has the same ordering
+    /// and non-reentrancy requirements as [Self::new].
+    pub fn with_policy(client: bool, policy: StreamPolicy, send: impl Fn(Vec<u8>) -> Result<()> + Send + Sync + 'static) -> Self {
+        let (challenge, ready) = futures::channel::oneshot::channel();
+        let table = Table {
+            advertised: false,
+            unsigned: false,
+            challenge: Some(challenge),
+            remote: None,
+            next: u64::from(client),
+            expected: u64::from(!client),
+            streams: HashMap::new(),
+            reserved: 0,
+            closed: false,
+        };
+        use futures::FutureExt;
+        let (shutdown, stopped) = futures::channel::oneshot::channel();
+        Self {
+            shutdown: Arc::new(Mutex::new(Some(shutdown))),
+            stopped: stopped.shared(),
+            id: ConnectionId::new(),
+            local: StreamId::random(),
+            policy,
+            ready: ready.shared(),
+            table: Arc::new(Mutex::new(table)),
+            send: Arc::new(send),
+        }
+    }
+
+    pub fn stopped(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let stopped = self.stopped.clone();
+        async move {
+            let _ = stopped.await;
+        }
     }
 
     pub fn close(&self) {
+        if let Some(tx) = self.shutdown.lock().unwrap().take() {
+            let _ = tx.send(());
+        }
         let mut table = self.table.lock().unwrap();
         table.closed = true;
+        table.reserved = 0;
         let streams = std::mem::take(&mut table.streams);
+        let pending = table.challenge.take();
         drop(table);
+        drop(pending);
         drop(streams);
     }
 
@@ -82,12 +168,32 @@ impl Mux {
         (self.send)(frame)
     }
 
-    fn attach(&self, table: &mut Table, id: u64) -> PeerStream {
+    // Either endpoint may initiate. Do not emit anything before Presence.
+    fn advertise(&self, table: &mut Table) -> Result<()> {
+        if table.closed {
+            return Err(closed());
+        }
+        if !table.advertised {
+            let op = if self.policy == StreamPolicy::TrustTransport { HELLO_TRUSTED } else { HELLO };
+            self.emit(op, 0, &self.local.to_bytes())?;
+            table.advertised = true;
+        }
+        Ok(())
+    }
+
+    fn attach(&self, table: &mut Table, id: u64, remote: StreamId) -> PeerStream {
         let (reader, writer) = self.halves(table, id);
-        PeerStream::new(reader, writer)
+        let stream = PeerStream::new(reader, writer);
+        if table.unsigned {
+            stream.trust_transport()
+        } else {
+            stream.numbered(self.local, remote, id)
+        }
     }
 
     fn halves(&self, table: &mut Table, id: u64) -> (Half, Writer) {
+        debug_assert!(table.room() && !table.streams.contains_key(&id));
+        table.reserved += FRAME;
         table.streams.entry(id).or_default().halves = 2;
         let half = || Half { mux: self.clone(), id, finished: false };
         (half(), Writer { half: half(), buffer: Vec::new() })
@@ -104,6 +210,20 @@ impl Mux {
         let op = bytes[3];
         let id = u64::from_be_bytes(bytes[4..HEADER].try_into().unwrap());
         let payload = &bytes[HEADER..];
+        if matches!(op, HELLO | HELLO_TRUSTED) {
+            let remote = StreamId::from_bytes(payload.try_into().map_err(|_| invalid())?);
+            let mut table = self.table.lock().unwrap();
+            if id != 0 || remote == self.local || table.remote.is_some() {
+                return Err(invalid());
+            }
+            self.advertise(&mut table)?;
+            let sender = table.challenge.take().ok_or_else(closed)?;
+            table.unsigned = self.policy == StreamPolicy::TrustTransport && op == HELLO_TRUSTED;
+            table.remote = Some(remote);
+            drop(table);
+            sender.send(remote).map_err(|_| closed())?;
+            return Ok(None);
+        }
         if op > RESET || (op == DATA) == payload.is_empty() || payload.len() > FRAME {
             return Err(invalid());
         }
@@ -112,24 +232,39 @@ impl Mux {
             return Err(closed());
         }
         if op == OPEN {
+            let remote = table.remote.ok_or_else(invalid)?;
             if id != table.expected {
                 return Err(invalid());
             }
             table.expected = id.checked_add(2).ok_or_else(invalid)?;
-            return Ok(Some(self.attach(&mut table, id)));
+            if !table.room() {
+                self.emit(RESET, id, &[])?;
+                return Ok(None);
+            }
+            return Ok(Some(self.attach(&mut table, id, remote)));
         }
-        let Some(state) = table.streams.get_mut(&id) else {
+        let Table { streams, reserved, .. } = &mut *table;
+        let Some(state) = streams.get_mut(&id) else {
             // Late data or credits can cross a local RESET.
             let next = if id % 2 == table.next % 2 { table.next } else { table.expected };
             return if id < next { Ok(None) } else { Err(invalid()) };
         };
         let wake = match op {
-            DATA if !state.remote_finished && state.input.is_empty() => {
-                state.input.extend_from_slice(payload);
+            DATA if !state.remote_finished && state.input.len() + state.consumed + payload.len() <= WINDOW => {
+                let old = state.charge();
+                state.input.extend(payload);
+                *reserved += state.charge() - old;
+                if *reserved > RECEIVE_BUDGET {
+                    let removed = table.remove(id);
+                    let reset = self.emit(RESET, id, &[]);
+                    drop(table);
+                    drop(removed);
+                    return reset.map(|_| None);
+                }
                 state.reader.take()
             }
-            CREDIT if state.outstanding => {
-                state.outstanding = false;
+            CREDIT if state.outstanding >= CREDIT_BYTES => {
+                state.outstanding -= CREDIT_BYTES;
                 state.writer.take()
             }
             FIN if !state.remote_finished => {
@@ -137,7 +272,7 @@ impl Mux {
                 state.reader.take()
             }
             RESET => {
-                let removed = table.streams.remove(&id);
+                let removed = table.remove(id);
                 drop(table);
                 drop(removed);
                 return Ok(None);
@@ -154,16 +289,23 @@ impl Mux {
 
 #[async_trait::async_trait]
 impl PeerStreams for Mux {
+    fn abort(&self) { self.close(); }
     fn connection_id(&self) -> ConnectionId { self.id }
     async fn open(&self) -> std::result::Result<PeerStream, SendError> {
+        self.advertise(&mut self.table.lock().unwrap()).map_err(|_| SendError::ConnectionClosed)?;
+        let remote = self.ready.clone().await.map_err(|_| SendError::ConnectionClosed)?;
         let mut table = self.table.lock().unwrap();
         if table.closed {
             return Err(SendError::ConnectionClosed);
         }
+        if !table.room() {
+            return Err(SendError::Other(Arc::new(io::Error::other("WebSocket receive budget exhausted").into())));
+        }
         let id = table.next;
+        let next = id.checked_add(2).ok_or(SendError::ConnectionClosed)?;
         self.emit(OPEN, id, &[]).map_err(|_| SendError::ConnectionClosed)?;
-        table.next = id.checked_add(2).ok_or(SendError::ConnectionClosed)?;
-        Ok(self.attach(&mut table, id))
+        table.next = next;
+        Ok(self.attach(&mut table, id, remote))
     }
 }
 
@@ -182,7 +324,7 @@ impl Drop for Half {
         } else if state.halves != 0 {
             return;
         }
-        let removed = table.streams.remove(&self.id);
+        let removed = table.remove(self.id);
         drop(table);
         drop(removed);
     }
@@ -195,7 +337,8 @@ impl AsyncRead for Half {
             return Poll::Ready(Ok(0));
         }
         let mut table = this.mux.table.lock().unwrap();
-        let state = table.streams.get_mut(&this.id).ok_or_else(closed)?;
+        let Table { streams, reserved, .. } = &mut *table;
+        let state = streams.get_mut(&this.id).ok_or_else(closed)?;
         if state.input.is_empty() {
             if state.remote_finished {
                 this.finished = true;
@@ -204,12 +347,14 @@ impl AsyncRead for Half {
             state.reader = Some(cx.waker().clone());
             return Poll::Pending;
         }
-        let n = (state.input.len() - state.offset).min(buf.len());
-        buf[..n].copy_from_slice(&state.input[state.offset..state.offset + n]);
-        state.offset += n;
-        if state.offset == state.input.len() {
-            state.offset = 0;
-            state.input.clear();
+        let n = io::Read::read(&mut state.input, buf)?;
+        if state.input.is_empty() && state.input.capacity() > FRAME {
+            *reserved -= state.charge() - FRAME;
+            state.input = VecDeque::new();
+        }
+        state.consumed += n;
+        while state.consumed >= CREDIT_BYTES {
+            state.consumed -= CREDIT_BYTES;
             this.mux.emit(CREDIT, this.id, &[])?;
         }
         Poll::Ready(Ok(n))
@@ -240,19 +385,24 @@ impl AsyncWrite for Writer {
         }
         let mut table = this.half.mux.table.lock().unwrap();
         let state = table.streams.get_mut(&this.half.id).ok_or_else(closed)?;
-        if state.outstanding {
+        if state.outstanding + this.buffer.len() > WINDOW {
             state.writer = Some(cx.waker().clone());
             return Poll::Pending;
         }
         this.half.mux.emit(DATA, this.half.id, &this.buffer)?;
+        state.outstanding += this.buffer.len();
         this.buffer.clear();
-        state.outstanding = true;
         Poll::Ready(Ok(()))
     }
     fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<()>> {
         ready!(self.as_mut().poll_flush(cx))?;
         if !self.half.finished {
+            let table = self.half.mux.table.lock().unwrap();
+            if table.closed || !table.streams.contains_key(&self.half.id) {
+                return Poll::Ready(Err(closed()));
+            }
             self.half.mux.emit(FIN, self.half.id, &[])?;
+            drop(table);
             self.half.finished = true;
         }
         Poll::Ready(Ok(()))
@@ -277,38 +427,176 @@ mod tests {
     }
 
     #[test]
+    fn unsigned_streams_require_both_ends_to_trust_the_transport() {
+        use StreamPolicy::{RequireSignatures, TrustTransport};
+        for client_policy in [RequireSignatures, TrustTransport] {
+            for server_policy in [RequireSignatures, TrustTransport] {
+                block_on(async {
+                    let (tx, from_client) = mpsc::channel();
+                    let client = Mux::with_policy(true, client_policy, move |bytes| tx.send(bytes).map_err(|_| closed()));
+                    let (tx, from_server) = mpsc::channel();
+                    let server = Mux::with_policy(false, server_policy, move |bytes| tx.send(bytes).map_err(|_| closed()));
+                    let mut opening = client.open();
+                    assert!(futures::poll!(&mut opening).is_pending());
+                    let hello = from_client.try_recv().unwrap();
+                    server.receive(&hello).unwrap();
+                    client.receive(&from_server.try_recv().unwrap()).unwrap();
+                    let _outgoing = opening.await.unwrap();
+                    let _incoming = server.receive(&from_client.try_recv().unwrap()).unwrap().unwrap();
+                    let expected = client_policy == TrustTransport && server_policy == TrustTransport;
+                    for mux in [&server, &client] {
+                        assert_eq!(mux.table.lock().unwrap().unsigned, expected);
+                        // No second offer can change the mode on the registration.
+                        assert!(mux.receive(&frame(HELLO_TRUSTED, 0, &StreamId::random().to_bytes())).is_err());
+                        assert_eq!(mux.table.lock().unwrap().unsigned, expected);
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn registration_budget_resets_only_excess_work_and_recovers_on_release() {
+        block_on(async {
+            let (tx, rx) = mpsc::channel();
+            let mux = Mux::new(false, move |data| tx.send(data).map_err(|_| closed()));
+            mux.receive(&frame(HELLO, 0, &StreamId::random().to_bytes())).unwrap();
+            rx.try_recv().unwrap();
+            // Simulate the rest of the connection occupying all but two frames.
+            mux.table.lock().unwrap().reserved = RECEIVE_BUDGET - 2 * FRAME;
+            let first = mux.receive(&frame(OPEN, 1, &[])).unwrap().unwrap();
+            let second = mux.receive(&frame(OPEN, 3, &[])).unwrap().unwrap();
+            assert!(mux.open().await.is_err());
+            assert!(mux.receive(&frame(OPEN, 5, &[])).unwrap().is_none());
+            assert_eq!(rx.try_recv().unwrap(), frame(RESET, 5, &[]));
+            mux.receive(&frame(DATA, 1, &vec![0; FRAME])).unwrap();
+            mux.receive(&frame(DATA, 1, b"x")).unwrap();
+            assert_eq!(rx.try_recv().unwrap(), frame(RESET, 1, &[]));
+            mux.receive(&frame(DATA, 3, b"live")).unwrap();
+            let third = mux.receive(&frame(OPEN, 7, &[])).unwrap().unwrap();
+            drop((first, second, third));
+            assert_eq!(mux.table.lock().unwrap().reserved, RECEIVE_BUDGET - 2 * FRAME);
+        });
+    }
+
+    #[test]
+    fn closing_during_registration_wakes_openers() {
+        block_on(async {
+            let mux = Mux::new(true, |_| Ok(()));
+            let mut opening = mux.open();
+            assert!(futures::poll!(&mut opening).is_pending());
+            mux.close();
+            assert!(opening.await.is_err());
+        });
+    }
+
+    #[test]
+    fn simultaneous_opens_share_one_challenge_pair() {
+        block_on(async {
+            let (tx, from_client) = mpsc::channel();
+            let client = Mux::new(true, move |bytes| tx.send(bytes).map_err(|_| closed()));
+            let (tx, from_server) = mpsc::channel();
+            let server = Mux::new(false, move |bytes| tx.send(bytes).map_err(|_| closed()));
+            let mut a = client.open();
+            let mut b = server.open();
+            assert!(futures::poll!(&mut a).is_pending());
+            assert!(futures::poll!(&mut b).is_pending());
+            server.receive(&from_client.try_recv().unwrap()).unwrap();
+            client.receive(&from_server.try_recv().unwrap()).unwrap();
+            let _a = a.await.unwrap();
+            let _b = b.await.unwrap();
+            let _c = client.open().await.unwrap();
+            assert_eq!(from_client.try_recv().unwrap(), frame(OPEN, 1, &[]));
+            assert_eq!(from_server.try_recv().unwrap(), frame(OPEN, 0, &[]));
+            assert_eq!(from_client.try_recv().unwrap(), frame(OPEN, 3, &[]));
+            assert!(from_client.try_recv().is_err() && from_server.try_recv().is_err());
+        });
+    }
+
+    #[test]
     fn malformed_frames_and_credit_violations_fail_closed() {
         let mux = Mux::new(false, |_| Ok(()));
         assert!(mux.receive(PREFIX).is_err());
+        assert!(mux.receive(&frame(OPEN, 1, &[])).is_err());
+        assert!(mux.receive(&frame(HELLO, 0, &mux.local.to_bytes())).is_err());
+        assert!(mux.receive(&frame(HELLO, 0, b"short")).is_err());
+        let hello = frame(HELLO, 0, &StreamId::random().to_bytes());
+        mux.receive(&hello).unwrap();
+        assert!(mux.receive(&hello).is_err());
         assert!(mux.receive(&frame(OPEN, 0, &[])).is_err());
         let _stream = mux.receive(&frame(OPEN, 1, &[])).unwrap().unwrap();
         assert!(mux.receive(&frame(OPEN, 1, &[])).is_err());
         assert!(mux.receive(&frame(DATA, 1, &[0; FRAME + 1])).is_err());
         assert!(mux.receive(&frame(CREDIT, 1, &[])).is_err());
         mux.receive(&frame(DATA, 1, b"first")).unwrap();
-        assert!(mux.receive(&frame(DATA, 1, b"second")).is_err());
+        mux.receive(&frame(DATA, 1, b"second")).unwrap();
         mux.receive(&frame(FIN, 1, &[])).unwrap();
         assert!(mux.receive(&frame(FIN, 1, &[])).is_err());
+        assert!(mux.receive(&frame(DATA, 1, b"late")).is_err());
         assert!(mux.receive(&frame(RESET, 1, b"invalid")).is_err());
     }
 
     #[test]
-    fn a_stalled_reader_holds_one_frame_and_reset_wakes_the_writer() {
+    fn reset_after_flush_prevents_a_late_fin() {
+        block_on(async {
+            let (tx, rx) = mpsc::channel();
+            let mux = Mux::new(true, move |data| tx.send(data).map_err(|_| closed()));
+            let (_reader, mut writer) = mux.halves(&mut mux.table.lock().unwrap(), 1);
+            writer.write_all(b"end").await.unwrap();
+            writer.flush().await.unwrap();
+            assert_eq!(rx.recv().unwrap(), frame(DATA, 1, b"end"));
+            mux.receive(&frame(RESET, 1, &[])).unwrap();
+            assert!(writer.close().await.is_err());
+            assert!(rx.try_recv().is_err());
+        });
+    }
+
+    #[test]
+    fn pipelined_writes_spend_bytes_and_only_consumption_reopens_the_window() {
         block_on(async {
             let (tx, rx) = mpsc::channel();
             let mux = Mux::new(true, move |data| tx.send(data).map_err(|_| closed()));
             let (mut reader, mut writer) = mux.halves(&mut mux.table.lock().unwrap(), 1);
-            writer.write_all(&[1; FRAME]).await.unwrap();
-            writer.flush().await.unwrap();
-            assert_eq!(rx.recv().unwrap().len(), FRAME + HEADER);
-            writer.write_all(&[2; FRAME]).await.unwrap();
+            // Loop data back through our receive path. Two short flushes
+            // consume the same amount of credit as one full-sized frame.
+            for i in 0..(WINDOW / (FRAME / 2)) {
+                writer.write_all(&vec![i as u8; FRAME / 2]).await.unwrap();
+                writer.flush().await.unwrap();
+                mux.receive(&rx.recv().unwrap()).unwrap();
+            }
+            writer.write_all(b"next").await.unwrap();
             assert!(futures::poll!(writer.flush()).is_pending());
+            assert!(mux.receive(&frame(DATA, 1, b"x")).is_err());
+            // A parent lookup behind these bytes would be blocked too.
+            // On a sibling exchange the answer can cross in both directions
+            // even with no progress on the full window.
+            let (mut sibling, mut other) = mux.halves(&mut mux.table.lock().unwrap(), 3);
+            other.write_all(b"parent").await.unwrap();
+            assert!(matches!(futures::poll!(other.flush()), Poll::Ready(Ok(()))));
+            mux.receive(&rx.try_recv().unwrap()).unwrap();
+            let mut answer = [0; 6];
+            sibling.read_exact(&mut answer).await.unwrap();
+            assert_eq!(&answer, b"parent");
+            assert!(futures::poll!(writer.flush()).is_pending());
+            drop(other);
+            drop(sibling);
+            assert_eq!(rx.try_recv().unwrap(), frame(RESET, 3, &[]));
+
+            let mut data = vec![0; CREDIT_BYTES];
+            reader.read_exact(&mut data[1..]).await.unwrap();
             assert!(rx.try_recv().is_err());
-            mux.receive(&frame(DATA, 1, b"AB")).unwrap();
-            reader.read_exact(&mut [0]).await.unwrap();
-            assert!(rx.try_recv().is_err());
-            reader.read_exact(&mut [0]).await.unwrap();
-            assert_eq!(rx.recv().unwrap(), frame(CREDIT, 1, &[]));
+            assert!(mux.receive(&frame(DATA, 1, b"x")).is_err());
+            reader.read_exact(&mut data[..1]).await.unwrap();
+            assert_eq!(data[0], 1);
+            assert!(data[1..1 + FRAME / 2].iter().all(|&b| b == 0));
+            assert!(data[1 + FRAME / 2..].iter().all(|&b| b == 1));
+            let credit = rx.recv().unwrap();
+            assert_eq!(credit, frame(CREDIT, 1, &[]));
+            mux.receive(&credit).unwrap();
+            writer.flush().await.unwrap();
+            assert_eq!(rx.recv().unwrap(), frame(DATA, 1, b"next"));
+            writer.write_all(&vec![2; FRAME]).await.unwrap();
+            assert!(futures::poll!(writer.flush()).is_pending());
             mux.receive(&frame(RESET, 1, &[])).unwrap();
             assert!(writer.flush().await.is_err());
             assert!(reader.read(&mut [0]).await.is_err());
@@ -317,10 +605,23 @@ mod tests {
     }
 
     #[test]
+    fn a_small_flush_cannot_earn_an_entire_credit() {
+        block_on(async {
+            let mux = Mux::new(true, |_| Ok(()));
+            let (_reader, mut writer) = mux.halves(&mut mux.table.lock().unwrap(), 1);
+            writer.write_all(b"small").await.unwrap();
+            writer.flush().await.unwrap();
+            assert!(mux.receive(&frame(CREDIT, 1, &[])).is_err());
+        });
+    }
+
+    #[test]
     fn abandoning_one_stream_does_not_reset_its_sibling() {
         block_on(async {
             let (tx, rx) = mpsc::channel();
             let mux = Mux::new(true, move |data| tx.send(data).map_err(|_| closed()));
+            mux.receive(&frame(HELLO, 0, &StreamId::random().to_bytes())).unwrap();
+            assert_eq!(rx.recv().unwrap(), frame(HELLO, 0, &mux.local.to_bytes()));
             let first = mux.open().await.unwrap();
             let second = mux.open().await.unwrap();
             assert_eq!(rx.recv().unwrap(), frame(OPEN, 1, &[]));

@@ -1,9 +1,11 @@
 # Stream format, version 1
 
-All integers are unsigned big endian unless a value tag says otherwise. The
-header is eight bytes: ASCII `ANKENV`, then `00 01`. Each record is `tag: u8`,
-`payload_length: u32`, and exactly that many payload bytes. I/O chunk boundaries
-have no meaning. Reserved tags, invalid widths, duplicate dictionary definitions,
+All integers are unsigned big endian unless a value tag says otherwise.
+The eight-byte header is ASCII `ANKENU` (unsigned) or `ANKENV` (signed)
+followed by `00 01`. Both modes share the record format. The application
+chooses one before decoding and rejects a mismatched header before releasing
+any writes. Each record has a u8 tag, a u32 payload length and exactly that
+many payload bytes. I/O chunk boundaries have no meaning. Reserved tags, invalid widths, duplicate dictionary definitions,
 undefined indices, and content after the ending are errors.
 
 | Tag | Content payload |
@@ -66,7 +68,16 @@ Tag 6 identifies a target by entity ID, whether or not that entity appears
 in the stream. Tag 10 identifies a slot in this stream. The reader uses
 the stream ID, when present, or its own local scope to interpret the slot.
 
-## Transcript and signature statement
+## Unsigned completion
+
+Unsigned streams omit tag 128 entirely. A signature record is an error.
+End must match the decoded counters and be followed by an empty terminator.
+A missing ending, partial record or early EOF is an error. The unsigned
+trailer occupies 34 bytes. The header selects syntax and carries no proof of
+identity or integrity. Content authentication, when needed, comes from the
+channel or a separate application decision.
+
+## Signed transcript and signature statement
 
 SHA-256 is updated with the exact header and exact complete content frames, tags
 1, 2, 4, 5 and 6 including their type and length bytes. Tag 128 signatures and tag 255 are
@@ -113,7 +124,7 @@ not exact heap allocation: decoded JSON/container overhead, map entries, and
 explicitly collected Graph values can consume more memory than the wire bytes. Unknown component/property identities remain
 generic data; unknown record/value tags are unsupported version-1 syntax.
 
-The writer reserves 185 bytes for End, one final signature and the terminator.
+The signed writer reserves 185 bytes for End, one final signature and the terminator.
 Additional final signers require 151 bytes each and a signature slot per key.
 A writer validates an entire operation before its first byte is emitted. Operations
 serialize through shared writer state and await the sink. I/O error or cancellation
@@ -131,3 +142,20 @@ An I/O, validation or signature error makes subsequent reads fail. Neither
 side can retract bytes already consumed by
 the other side. In particular, an error during flush can coexist with a fully
 received, valid signed stream; application retry semantics must account for it.
+
+## Ordered lists
+
+`ListReader` restricts the existing version 1 records. A stream ID is
+required. Each write inserts the next anonymous slot, starting at zero.
+Only the first write may set the entry flag. Unsigned lists deliver every
+complete write immediately. For signed lists the application supplies
+the expected ID, key and checkpoint window out of band. Every group
+requires a non-final signature from that key before delivery. The end
+requires its own final signature and terminator, even for an empty list.
+
+A window closes at the first write reaching its count or byte threshold.
+Count wire bytes through that write from the end of the preceding signature,
+or from the start of the stream for the first group, including the header,
+ID and dictionary records. The crossing write is allowed in full, subject
+to the frame limit. The next record must be a signature. Earlier checkpoints
+are allowed. The default window requires a checkpoint after every write.

@@ -36,7 +36,7 @@ fn conflicts_duplicates_and_second_entry_point_are_rejected_without_output() {
     block_on(async {
         let sink = Sink::new();
         let probe = sink.0.clone();
-        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
         let entity = stream.insert_entry_point((id(50), Text("first".into()))).await.unwrap();
         let before = probe.lock().unwrap().bytes.clone();
         assert!(matches!(entity.add_components((Text("first".into()), Label("second".into()))).await, Err(Error::ConflictingProperty(_))));
@@ -53,7 +53,7 @@ fn conflicts_within_a_tuple_are_atomic() {
     block_on(async {
         let sink = Sink::new();
         let probe = sink.0.clone();
-        let stream = Writer::new(sink, &key(1), SigningSchedule::OnFinish);
+        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
         assert!(matches!(stream.insert_entry_point((Text("a".into()), Label("b".into()))).await, Err(Error::ConflictingProperty(_))));
         assert!(probe.lock().unwrap().bytes.is_empty());
         stream.insert_entry_point((Text("a".into()), Label("a".into()))).await.unwrap();
@@ -174,7 +174,7 @@ fn sink_is_returned_for_the_next_stream_and_reader_stops_at_boundary() {
         first.insert_entry_point(Text("one".into())).await.unwrap();
         let bytes = first.finish().await.unwrap();
         let boundary = bytes.len();
-        let second = Writer::new(bytes, &key(2), SigningSchedule::OnFinish);
+        let second = Writer::signed(bytes, &key(2), SigningSchedule::OnFinish);
         second.insert_entry_point(Text("two".into())).await.unwrap();
         let bytes = second.finish().await.unwrap();
         let (one, source) = Reader::new(Cursor::new(bytes)).read_all().await.unwrap();

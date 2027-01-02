@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use ankql::ast::{Resolved, Selection};
 use ankurah_core::error::RetrievalError;
 use ankurah_proto::{Attested, EntityId, EntityState, StateFragment};
-use ankurah_storage_common::{materialization_plan::MaterializationPlan, selection::select_states};
+use ankurah_storage_common::{materialization_plan::MaterializationPlan, selection::RowFilter};
 
 use crate::{database::Database, error::sled_error};
 
@@ -13,7 +13,8 @@ pub(super) async fn fetch(
     database: Arc<Database>,
     selection: Selection<Resolved>,
     reset: tokio::sync::OwnedRwLockReadGuard<()>,
-) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+    out: ankurah_core::storage::SelectionSender,
+) -> Result<(), RetrievalError> {
     tokio::task::spawn_blocking(move || {
         let _reset = reset;
         let plan = MaterializationPlan::new(&selection);
@@ -26,14 +27,26 @@ pub(super) async fn fetch(
             materializations.insert(*model, ids);
         }
         let all = if plan.needs_all_entities() { entity_ids(&database.entities_tree)? } else { BTreeSet::new() };
-        let mut states = Vec::new();
+        let mut filter = RowFilter::new(&selection);
         for id in plan.candidate_ids(&materializations, all) {
+            if filter.full() || out.is_closed() {
+                break;
+            }
             if let Some(bytes) = database.entities_tree.get(id.to_bytes()).map_err(sled_error)? {
                 let fragment: StateFragment = bincode::deserialize(bytes.as_ref())?;
-                states.push(Attested::<EntityState>::from_parts(id, fragment));
+                if let Some(row) = filter.push(Attested::<EntityState>::from_parts(id, fragment))? {
+                    if out.blocking_send(row).is_err() {
+                        return Ok(());
+                    }
+                }
             }
         }
-        select_states(states, &selection)
+        for row in filter.finish() {
+            if out.blocking_send(row).is_err() {
+                break;
+            }
+        }
+        Ok(())
     })
     .await?
 }

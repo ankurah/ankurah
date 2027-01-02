@@ -4,6 +4,7 @@ use ankurah_derive::cancel_on_halt;
 use ankurah_proto::Attested;
 use ankurah_signals::{Calculated, Get, Mut, Wait};
 use anyhow::anyhow;
+use futures::{SinkExt, StreamExt, TryStreamExt};
 
 use rand::prelude::*;
 use rand::rngs::SmallRng;
@@ -19,9 +20,9 @@ use crate::context::{Context, ContextAuth, ContextInner};
 use crate::entity::WeakEntitySet;
 use crate::error::{NodeHaltReason, NodeReadinessError, RequestError};
 use crate::peer_subscription::{SubscriptionHandler, SubscriptionRelay};
-use crate::policy::ContextPolicy;
+use crate::policy::{ContextPolicy, FetchAuthorization};
 use crate::reactor::Reactor;
-use crate::retrieval::{CachedEventGetter, LocalEventGetter, LocalStateGetter};
+use crate::retrieval::LocalEventGetter;
 use crate::util::safemap::SafeMap;
 use crate::util::safeset::SafeSet;
 use crate::util::Iterable;
@@ -52,6 +53,7 @@ pub use fetch_args::{FetchArgs, ReadPolicy};
 pub use handles::{NodeHandle, NodeRef};
 pub use match_args::{nocache, CachePolicy, QueryArgs};
 pub use peer_state::PeerState;
+pub use peer_stream::{FetchItem, PeerRequest, RequestStream, RequestWriter};
 pub use state::NodeState;
 
 /// A participant in the Ankurah network, and primary place where queries are initiated
@@ -307,6 +309,7 @@ where
     pub async fn presence(&self) -> Result<proto::Presence, NodeHaltReason> {
         self.lifecycle.check_not_halted()?;
         Ok(proto::Presence {
+            streaming_fetch: self.policy_agent.fetch_authorization() != FetchAuthorization::Complete,
             stream_key: self.stream_key.verifying_key().to_bytes(),
             node_id: self.id,
             durable: self.durable,
@@ -326,8 +329,13 @@ where
         }
 
         let _guard = self.lifecycle.guard()?;
-        let subscription_handler = SubscriptionHandler::new(presence.node_id, self);
-        let state = Arc::new(PeerState::new(sender, presence.clone(), subscription_handler));
+        let connection = sender.streams().map(|s| s.connection_id());
+        let subscription_handler = SubscriptionHandler::new(presence.node_id, self, connection);
+        let mut state = PeerState::new(sender, presence.clone(), subscription_handler);
+        if connection.is_some() {
+            state.updates = Some(peer_stream::Updates::new(self.id, presence.node_id, &self.stream_key, &state));
+        }
+        let state = Arc::new(state);
         if let Some(old) = self.peer_connections.replace(presence.node_id, state) {
             old.closed.send_replace(true);
         }
@@ -383,57 +391,42 @@ where
         Ok((request, auth))
     }
 
-    /// Send a request to a connected peer and wait for its response.
-    #[cancel_on_halt]
-    #[cfg_attr(feature = "instrument", instrument(skip_all, fields(node_id = %node_id, request_body = %request_body)))]
-    pub async fn request<'a, C>(
-        &self,
-        node_id: proto::EntityId,
-        cdata: &C,
-        request_body: proto::NodeRequestBody,
-    ) -> Result<proto::NodeResponseBody, RequestError>
-    where
-        C: Iterable<PA::ContextData> + Sync,
-    {
-        let (request, auth) = self.prepare_request(node_id, cdata, request_body)?;
-        let connection = self.peer_connections.get(&node_id).ok_or(RequestError::PeerNotConnected)?;
-        if connection.sender.streams().is_some() {
-            return self.request_on_stream(connection, request, auth).await;
-        }
-        let (response_tx, response_rx) = oneshot::channel();
-        connection.pending_requests.insert(request.id.clone(), response_tx);
-        connection.send_message(proto::NodeMessage::Request { auth, request })?;
-        drop(connection);
-        response_rx.await.map_err(|_| RequestError::InternalChannelClosed)?
-    }
-
     // TODO LATER: rework this to be retried in the background some number of times
     pub fn send_update(&self, node_id: proto::EntityId, notification: proto::NodeUpdateBody) {
         let Ok(_guard) = self.lifecycle.guard() else { return };
-        // same as request, minus cdata and the sign_request step
-        debug!("{self}.send_update({node_id:#}, {notification})");
-        let (response_tx, _response_rx) = oneshot::channel::<Result<proto::NodeResponseBody, RequestError>>();
+        let Some(peer) = self.peer_connections.get(&node_id) else { return };
+        let proto::NodeUpdateBody::SubscriptionUpdate { items } = notification;
+        self.publish(&peer, node_id, items.into_iter());
+    }
+
+    pub(crate) fn publish_subscription(
+        &self,
+        to: proto::EntityId,
+        connection: Option<crate::connector::ConnectionId>,
+        items: impl Iterator<Item = proto::SubscriptionUpdateItem>,
+    ) {
+        let Ok(_guard) = self.lifecycle.guard() else { return };
+        if let Some(peer) = self.peer_connections.get(&to).filter(|peer| peer.connection == connection) {
+            self.publish(&peer, to, items);
+        }
+    }
+
+    fn publish(&self, peer: &PeerState<PA::ContextData>, to: proto::EntityId, items: impl Iterator<Item = proto::SubscriptionUpdateItem>) {
         let id = proto::UpdateId::new();
-
-        // Get the peer connection
-        let Some(connection) = self.peer_connections.get(&node_id) else {
-            warn!("Failed to send update to peer {}: {}", node_id, RequestError::PeerNotConnected);
-            return;
-        };
-
-        // Store the response channel
-        connection.pending_updates.insert(id.clone(), response_tx);
-
-        let notification = proto::NodeMessage::Update(proto::NodeUpdate { id, from: self.id, to: node_id, body: notification });
-
-        match connection.send_message(notification) {
-            Ok(_) => {}
-            Err(e) => {
-                warn!("Failed to send update to peer {}: {}", node_id, e);
+        if let Some(updates) = &peer.updates {
+            if let Err(error) = updates.enqueue(id, items, None) {
+                warn!(%error, "live delivery interrupted for {to}");
+                if let Some(transport) = peer.sender.streams() {
+                    transport.abort();
+                }
             }
-        };
-
-        // response_rx.await.map_err(|_| RequestError::InternalChannelClosed)??;
+        } else {
+            let body = proto::NodeUpdateBody::SubscriptionUpdate { items: items.collect() };
+            let update = proto::NodeUpdate { id, from: self.id, to, body };
+            if let Err(error) = peer.send_message(proto::NodeMessage::Update(update)) {
+                warn!(%error, "failed to send update to {to}");
+            }
+        }
     }
 
     // TODO add a node id argument to this function rather than getting it from the message
@@ -447,7 +440,7 @@ where
                 debug!("Node({}) received update {}", self.id, update);
 
                 if let Some(sender) = { self.peer_connections.get(&update.from).map(|c| c.sender.cloned()) } {
-                    let _from = update.from;
+                    anyhow::ensure!(sender.streams().is_none(), "updates require a peer stream");
                     let _id = update.id.clone();
                     if update.to != self.id {
                         warn!("{} received message from {} but is not the intended recipient", self.id, update.from);
@@ -470,10 +463,6 @@ where
             }
             proto::NodeMessage::UpdateAck(ack) => {
                 debug!("Node({}) received ack notification {} {}", self.id, ack.id, ack.body);
-                // let connection = self.peer_connections.get(&ack.from).ok_or(RequestError::PeerNotConnected)?;
-                // if let Some(tx) = connection.pending_updates.remove(&ack.id) {
-                //     tx.send(Ok(proto::NodeResponseBody::Success)).unwrap();
-                // }
             }
             proto::NodeMessage::Request { auth, request } => {
                 debug!("Node({}) received request {}", self.id, request);
@@ -547,24 +536,47 @@ where
     ) -> anyhow::Result<impl futures::Stream<Item = anyhow::Result<proto::EntityDelta>> + 'a> {
         let policy = ContextPolicy::from_credentials(&self.policy_agent, cdata);
         selection.predicate = policy.filter_predicate(selection.predicate)?;
-        let states = crate::util::expand_states::expand_states(
-            self.storage.fetch_states(&selection).await?,
-            known_matches.iter().map(|k| k.entity_id).collect::<Vec<_>>(),
-            self.storage.as_ref(),
-        )
-        .await?;
-        let known: std::collections::HashMap<_, _> = known_matches.into_iter().map(|k| (k.entity_id, k.head)).collect();
-        Ok(futures::stream::unfold((states.into_iter(), known, policy), move |(mut states, known, policy)| async move {
-            for state in states.by_ref() {
+        let heads = self.storage.select_heads(&selection).await?;
+        let states = futures::stream::iter(heads).then(move |head| async move { self.storage.selected_state(&head).await }).boxed();
+        Ok(self.selection_deltas(cdata, states, known_matches))
+    }
+
+    /// Visit the selection in order, then individually look up known entities
+    /// which no longer match. Do not build a second collection of their states.
+    pub(crate) fn selection_deltas<'a, C: Iterable<PA::ContextData>>(
+        &'a self,
+        cdata: &C,
+        states: futures::stream::BoxStream<'a, Result<Attested<proto::EntityState>, RetrievalError>>,
+        known_matches: Vec<proto::KnownEntity>,
+    ) -> impl futures::Stream<Item = anyhow::Result<proto::EntityDelta>> + 'a {
+        let policy = ContextPolicy::from_credentials(&self.policy_agent, cdata);
+        let mut known: indexmap::IndexMap<_, _> = known_matches.into_iter().map(|k| (k.entity_id, Some(k.head))).collect();
+        // Pop remaining IDs in input order, skipping those consumed below.
+        known.reverse();
+        futures::stream::try_unfold((states, known, policy), move |(mut states, mut known, policy)| async move {
+            loop {
+                let (state, head) = if let Some(state) = states.try_next().await? {
+                    let head = known.get_mut(&state.payload.entity_id).and_then(Option::take);
+                    (state, head)
+                } else {
+                    let Some((id, head)) = known.pop() else { return Ok(None) };
+                    if head.is_none() {
+                        continue;
+                    }
+                    match self.storage.get_state(id).await {
+                        Ok(state) => (state, head),
+                        Err(RetrievalError::EntityNotFound(_)) => continue,
+                        Err(error) => return Err(error.into()),
+                    }
+                };
                 if policy.check_read(&state.payload.entity_id, &state.payload.state).is_err() {
                     continue;
                 }
-                if let Some(delta) = self.generate_entity_delta(&known, state, cdata).await.transpose() {
-                    return Some((delta, (states, known, policy)));
+                if let Some(delta) = self.delta_for_head(head.as_ref(), state, &policy).await? {
+                    return Ok(Some((delta, (states, known, policy))));
                 }
             }
-            None
-        }))
+        })
     }
 
     #[cfg_attr(feature = "instrument", instrument(level = "debug", skip_all, fields(request = %request)))]
@@ -609,7 +621,12 @@ where
             proto::NodeUpdateBody::SubscriptionUpdate { items } => {
                 tracing::debug!("Node({}) received subscription update from peer {}", self.id, notification.from);
                 self.lifecycle.check_not_halted()?;
-                crate::node::applier::NodeApplier::apply_updates(self, &notification.from, items).await?;
+                crate::node::applier::NodeApplier::apply_updates(
+                    self,
+                    &notification.from,
+                    futures::stream::iter(items.into_iter().map(Ok)),
+                )
+                .await?;
                 Ok(())
             }
         }
@@ -624,51 +641,48 @@ where
         // TODO determine how many durable peers need to respond before we can proceed. The others should continue in the background.
         // as of this writing, we only have one durable peer, so we can just await the response from "all" of them
         for peer_id in self.get_durable_peers() {
-            match self.request(peer_id, cdata, proto::NodeRequestBody::CommitTransaction { id: id.clone(), events: events.to_vec() }).await
-            {
-                Ok(proto::NodeResponseBody::CommitComplete { .. }) => (),
+            let send = async {
+                let mut commit = self.request(peer_id, cdata, proto::CommitTransaction { id: id.clone() }).await?;
+                for event in events {
+                    commit.send(event.clone()).await?;
+                }
+                commit.close().await?;
+                if commit.try_next().await?.is_none() {
+                    return Err(RequestError::ConnectionLost);
+                }
+                Ok::<_, RequestError>(())
+            };
+            match send.await {
+                Ok(()) => (),
+                Err(RequestError::ServerError(message)) => {
+                    return Err(MutationError::General(Box::new(std::io::Error::other(format!("Peer {} rejected: {}", peer_id, message)))))
+                }
                 Err(error) => return Err(RetrievalError::from(error).into()),
-                Ok(proto::NodeResponseBody::Error(e)) => {
-                    return Err(MutationError::General(Box::new(std::io::Error::other(format!("Peer {} rejected: {}", peer_id, e)))));
-                }
-                _ => {
-                    return Err(MutationError::General(Box::new(std::io::Error::other(format!(
-                        "Peer {} returned unexpected response",
-                        peer_id
-                    )))));
-                }
             }
         }
         Ok(())
     }
 
-    /// Generate EntityDelta for an entity state, using known_matches to decide between StateSnapshot and EventBridge
-    /// Returns None if the entity is in known_matches with equal heads (client already has current state)
-    pub(crate) async fn generate_entity_delta<C>(
+    /// Choose an authorized event bridge or snapshot. An equal head needs no change.
+    async fn delta_for_head(
         &self,
-        known_map: &std::collections::HashMap<proto::EntityId, proto::Clock>,
+        known_head: Option<&proto::Clock>,
         entity_state: proto::Attested<proto::EntityState>,
-        cdata: &C,
-    ) -> anyhow::Result<Option<proto::EntityDelta>>
-    where
-        SE: StorageEngine + Send + Sync + 'static,
-        PA: PolicyAgent + Send + Sync + 'static,
-        C: crate::util::Iterable<PA::ContextData>,
-    {
+        policy: &ContextPolicy<'_, PA, Mut<Vec<PA::ContextData>>>,
+    ) -> anyhow::Result<Option<proto::EntityDelta>> {
         // Destructure to take ownership and avoid clones
         let proto::Attested { payload: proto::EntityState { entity_id, state }, attestations } = entity_state;
         let current_head = &state.head;
 
         // Entity is in known_matches - try to optimize the response
-        if let Some(known_head) = known_map.get(&entity_id) {
+        if let Some(known_head) = known_head {
             // Case 1: Heads equal → return None (omit entity, client already has current state) ✓
             if known_head == current_head {
                 return Ok(None);
             }
 
             // Case 2: Heads differ → try to build EventBridge (cheaper than full state) ✓
-            let policy = ContextPolicy::from_credentials(&self.policy_agent, cdata);
-            match self.collect_event_bridge(known_head, current_head, &state, &policy).await {
+            match self.collect_event_bridge(known_head, current_head, &state, policy).await {
                 Ok(attested_events) if !attested_events.is_empty() => {
                     // Convert Attested<Event> to EventFragments (strips entity_id)
                     let event_fragments: Vec<proto::EventFragment> = attested_events.into_iter().map(|e| e.into()).collect();
@@ -820,79 +834,55 @@ where
         Context(Arc::new(ContextInner { node: NodeHandle::Strong(Node::clone(self)), auth: ContextAuth::Privileged }))
     }
 
-    /// Retrieve peer states and persist them in this node.
-    pub(crate) async fn get_from_peer(&self, ids: Vec<proto::EntityId>, cdata: &Vec<PA::ContextData>) -> Result<(), RetrievalError> {
+    /// Retrieve and persist one peer state after the verified ending.
+    pub(crate) async fn get_from_peer(&self, id: proto::EntityId, cdata: &Vec<PA::ContextData>) -> Result<(), RetrievalError> {
         self.lifecycle.check_not_halted()?;
-        let peer_id = self.get_durable_peer_random().ok_or(RetrievalError::NoDurablePeers)?;
-
-        match self.request(peer_id, cdata, proto::NodeRequestBody::Get { ids: ids.clone() }).await? {
-            proto::NodeResponseBody::Get(results) => {
-                if results.len() != ids.len() || results.iter().zip(&ids).any(|(result, id)| result.entity_id() != *id) {
-                    return Err(RetrievalError::Other("Peer Get did not answer the requested identities".into()));
-                }
-                let deltas = results.into_iter().map(proto::EntityDelta::try_from).collect::<Result<Vec<_>, _>>()?;
-                let event_getter = CachedEventGetter::new(self, cdata);
-                applier::NodeApplier::apply_deltas(self, &peer_id, deltas, &event_getter, self.storage.as_ref()).await?;
-                Ok(())
-            }
-            proto::NodeResponseBody::Error(e) => {
-                debug!("Error from peer fetch: {}", e);
-                Err(RetrievalError::Other(format!("{:?}", e)))
-            }
-            _ => {
-                debug!("Unexpected response type from peer get");
-                Err(RetrievalError::Other("Unexpected response type".to_string()))
-            }
+        let peer = self.get_durable_peer_random().ok_or(RetrievalError::NoDurablePeers)?;
+        let mut request = self.request(peer, cdata, proto::Get).await?;
+        request.send(id).await?;
+        request.close().await?;
+        let item = request.try_next().await?.ok_or(RequestError::ConnectionLost)?;
+        if item.entity_id() != id || request.try_next().await?.is_some() {
+            return Err(RetrievalError::Other("Peer Get did not answer the requested identity".into()));
         }
+        let delta = proto::EntityDelta::try_from(item)?;
+        self.apply_deltas(peer, futures::stream::iter([Ok(delta)]), cdata).await
     }
 
-    /// Fetch matching entities from a durable peer using local heads as known matches.
-    /// Apply its deltas locally before returning.
+    /// Apply a peer's verified deltas as local heads are sent. Only the
+    /// caller knows whether it needs to materialize final local views.
     pub(crate) async fn fetch_from_peer(
         &self,
-        selection: ankql::ast::Selection<Resolved>,
+        selection: &ankql::ast::Selection<Resolved>,
         cdata: &Vec<PA::ContextData>,
-    ) -> Result<Vec<Entity>, RetrievalError> {
+    ) -> Result<(), RetrievalError> {
         self.lifecycle.check_not_halted()?;
-        // TODO: With multiple durable peers, use digest-tree sync to check which peers can satisfy
-        // this read's consistency requirement. A random peer may be behind or cover only part of the selection.
-        let peer_id = self.get_durable_peer_random().ok_or(RetrievalError::NoDurablePeers)?;
+        let peer = self.get_durable_peer_random().ok_or(RetrievalError::NoDurablePeers)?;
+        crate::util::retry::retry_on!(RetrievalError::RequestError(RequestError::SelectionChanged), {
+            let open = async {
+                self.request(peer, cdata, peer_stream::AutomaticFetch(proto::Fetch { selection: selection.clone() }))
+                    .await
+                    .map_err(RetrievalError::from)
+            };
+            let (request, heads) = futures::try_join!(open, self.known_heads(selection))?;
+            let deltas = request.with_inputs(heads).try_filter_map(|item| {
+                futures::future::ready(Ok(match item {
+                    FetchItem::Delta(delta) => Some(delta),
+                    FetchItem::NoDelta(_) => None,
+                }))
+            });
+            self.apply_deltas(peer, deltas, cdata).await
+        })
+    }
 
-        let known_matched_entities = self.fetch_entities_from_local(&selection).await?;
-
-        let known_matches = known_matched_entities
-            .iter()
-            .map(|entity| proto::KnownEntity { entity_id: entity.id(), head: entity.head().clone() })
-            .collect();
-
-        drop(known_matched_entities);
-        if let Some(connection) = self.peer_connections.get(&peer_id).filter(|c| c.sender.streams().is_some()) {
-            let (request, auth) =
-                self.prepare_request(peer_id, cdata, proto::NodeRequestBody::Fetch { selection: selection.clone(), known_matches })?;
-            self.apply_fetch_stream(connection, request, auth, cdata).await?;
-            return self.fetch_entities_from_local(&selection).await;
-        }
-
-        let selection_clone = selection.clone();
-        match self.request(peer_id, cdata, proto::NodeRequestBody::Fetch { selection, known_matches }).await? {
-            proto::NodeResponseBody::Fetch(deltas) => {
-                let event_getter = CachedEventGetter::new(self, cdata);
-                let state_getter = LocalStateGetter::new(self.storage.clone());
-
-                applier::NodeApplier::apply_deltas(self, &peer_id, deltas, &event_getter, &state_getter).await?;
-                // ARCHITECTURAL QUESTION: Optimize in-place mutation vs re-fetching for remote-peer-assisted operations https://github.com/ankurah/ankurah/issues/145
-
-                self.fetch_entities_from_local(&selection_clone).await
-            }
-            proto::NodeResponseBody::Error(e) => {
-                debug!("Error from peer fetch: {}", e);
-                Err(RetrievalError::Other(format!("{:?}", e)))
-            }
-            _ => {
-                debug!("Unexpected response type from peer fetch");
-                Err(RetrievalError::Other("Unexpected response type".to_string()))
-            }
-        }
+    /// Only the ID and clock from the local selection go on the wire.
+    /// Avoid loading resident entities just to extract these two fields.
+    #[cancel_on_halt]
+    pub(crate) async fn known_heads(
+        &self,
+        selection: &ankql::ast::Selection<Resolved>,
+    ) -> Result<impl futures::Stream<Item = proto::KnownEntity> + Send + 'static, RetrievalError> {
+        Ok(futures::stream::iter(self.storage.select_heads(selection).await?))
     }
 
     /// Get a random durable peer node ID.
@@ -1000,15 +990,29 @@ where
     /// Load matching states from local storage into resident entities; does not apply read policy.
     #[cancel_on_halt]
     pub async fn fetch_entities_from_local(&self, selection: &ankql::ast::Selection<Resolved>) -> Result<Vec<Entity>, RetrievalError> {
-        let initial_states = self.storage.fetch_states(selection).await?;
-        let state_getter = LocalStateGetter::new(self.storage.clone());
-        let event_getter = LocalEventGetter::new(self.storage.clone(), self.durable);
-        let mut entities = Vec::with_capacity(initial_states.len());
-        for state in initial_states {
-            let (_, entity) = self.entities.with_state(&state_getter, &event_getter, state.payload.entity_id, state.payload.state).await?;
-            entities.push(entity);
-        }
-        Ok(entities)
+        self.selected_entities(selection, &LocalEventGetter::new(self.storage.clone(), self.durable)).await
+    }
+
+    /// Only the result's entity handles need to survive this loop. Complete
+    /// the compact scan before a merge can request events from another peer.
+    pub(crate) async fn selected_entities(
+        &self,
+        selection: &ankql::ast::Selection<Resolved>,
+        events: &(impl crate::retrieval::GetEvents + Send + Sync),
+    ) -> Result<Vec<Entity>, RetrievalError> {
+        crate::util::retry::retry_on!(RetrievalError::SelectionChanged, {
+            let heads = self.storage.select_heads(selection).await?;
+            let mut entities = Vec::with_capacity(heads.len());
+            for head in heads {
+                if let Some(resident) = self.entities.get(&head.entity_id).filter(|entity| entity.head() == head.head) {
+                    entities.push(resident);
+                    continue;
+                }
+                let state = self.storage.selected_state(&head).await?;
+                entities.push(self.entities.with_stored_state(events, head.entity_id, state.payload.state).await?);
+            }
+            Ok(entities)
+        })
     }
 }
 impl<SE, PA> fmt::Display for Node<SE, PA>

@@ -14,10 +14,18 @@ pub struct WebsocketPeerSender {
 
 impl WebsocketPeerSender {
     pub fn new(recipient_node_id: proto::EntityId) -> (Self, mpsc::UnboundedReceiver<Vec<u8>>) {
+        Self::with_policy(recipient_node_id, Default::default())
+    }
+
+    pub(crate) fn with_policy(
+        recipient_node_id: proto::EntityId,
+        policy: ankurah_websocket_stream::StreamPolicy,
+    ) -> (Self, mpsc::UnboundedReceiver<Vec<u8>>) {
         let (tx, rx) = mpsc::unbounded_channel();
         let output = tx.clone();
-        let mux =
-            ankurah_websocket_stream::Mux::new(true, move |data| output.send(data).map_err(|_| std::io::ErrorKind::BrokenPipe.into()));
+        let mux = ankurah_websocket_stream::Mux::with_policy(true, policy, move |data| {
+            output.send(data).map_err(|_| std::io::ErrorKind::BrokenPipe.into())
+        });
         (Self { tx, recipient_node_id, mux }, rx)
     }
 }

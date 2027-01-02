@@ -189,11 +189,11 @@ impl<E: StorageEngine + CrashFlushable + 'static> StorageEngine for CrashStorage
 
     async fn get_state(&self, id: EntityId) -> Result<Attested<EntityState>, RetrievalError> { self.inner.get_state(id).await }
 
-    async fn fetch_states(
-        &self,
-        selection: &ankql::ast::Selection<ankql::ast::Resolved>,
-    ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-        self.inner.fetch_states(selection).await
+    fn scan_states<'a>(
+        &'a self,
+        selection: &'a ankql::ast::Selection<ankql::ast::Resolved>,
+    ) -> ankurah::core::storage::SelectionStream<'a> {
+        self.inner.scan_states(selection)
     }
 
     async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {

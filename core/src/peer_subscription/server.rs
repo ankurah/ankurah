@@ -11,7 +11,7 @@ use crate::{
     storage::StorageEngine,
 };
 use ankurah_signals::{Subscribe, SubscriptionGuard};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// Owns one peer's reactor subscription and per-query credential sources.
 pub struct SubscriptionHandler<CD: ContextData> {
@@ -28,27 +28,29 @@ struct StandingQuery<CD: ContextData> {
     /// Initial credential snapshot; peer session updates are not synchronized yet (#484).
     sessions: SessionSet<CD>,
     version: u32,
+    // A retry may reuse both the query ID and version.
+    opening: Arc<()>,
 }
 
 impl<CD: ContextData> SubscriptionHandler<CD> {
-    pub fn new<SE, PA>(peer_id: proto::EntityId, node: &Node<SE, PA>) -> Self
+    pub(crate) fn new<SE, PA>(peer_id: proto::EntityId, node: &Node<SE, PA>, connection: Option<crate::connector::ConnectionId>) -> Self
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent<ContextData = CD> + Send + Sync + 'static,
     {
         let subscription = node.reactor.subscribe();
         let weak_node = node.weak();
+        let subscription_id = subscription.id();
 
         let guard = subscription.subscribe(move |update: ReactorUpdate| {
             tracing::info!("SubscriptionHandler[{}] received reactor update with {} items", peer_id, update.items.len());
 
             if let Some(node) = weak_node.upgrade() {
                 tracing::debug!("SubscriptionHandler[{}] sending update to peer {}", peer_id, peer_id);
-                node.send_update(
+                node.publish_subscription(
                     peer_id,
-                    proto::NodeUpdateBody::SubscriptionUpdate {
-                        items: update.items.into_iter().filter_map(|item| convert_item(&node, peer_id, item)).collect(),
-                    },
+                    connection,
+                    update.items.into_iter().filter_map(|item| convert_item(&node, peer_id, subscription_id, item)),
                 );
             }
         });
@@ -77,11 +79,38 @@ impl<CD: ContextData> SubscriptionHandler<CD> {
         &self,
         node: &Node<SE, PA>,
         query_id: proto::QueryId,
-        mut selection: ankql::ast::Selection<Resolved>,
+        selection: ankql::ast::Selection<Resolved>,
         cdata: Option<&PA::ContextData>,
         version: u32,
         known_matches: Vec<proto::KnownEntity>,
     ) -> anyhow::Result<proto::NodeResponseBody>
+    where
+        SE: StorageEngine + Send + Sync + 'static,
+        PA: PolicyAgent<ContextData = CD> + Send + Sync + 'static,
+    {
+        use futures::TryStreamExt;
+        let (states, opening) = self.prepare_query(node, query_id, selection, cdata, version).await?;
+        let credentials: Vec<_> = cdata.cloned().into_iter().collect();
+        let deltas = match node.selection_deltas(&credentials, node.subscription_states(states), known_matches).try_collect().await {
+            Ok(deltas) => deltas,
+            Err(error) => {
+                self.discard_failed_opening(query_id, &opening).await;
+                return Err(error);
+            }
+        };
+        Ok(proto::NodeResponseBody::QuerySubscribed { query_id, deltas })
+    }
+
+    // Capture the baseline under the subscription lock. Never keep that
+    // lock while building bridges or waiting for transport credit.
+    pub(crate) async fn prepare_query<SE, PA>(
+        &self,
+        node: &Node<SE, PA>,
+        query_id: proto::QueryId,
+        mut selection: ankql::ast::Selection<Resolved>,
+        cdata: Option<&PA::ContextData>,
+        version: u32,
+    ) -> anyhow::Result<(Vec<crate::entity::Entity>, Arc<()>)>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent<ContextData = CD> + Send + Sync + 'static,
@@ -95,46 +124,52 @@ impl<CD: ContextData> SubscriptionHandler<CD> {
         // Re-subscribes revalidate; #426 owns denied-update claw-back.
         selection.predicate = policy.filter_predicate(selection.predicate)?;
 
-        use std::collections::hash_map::Entry;
-        let (sessions, query_created) = match queries.entry(query_id) {
-            Entry::Occupied(mut o) => {
-                let standing = o.get_mut();
-                if version < standing.version {
-                    anyhow::bail!("stale subscription version {version} for query {query_id}; current version is {}", standing.version);
-                }
-                standing.version = version;
-                (standing.sessions.clone(), false)
+        let existing = queries.get(&query_id);
+        if let Some(standing) = existing {
+            anyhow::ensure!(
+                version >= standing.version,
+                "stale subscription version {version} for query {query_id}; current version is {}",
+                standing.version
+            );
+        }
+        let sessions = existing
+            .filter(|s| s.sessions.current() == credentials)
+            .map(|s| s.sessions.clone())
+            .unwrap_or_else(|| cdata.cloned().map(SessionSet::from).unwrap_or_else(SessionSet::new));
+        // Install under the same lock as replacement/removal. On a failed
+        // installation, discard any partial reactor registration, including
+        // an old credential source that is no longer authorized.
+        match self.subscribe_query_inner(node, query_id, selection, &sessions, version).await {
+            Ok(entities) => {
+                let opening = Arc::new(());
+                queries.insert(query_id, StandingQuery { sessions, version, opening: opening.clone() });
+                Ok((entities, opening))
             }
-            Entry::Vacant(v) => {
-                let sessions = match cdata {
-                    Some(cdata) => cdata.clone().into(),
-                    None => SessionSet::new(),
-                };
-                v.insert(StandingQuery { sessions: sessions.clone(), version });
-                (sessions, true)
+            Err(error) => {
+                queries.remove(&query_id);
+                let _ = self.subscription.remove_predicate(query_id);
+                Err(error)
             }
-        };
+        }
+    }
 
-        let response = self.subscribe_query_inner(node, query_id, selection, &sessions, &credentials, version, known_matches).await;
-
-        if response.is_err() && query_created {
+    pub(crate) async fn discard_failed_opening(&self, query_id: proto::QueryId, opening: &Arc<()>) {
+        let mut queries = self.queries.lock().await;
+        if queries.get(&query_id).is_some_and(|q| Arc::ptr_eq(&q.opening, opening)) {
             queries.remove(&query_id);
             let _ = self.subscription.remove_predicate(query_id);
         }
-        response
     }
 
-    /// Install the query and build its versioned initial delta response.
+    /// Install the query and capture its initial matches.
     async fn subscribe_query_inner<SE, PA>(
         &self,
         node: &Node<SE, PA>,
         query_id: proto::QueryId,
         selection: ankql::ast::Selection<Resolved>,
         sessions: &SessionSet<CD>,
-        credentials: &Vec<CD>,
         version: u32,
-        known_matches: Vec<proto::KnownEntity>,
-    ) -> anyhow::Result<proto::NodeResponseBody>
+    ) -> anyhow::Result<Vec<crate::entity::Entity>>
     where
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent<ContextData = CD> + Send + Sync + 'static,
@@ -142,43 +177,7 @@ impl<CD: ContextData> SubscriptionHandler<CD> {
         let context = crate::context::Context::new_weak(node, sessions.clone());
         let gap_fetcher = std::sync::Arc::new(QueryGapFetcher::new(context.clone(), ReadPolicy::LocalOnly));
 
-        let matching_entities = self.subscription.upsert_query(query_id, selection.clone(), gap_fetcher, context.0, version).await?;
-
-        // TASK: Audit SubscriptionUpdate vs QuerySubscribed sequencing https://github.com/ankurah/ankurah/issues/147
-
-        // TASK: Optimize to avoid re-attesting entities fetched from storage https://github.com/ankurah/ankurah/issues/148
-        let initial_states: Vec<_> = matching_entities
-            .into_iter()
-            .filter_map(|e| {
-                let entity_state = e.to_entity_state().ok()?;
-                let attestation = node.policy_agent.attest_state(node, &entity_state);
-                Some(Attested::opt(entity_state, attestation))
-            })
-            .collect();
-
-        let expanded_states = crate::util::expand_states::expand_states(
-            initial_states,
-            known_matches.iter().map(|k| k.entity_id).collect::<Vec<_>>(),
-            node.storage.as_ref(),
-        )
-        .await?;
-
-        let known_map: std::collections::HashMap<_, _> = known_matches.into_iter().map(|k| (k.entity_id, k.head)).collect();
-
-        let policy = ContextPolicy::from_credentials(&node.policy_agent, credentials);
-        let mut deltas = Vec::with_capacity(expanded_states.len());
-        for state in expanded_states {
-            // `known_matches` may resurface rows outside the current policy.
-            if policy.check_read(&state.payload.entity_id, &state.payload.state).is_err() {
-                continue;
-            }
-
-            if let Some(delta) = node.generate_entity_delta(&known_map, state, credentials).await? {
-                deltas.push(delta);
-            }
-        }
-
-        Ok(proto::NodeResponseBody::QuerySubscribed { query_id, deltas })
+        self.subscription.upsert_query(query_id, selection, gap_fetcher, context.0, version).await
     }
 }
 
@@ -186,6 +185,7 @@ impl<CD: ContextData> SubscriptionHandler<CD> {
 fn convert_item<SE, PA>(
     node: &Node<SE, PA>,
     peer_id: proto::EntityId,
+    subscription: crate::reactor::ReactorSubscriptionId,
     item: crate::reactor::ReactorUpdateItem,
 ) -> Option<proto::SubscriptionUpdateItem>
 where
@@ -201,11 +201,18 @@ where
         }
     };
 
+    // A resident can change between reactor evaluation and a delayed gap
+    // fill. Check the exact bytes being attested under a current query.
+    use crate::reactor::LiveAccess;
+    let access = node.reactor.live_access(subscription, &item, &entity_state);
+    if access == LiveAccess::Denied {
+        return None;
+    }
     let attestation = node.policy_agent.attest_state(node, &entity_state);
     let attested_state = Attested::opt(entity_state, attestation);
 
     // Events should already be attested
-    let attested_events = item.events;
+    let attested_events = if access == LiveAccess::StateAndEvents { item.events } else { Vec::new() };
 
     // Determine content based on whether we have events
     let content = proto::UpdateContent::StateAndEvent(attested_state.into(), attested_events.into_iter().map(|e| e.into()).collect());

@@ -5,6 +5,7 @@ mod common;
 use ankurah::core::error::{InadmissibleEvent, RetrievalError};
 use ankurah::core::test_helpers::commit_transaction;
 use common::*;
+use futures_util::{SinkExt, TryStreamExt};
 
 const PROTECTED: [&str; 3] = ["_ankurah_model", "_ankurah_property", "_ankurah_model_property"];
 
@@ -25,18 +26,14 @@ async fn server_refuses_commits_into_protected_collections() -> anyhow::Result<(
             proto::AuthorId::Unknown,
             proto::OperationSet(vec![proto::Operation::Membership(proto::Membership::Add(model))]),
         );
-        let resp = client
-            .request(
-                server.id,
-                &DEFAULT_CONTEXT,
-                proto::NodeRequestBody::CommitTransaction {
-                    id: proto::TransactionId::new(),
-                    events: vec![proto::Attested::opt(event, None)],
-                },
-            )
-            .await?;
+        let mut request = client.request(server.id, &DEFAULT_CONTEXT, proto::CommitTransaction { id: proto::TransactionId::new() }).await?;
+        request.send(proto::Attested::opt(event, None)).await?;
+        request.close().await?;
+        let resp = request.try_next().await;
         match resp {
-            proto::NodeResponseBody::Error(e) => assert!(e.contains("protected"), "unexpected refusal message for {collection}: {e}"),
+            Err(ankurah::error::RequestError::ServerError(e)) => {
+                assert!(e.contains("protected"), "unexpected refusal message for {collection}: {e}")
+            }
             other => panic!("expected refusal for {collection}, got {other:?}"),
         }
     }

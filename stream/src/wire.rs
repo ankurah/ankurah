@@ -1,6 +1,10 @@
 use crate::Error;
 
 pub(crate) const HEADER: &[u8; 8] = b"ANKENV\0\x01";
+// Different magic prevents a signed reader from exposing even the first
+// unsigned write. The caller selects the profile before reading the header.
+pub(crate) const UNSIGNED_HEADER: &[u8; 8] = b"ANKENU\0\x01";
+pub(crate) const UNSIGNED_TRAILER_LEN: u64 = (2 * 5 + END_LEN) as u64;
 pub(crate) const DICTIONARY: u8 = 1;
 pub(crate) const WRITE: u8 = 2;
 pub(crate) const END: u8 = 4;
@@ -40,14 +44,20 @@ impl Default for Limits {
     }
 }
 pub(crate) fn frame(tag: u8, payload: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
-    if payload.len() > limits.frame_bytes {
+    let mut frame = frame_header(tag, payload.len(), limits)?;
+    frame.extend_from_slice(payload);
+    Ok(frame)
+}
+
+/// Reserve the complete frame so a large write can be encoded directly after its header.
+pub(crate) fn frame_header(tag: u8, payload_len: usize, limits: &Limits) -> Result<Vec<u8>, Error> {
+    if payload_len > limits.frame_bytes {
         return Err(Error::Limit("frame bytes"));
     }
-    let len = u32::try_from(payload.len()).map_err(|_| Error::Limit("frame bytes"))?;
-    let mut frame = Vec::with_capacity(5 + payload.len());
+    let len = u32::try_from(payload_len).map_err(|_| Error::Limit("frame bytes"))?;
+    let mut frame = Vec::with_capacity(5usize.checked_add(payload_len).ok_or(Error::Limit("frame bytes"))?);
     frame.push(tag);
     frame.extend_from_slice(&len.to_be_bytes());
-    frame.extend_from_slice(payload);
     Ok(frame)
 }
 pub(crate) fn count(value: usize) -> Result<[u8; 4], Error> {

@@ -22,8 +22,9 @@ impl Dictionary {
     /// live dictionary. A rejected write must leave every index available.
     pub(crate) fn prepare_write(
         &self,
-        mut prefix: Vec<u8>,
+        prefix: &[u8],
         components: &[EncodedComponent],
+        component_bytes: usize,
         limits: &Limits,
     ) -> Result<PreparedWrite, Error> {
         let mut definitions = BTreeMap::new();
@@ -43,8 +44,12 @@ impl Dictionary {
             *index = (self.ids.len() + offset) as u32;
             frames.push(wire::frame(wire::DICTIONARY, &id.to_bytes(), limits)?);
         }
-        EncodedComponent::write_all(components, |id| self.indices.get(&id).copied().unwrap_or_else(|| definitions[&id]), &mut prefix)?;
-        frames.push(wire::frame(wire::WRITE, &prefix, limits)?);
+        let len = prefix.len().checked_add(component_bytes).ok_or(Error::Limit("frame bytes"))?;
+        let mut frame = wire::frame_header(wire::WRITE, len, limits)?;
+        frame.extend_from_slice(prefix);
+        EncodedComponent::write_all(components, |id| self.indices.get(&id).copied().unwrap_or_else(|| definitions[&id]), &mut frame)?;
+        debug_assert_eq!(frame.len(), len + 5);
+        frames.push(frame);
         Ok(PreparedWrite { frames, definitions })
     }
 
@@ -76,31 +81,36 @@ pub(crate) struct EncodedComponent<B = Vec<u8>> {
     pub properties: Vec<(EntityId, B)>,
 }
 impl EncodedComponent {
-    pub(crate) fn encode_all(components: &[ComponentData], scope: SlotScope, allocated: u32, limits: &Limits) -> Result<Vec<Self>, Error> {
+    pub(crate) fn encode_all(
+        components: Vec<ComponentData>,
+        scope: SlotScope,
+        allocated: u32,
+        limits: &Limits,
+    ) -> Result<(Vec<Self>, usize), Error> {
         if components.len() > limits.components {
             return Err(Error::Limit("components"));
         }
         let mut bytes = 4usize;
         let mut properties = 0usize;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(components.len());
         for component in components {
             bytes = bytes.checked_add(9).ok_or(Error::Limit("frame bytes"))?;
             properties = properties.checked_add(component.properties.len()).ok_or(Error::Limit("properties"))?;
             if properties > limits.properties {
                 return Err(Error::Limit("properties"));
             }
-            let mut values = Vec::new();
-            for (id, value) in &component.properties {
-                let encoded = value::encode(value, scope, allocated as usize)?;
+            let mut values = Vec::with_capacity(component.properties.len());
+            for (id, value) in component.properties {
+                let encoded = value::encode(&value, scope, allocated as usize)?;
                 bytes = bytes.checked_add(8 + encoded.len()).ok_or(Error::Limit("frame bytes"))?;
                 if bytes > limits.frame_bytes {
                     return Err(Error::Limit("frame bytes"));
                 }
-                values.push((*id, encoded));
+                values.push((id, encoded));
             }
             out.push(Self { id: component.id, must_understand: component.must_understand, properties: values });
         }
-        Ok(out)
+        Ok((out, bytes))
     }
     pub(crate) fn write_all(components: &[Self], index: impl Fn(EntityId) -> u32, payload: &mut Vec<u8>) -> Result<(), Error> {
         payload.extend_from_slice(&wire::count(components.len())?);

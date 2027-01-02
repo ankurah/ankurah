@@ -71,7 +71,7 @@ fn scheduled_checkpoints_count_successful_updates_since_the_last_signature() {
     block_on(async {
         let sink = Sink::new();
         let probe = sink.0.clone();
-        let writer = Writer::new(sink, &key(1), SigningSchedule::Every(std::num::NonZeroUsize::new(2).unwrap()));
+        let writer = Writer::signed(sink, &key(1), SigningSchedule::Every(std::num::NonZeroUsize::new(2).unwrap()));
         writer.set_id(StreamId::random()).await.unwrap();
         let entity = writer.insert(Text("first".into())).await.unwrap();
         assert_eq!(probe.lock().unwrap().flushes, 0);
@@ -95,7 +95,7 @@ fn scheduled_signature_limits_are_checked_before_writing_the_update() {
         let sink = Sink::new();
         let probe = sink.0.clone();
         let limits = Limits { frame_bytes: 145, ..Limits::default() };
-        let writer = Writer::new(sink, &key(1), SigningSchedule::EACH).with_limits(limits).unwrap();
+        let writer = Writer::signed(sink, &key(1), SigningSchedule::EACH).with_limits(limits).unwrap();
         assert!(matches!(writer.insert_entry_point(()).await, Err(Error::Limit("frame bytes"))));
         assert!(probe.lock().unwrap().bytes.is_empty());
     });
@@ -351,7 +351,7 @@ fn version_one_bytes_match_independently_constructed_sha256_and_openssl_signatur
 #[tokio::test]
 async fn signature_budget_always_leaves_room_to_finish() -> Result<(), Box<dyn std::error::Error>> {
     let limits = Limits { signatures: 2, ..Limits::default() };
-    let writer = Writer::new(Vec::new(), &key(1), SigningSchedule::EACH).with_limits(limits)?;
+    let writer = Writer::signed(Vec::new(), &key(1), SigningSchedule::EACH).with_limits(limits)?;
     let entry = writer.insert_entry_point(Text("accepted".into())).await?;
     assert!(matches!(entry.add_components(Text("over budget".into())).await, Err(Error::Limit("signatures"))));
     assert!(matches!(writer.sign_with(&key(2)).await, Err(Error::Limit("signatures"))));

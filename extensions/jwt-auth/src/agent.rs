@@ -8,7 +8,7 @@ use ankurah_core::{
     entity::Entity,
     error::ValidationError,
     node::{Node, NodeInner, WeakNode},
-    policy::{AccessDenied, PolicyAgent},
+    policy::{AccessDenied, FetchAuthorization, PolicyAgent},
     schema::mint::MintDefinitions,
     storage::StorageEngine,
     util::Iterable,
@@ -201,6 +201,11 @@ impl PolicyAgent for JwtAgent {
         }
         Ok(())
     }
+
+    // The bearer tokens cover the credentials alone. Re-verify them
+    // with the current keys for each read on a long-running Fetch.
+    fn fetch_authorization(&self) -> FetchAuthorization { FetchAuthorization::Revalidate }
+    fn request_auth_ignores_members(&self) -> bool { true }
 
     fn sign_request<SE: StorageEngine, C>(
         &self,

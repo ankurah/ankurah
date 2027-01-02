@@ -2,12 +2,9 @@
 //!
 //! Every arm maps to a named claim in specs/concurrency/threat-model.md
 //! (C4-NN) and asserts phase 1 batch-containment semantics: a malformed or
-//! malicious item in a delivery is rejected and reported (the aggregate error
-//! travels to the sender on the ack path, so `handle_message` returns `Ok`
-//! while `NodeUpdateAckBody::Error` carries the failure) while sibling valid
-//! items still apply and the reactor is notified for the successful subset.
-//! The injection seam is `handle_message` with a hand-forged `NodeUpdate`,
-//! matching tests/tests/update_batch_containment.rs.
+//! malicious item in a delivery is rejected and reported on a signed
+//! receipt while valid sibling items still apply. The fixtures submit
+//! forged updates through the same ordered stream as live publication.
 //!
 //! Arms targeting OPEN gaps (G-1, G-3, G-4) are `#[ignore]` red tests naming
 //! the gap id and owning issue; they pin what SHOULD happen and un-ignore when
@@ -82,13 +79,8 @@ fn event_only_multi(entity_id: proto::EntityId, events: Vec<proto::Event>) -> pr
     }
 }
 
-fn deliver(from: proto::EntityId, to: proto::EntityId, items: Vec<proto::SubscriptionUpdateItem>) -> proto::NodeMessage {
-    proto::NodeMessage::Update(proto::NodeUpdate {
-        id: proto::UpdateId::new(),
-        from,
-        to,
-        body: proto::NodeUpdateBody::SubscriptionUpdate { items },
-    })
+fn deliver(from: proto::EntityId, to: proto::EntityId, items: Vec<proto::SubscriptionUpdateItem>) -> proto::NodeUpdate {
+    proto::NodeUpdate { id: proto::UpdateId::new(), from, to, body: proto::NodeUpdateBody::SubscriptionUpdate { items } }
 }
 
 /// Standard two-node fixture: a durable server that owns the data and an
@@ -172,7 +164,7 @@ fn no_public_non_normalizing_clock_constructor() {
 /// forged event's identity is independent of the order the forger lists its
 /// parents in. Two forged events differing only in parent-clock input order
 /// produce the SAME id (so a peer cannot mint distinct ids by reshuffling a
-/// clock), and delivering such an event through `handle_message` leaves a
+/// clock), and delivering such an event over a signed stream leaves a
 /// valid, correctly-maintained head. Pins normalization at the application
 /// boundary, not just at construction.
 #[tokio::test]
@@ -196,7 +188,7 @@ async fn malformed_clock_identity_is_order_independent_end_to_end() -> Result<()
             proto::OperationSet::from_backends(BTreeMap::from([("lww".to_owned(), ops)])),
         )
     };
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, vec![ev_b.clone(), ev_c.clone()])])).await?;
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, vec![ev_b.clone(), ev_c.clone()])])).await?;
 
     // The head is now the antichain {ev_b, ev_c}. Take one merge event and
     // re-parent a copy of it on the same two ids in the opposite order;
@@ -211,7 +203,7 @@ async fn malformed_clock_identity_is_order_independent_end_to_end() -> Result<()
     assert_eq!(ev_merge_a.id(), ev_merge_b.id(), "parent-clock input order must not change event identity");
 
     // Deliver the merge event; the resulting head is a single valid tip.
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_item(ev_merge_a.clone())])).await?;
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_item(ev_merge_a.clone())])).await?;
     let head = view.entity().head();
     assert_eq!(head.len(), 1, "merge collapses the antichain to one tip");
     assert!(head.contains(&ev_merge_a.id()), "the merge event is the head");
@@ -244,8 +236,8 @@ async fn forged_dangling_parent_is_contained() -> Result<()> {
     let ev_b_forged = forge_title_event(b_id, dangling, "forged");
     let id_forged = ev_b_forged.id();
 
-    // handle_message returns Ok; the per-item failure rides the ack path.
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_item(ev_a), event_only_item(ev_b_forged)])).await?;
+    // send_test_update returns a receipt; the per-item failure rides the ack path.
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_item(ev_a), event_only_item(ev_b_forged)])).await?;
 
     // A applied; B is unchanged, its head did not move, the forged event is not
     // committed, and B's real state survives.
@@ -293,7 +285,7 @@ async fn forged_extra_genesis_head_does_not_trigger_wholesale_adoption() -> Resu
     // security property is: the legitimate child's write is not lost, and the
     // foreign root does not get adopted as the sole head (which would discard
     // the real genesis lineage).
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, vec![ev_b, ev_x])])).await?;
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, vec![ev_b, ev_x])])).await?;
 
     let head = view.entity().head();
     // The original genesis lineage must not have been wholesale-replaced by the
@@ -386,7 +378,7 @@ async fn fabricated_cycle_batch_is_contained() -> Result<()> {
     let id1 = ev1.id();
     let id2 = ev2.id();
 
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, vec![ev1, ev2])])).await?;
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, vec![ev1, ev2])])).await?;
 
     // Neither fabricated-parent event grounds (their parents do not exist), so
     // the entity is unchanged and no fabricated event enters the head.
@@ -421,11 +413,11 @@ async fn replay_flood_is_idempotent() -> Result<()> {
 
     // Flood: 10 identical single-event deliveries, none may error.
     for _ in 0..10 {
-        f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_item(ev.clone())])).await?;
+        f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_item(ev.clone())])).await?;
     }
     // And the same event redelivered inside a multi-event batch alongside
     // itself (duplicate within one item), out of order.
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, vec![ev.clone(), ev.clone()])])).await?;
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, vec![ev.clone(), ev.clone()])])).await?;
 
     assert_eq!(view.title().unwrap(), "t1", "state reflects exactly one application");
     let head = view.entity().head();
@@ -460,7 +452,7 @@ async fn forged_second_genesis_rejected_on_durable_node() -> Result<()> {
     let alt = forge_genesis_claiming(&f, rec_id, "ALT-GENESIS");
     assert!(alt.is_entity_create(), "alt is a creation event");
     let alt_id = alt.id();
-    f.server.handle_message(deliver(f.client.id, f.server.id, vec![event_only_item(alt)])).await?;
+    f.client.send_test_update(deliver(f.client.id, f.server.id, vec![event_only_item(alt)])).await?;
 
     // The durable node rejected it (Disjoint): the committed event set is
     // unchanged and the alt genesis is not present.
@@ -487,7 +479,7 @@ async fn forged_second_genesis_rejected_on_ephemeral_node() -> Result<()> {
 
     let alt = forge_genesis_claiming(&f, rec_id, "ALT-EPH");
     let alt_id = alt.id();
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_item(alt)])).await?;
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_item(alt)])).await?;
 
     assert_eq!(view.title().unwrap(), "t0", "ephemeral node must not adopt the forged genesis' value");
     let head_after = view.entity().head();
@@ -511,7 +503,7 @@ async fn phantom_entity_is_evicted_on_failed_apply() -> Result<()> {
     // Non-creation event (non-empty parent) for an entity the client never saw.
     let ev_unknown = forge_title_event(unknown_id, proto::Clock::genesis(proto::EventId::from_bytes([7u8; 32])), "ghost");
 
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_item(ev_a), event_only_item(ev_unknown)])).await?;
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_item(ev_a), event_only_item(ev_unknown)])).await?;
 
     assert_eq!(view_a.title().unwrap(), "a1", "sibling valid item applies");
     // The phantom empty-head resident was evicted: get() forces a retrieval
@@ -557,10 +549,10 @@ async fn oversized_event_batch_is_rejected() -> Result<()> {
     }
 
     let before = committed_event_ids(&f.client, rec_id).await?.len();
-    // handle_message returns Ok regardless (error rides the ack path); the
+    // send_test_update returns a receipt regardless (error rides the ack path); the
     // observable expectation once #246 lands is that NOTHING from an oversized
     // batch is committed. Today many events commit, so this assertion fails.
-    f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, events)])).await?;
+    f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_multi(rec_id, events)])).await?;
     let after = committed_event_ids(&f.client, rec_id).await?.len();
 
     assert_eq!(after, before, "an oversized batch must be rejected wholesale, committing nothing (G-3, #246)");
@@ -622,7 +614,7 @@ async fn equivocation_flood_antichain_is_bounded() -> Result<()> {
     const FLOOD: usize = 256;
     let siblings: Vec<proto::Event> = (0..FLOOD).map(|i| forge_title_event(rec_id, head0.clone(), &format!("equiv-{i}"))).collect();
     for ev in siblings {
-        f.client.handle_message(deliver(f.server.id, f.client.id, vec![event_only_item(ev)])).await?;
+        f.server.send_test_update(deliver(f.server.id, f.client.id, vec![event_only_item(ev)])).await?;
     }
 
     // A finite cap (whatever #246 chooses) would keep the head far below the

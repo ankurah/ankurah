@@ -109,10 +109,11 @@ impl<'a, PA: PolicyAgent, C: Signal + Peek<Vec<PA::ContextData>>> ContextPolicy<
         }
     }
 
-    /// Check a resident already admitted by the query predicate; privileged reads need no state inspection.
+    /// Recheck the current state, including a removal that no longer
+    /// satisfies the original retrieval predicate.
     pub(crate) fn can_read(&self, entity: &Entity) -> bool {
         matches!(&self.auth, ContextAuth::Privileged)
-            || entity.to_state().ok().is_some_and(|state| self.check_read_state(&entity.id(), &state).is_ok())
+            || entity.to_state().ok().is_some_and(|state| self.check_read(&entity.id(), &state).is_ok())
     }
 
     /// Apply the retrieval predicate and additional read checks to an entity already available locally.

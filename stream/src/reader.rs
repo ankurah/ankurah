@@ -1,5 +1,5 @@
 mod decoder;
-mod signed_list;
+mod list;
 use crate::{
     graph::Cursor, signal::Changes, signature::Boundary, target::SlotScope, wire::Limits, Error, Event, Graph, ReadAccess, StreamComponent,
     StreamEntity, VerifyingKey,
@@ -11,7 +11,7 @@ use futures::{
     io::AsyncRead,
     lock::Mutex,
 };
-pub use signed_list::SignedList;
+pub use list::ListReader;
 use std::{
     future::{ready, Ready},
     marker::PhantomData,
@@ -153,11 +153,17 @@ impl<R> Drop for Entities<'_, R> {
 
 impl<'source, R: AsyncRead + Unpin + 'source> Reader<'source, R> {
     /// Keep every entity and make it available as soon as it arrives.
-    pub fn new(source: R) -> Self {
+    pub fn new(source: R) -> Self { Self::build(source, true) }
+
+    /// Read only the unsigned format. The graph still has a content digest,
+    /// but no signatures. The transport must provide any required integrity.
+    pub fn unsigned(source: R) -> Self { Self::build(source, false) }
+
+    fn build(source: R, signed: bool) -> Self {
         let scope = SlotScope::default();
         Self {
             stream: Arc::new(Stream {
-                input: Mutex::new(Input { decoder: Decoder::new(source, scope), unread: Default::default() }),
+                input: Mutex::new(Input { decoder: Decoder::new(source, scope, signed), unread: Default::default() }),
                 changed: event_listener::Event::new(),
                 graph: Graph::new(scope),
             }),
@@ -182,7 +188,7 @@ impl<'source, R: AsyncRead + Unpin + 'source> Reader<'source, R> {
     /// Wait for a signature from this key before making the preceding records visible.
     /// A checkpoint or a final signature suffices.
     pub fn with_required_signer(mut self, key: &VerifyingKey) -> Result<Self, Error> {
-        self.configure()?.require_signer(key.to_bytes());
+        self.configure()?.require_signer(key.to_bytes())?;
         Ok(self)
     }
 
@@ -417,7 +423,7 @@ mod tests {
     async fn only_the_pinned_view_survives_a_long_stream_of_identified_entities() -> Result<(), Box<dyn std::error::Error>> {
         let (sink, source) = tokio::io::duplex(512);
         let key = SigningKey::from_bytes(&[42; 32]);
-        let writer = Writer::new(sink.compat_write(), &key, SigningSchedule::OnFinish);
+        let writer = Writer::signed(sink.compat_write(), &key, SigningSchedule::OnFinish);
         let reader = Reader::new(source.compat());
         let root = writer.insert_entry_point(Entry { number: 0 }).await?;
         let pinned = reader.entry_point::<Entry>().await?.take();
@@ -456,7 +462,7 @@ mod tests {
     async fn taking_a_root_first_tree_releases_each_parent_before_reading_its_children() -> Result<(), Box<dyn std::error::Error>> {
         const NODES: i64 = 2047;
         let (sink, source) = tokio::io::duplex(512);
-        let writer = Writer::new(sink.compat_write(), &SigningKey::from_bytes(&[42; 32]), SigningSchedule::OnFinish);
+        let writer = Writer::signed(sink.compat_write(), &SigningKey::from_bytes(&[42; 32]), SigningSchedule::OnFinish);
         let sender = tokio::spawn(async move {
             // Preorder lets the consumer descend immediately, with right siblings still pending.
             let mut stack = vec![(None, 1_i64)];

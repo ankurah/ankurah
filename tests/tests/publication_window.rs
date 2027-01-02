@@ -189,3 +189,40 @@ async fn a_peer_commit_loaded_before_its_publication_still_reaches_live_queries(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_local_commit_loaded_before_its_publication_still_reaches_live_queries() -> Result<()> { hears_each_commit(Writer::Local).await }
+
+/// The connector can cancel its handler at any time, including after storage
+/// commits but before the reactor publishes. A lost reply cannot roll that back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lost_peer_after_storage_commit_does_not_cancel_publication() -> Result<()> {
+    std::env::set_var("ANKURAH_TEST_PUBLICATION_DELAY_MS", "500");
+    let durable = durable_sled_setup().await?;
+    let ephemeral = ephemeral_sled_setup().await?;
+    let connection = LocalProcessConnection::new(&ephemeral, &durable).await?;
+    let remote = ephemeral.context_async(DEFAULT_CONTEXT).await?;
+    let local = durable.context_async(DEFAULT_CONTEXT).await?;
+    let watching = local.query_wait::<Album>("year = '2020'").await?;
+    let (changes, _guard) = record(&watching);
+    let tx = remote.begin();
+    let id = tx.create(&Album { name: "lost reply".into(), year: "2020".into() }).await?.id();
+    let writer = tokio::spawn(async move { tx.commit().await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while durable.storage.get_state(id).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await?;
+    assert!(changes.lock().unwrap().is_empty(), "missed the pre-publication window");
+    drop(connection);
+    assert!(tokio::time::timeout(Duration::from_secs(5), writer).await??.is_err());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while changes.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await?;
+    assert_eq!(names(&watching)?, ["lost reply"]);
+    let changes = changes.lock().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!((changes[0].0.clone(), changes[0].1), (ChangeKind::Add, id));
+    Ok(())
+}

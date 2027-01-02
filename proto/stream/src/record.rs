@@ -122,3 +122,40 @@ pub(super) struct Lookup {
 pub(super) struct Subscribed {
     pub query: Vec<u8>,
 }
+
+#[derive(Component)]
+#[component(stream_path = "::ankurah_stream", must_understand, mint = "mints/FetchMember.evpack")]
+pub(super) struct FetchMember {
+    pub fetch: ankurah_stream::Ref<Request>,
+    pub entity: EntityId,
+    pub head: Vec<u8>,
+}
+
+#[derive(Component)]
+#[component(stream_path = "::ankurah_stream", must_understand, mint = "mints/NoDelta.evpack")]
+pub(super) struct NoDelta {
+    pub entity: EntityId,
+}
+
+#[derive(Component)]
+#[component(stream_path = "::ankurah_stream", must_understand, mint = "mints/Update.evpack")]
+pub(super) struct Update {
+    pub from: EntityId,
+    pub to: EntityId,
+    pub id: Vec<u8>,
+}
+
+#[derive(Component)]
+#[component(stream_path = "::ankurah_stream", must_understand, mint = "mints/UpdateMember.evpack")]
+pub(super) struct UpdateMember {
+    pub update: ankurah_stream::Ref<Update>,
+    pub entity: EntityId,
+    pub count: i64,
+    pub relevance: Vec<u8>,
+}
+
+#[derive(Component)]
+#[component(stream_path = "::ankurah_stream", must_understand, mint = "mints/UpdateEnd.evpack")]
+pub(super) struct UpdateEnd {
+    pub update: ankurah_stream::Ref<Update>,
+}

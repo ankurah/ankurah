@@ -13,6 +13,7 @@ use crate::storage::StorageTransaction;
 use crate::util::Iterable;
 use ankurah_proto::{Attested, EntityId, Event, EventId};
 use async_trait::async_trait;
+use futures::{SinkExt, TryStreamExt};
 
 // ============================================================================
 // TRAITS
@@ -144,20 +145,6 @@ where
     pub fn new(node: &'a Node<SE, PA>, cdata: &'a C) -> Self { Self { node, cdata, staging: Arc::new(RwLock::new(HashMap::new())) } }
 }
 
-/// The event in a peer's `GetEvents` response that actually answers a request
-/// for `event_id`: one that recomputes to the id asked for and is structurally
-/// well formed.
-///
-/// Both are the peer's word rather than ours. An event that derives some other
-/// id does not answer this request, and caching it under the requested id would
-/// make every later reader of that id read the wrong event. A malformed one --
-/// a genesis whose content derives a different id, a genesis carrying a parent
-/// clock, an update carrying none -- would reach the DAG layers, where its
-/// backend diffs and its membership are applied to the requesting entity.
-fn answering_event(peer_events: Vec<Attested<Event>>, event_id: &EventId) -> Option<Attested<Event>> {
-    peer_events.into_iter().find(|event| event.payload.id() == *event_id && event.payload.validate_structure().is_ok())
-}
-
 #[async_trait]
 impl<'a, SE, PA, C> GetEvents for CachedEventGetter<'a, SE, PA, C>
 where
@@ -185,24 +172,26 @@ where
             return Err(RetrievalError::EventNotFound(event_id.clone()));
         };
 
-        match self.node.request(peer_id, self.cdata, proto::NodeRequestBody::GetEvents { event_ids: vec![event_id.clone()] }).await? {
-            proto::NodeResponseBody::GetEvents(peer_events) => {
-                // Deliberately not checked here: the policy hook
-                // (validate_received_event) that the other three peer-event
-                // paths call stays with peer-event validation for visibility,
-                // together with the ignored coverage in
-                // tests/tests/adversarial_wire.rs, and membership
-                // admissibility at BFS time is identity-02's.
-                let event = answering_event(peer_events, event_id).ok_or_else(|| RetrievalError::EventNotFound(event_id.clone()))?;
-                let _guard = self.node.lifecycle.guard()?;
-                let mut transaction = self.node.storage.transaction();
-                transaction.add_events(std::slice::from_ref(&event)).await?;
-                transaction.commit().await?.committed()?;
-                Ok(event.payload)
+        let mut request = self.node.request(peer_id, self.cdata, proto::GetEvents).await?;
+        request.send(event_id.clone()).await?;
+        request.close().await?;
+        // Only a structurally valid event that recomputes to the requested
+        // ID can enter the cache. This preserves the existing BFS boundary.
+        // The validate_received_event gap is tracked by #244 and the ignored
+        // adversarial_wire test. Genesis membership belongs to identity-02.
+        let mut answer = None;
+        while let Some(result) = request.try_next().await? {
+            let Some(event) = result.found() else { continue };
+            if answer.is_none() && event.payload.id() == *event_id && event.payload.validate_structure().is_ok() {
+                answer = Some(event);
             }
-            proto::NodeResponseBody::Error(e) => Err(RetrievalError::storage(format!("Error from peer: {}", e))),
-            _ => Err(RetrievalError::storage("Unexpected response type from peer")),
         }
+        let event = answer.ok_or_else(|| RetrievalError::EventNotFound(event_id.clone()))?;
+        let _guard = self.node.lifecycle.guard()?;
+        let mut transaction = self.node.storage.transaction();
+        transaction.add_events(std::slice::from_ref(&event)).await?;
+        transaction.commit().await?.committed()?;
+        Ok(event.payload)
     }
 
     async fn event_stored(&self, event_id: &EventId) -> Result<bool, RetrievalError> {

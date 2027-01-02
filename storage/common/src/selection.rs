@@ -6,26 +6,67 @@ use ankurah_proto::{Attested, EntityState, PropertyId};
 /// Finish a storage selection after candidate retrieval. Filtering precedes
 /// global ordering and LIMIT, including when candidates came from several materializations.
 pub fn select_states(
-    mut states: Vec<Attested<EntityState>>,
+    states: Vec<Attested<EntityState>>,
     selection: &Selection<Resolved>,
 ) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
-    if !matches!(selection.predicate, Predicate::True) || selection.order_by.is_some() {
-        let mut matches = Vec::new();
-        for state in states {
-            let entity = TemporaryEntity::new(state.payload.entity_id, &state.payload.state)?;
-            if evaluate_predicate(&entity, &selection.predicate).unwrap_or(false) {
-                matches.push((state, entity));
+    let mut filter = RowFilter::new(selection);
+    let mut result = Vec::new();
+    for row in states {
+        if filter.full() {
+            break;
+        }
+        result.extend(filter.push(row)?);
+    }
+    result.extend(filter.finish());
+    Ok(result)
+}
+
+/// Stream rows when the source supplies the order. Only a global sort that
+/// couldn't be pushed into the storage engine needs a complete set of matches.
+pub struct RowFilter<'a> {
+    selection: &'a Selection<Resolved>,
+    emitted: u64,
+    sort: Vec<(Attested<EntityState>, TemporaryEntity)>,
+}
+
+impl<'a> RowFilter<'a> {
+    pub fn new(selection: &'a Selection<Resolved>) -> Self { Self { selection, emitted: 0, sort: Vec::new() } }
+
+    pub fn full(&self) -> bool { self.selection.limit.is_some_and(|limit| self.emitted >= limit) }
+
+    pub fn push(&mut self, row: Attested<EntityState>) -> Result<Option<Attested<EntityState>>, RetrievalError> {
+        if self.full() {
+            return Ok(None);
+        }
+        if !matches!(self.selection.predicate, Predicate::True) || self.selection.order_by.is_some() {
+            let entity = TemporaryEntity::new(row.payload.entity_id, &row.payload.state)?;
+            if !evaluate_predicate(&entity, &self.selection.predicate).unwrap_or(false) {
+                return Ok(None);
+            }
+            if let Some(order_by) = &self.selection.order_by {
+                self.sort.push((row, entity));
+                // Keep at most two runs of K rows. Stable sorting preserves
+                // source order across ties just as one final sort would.
+                if let Some(k) = self.selection.limit.and_then(|n| usize::try_from(n).ok()) {
+                    if self.sort.len() >= k.saturating_mul(2) {
+                        self.sort.sort_by(|(_, a), (_, b)| crate::sorting::compare_items(a, b, order_by));
+                        self.sort.truncate(k);
+                    }
+                }
+                return Ok(None);
             }
         }
-        if let Some(order_by) = &selection.order_by {
-            matches.sort_by(|(_, a), (_, b)| crate::sorting::compare_items(a, b, order_by));
+        self.emitted += 1;
+        Ok(Some(row))
+    }
+
+    pub fn finish(mut self) -> impl Iterator<Item = Attested<EntityState>> {
+        if let Some(order_by) = &self.selection.order_by {
+            self.sort.sort_by(|(_, a), (_, b)| crate::sorting::compare_items(a, b, order_by));
         }
-        states = matches.into_iter().map(|(state, _)| state).collect();
+        let limit = self.selection.limit.and_then(|n| usize::try_from(n).ok()).unwrap_or(usize::MAX);
+        self.sort.into_iter().take(limit).map(|(row, _)| row)
     }
-    if let Some(limit) = selection.limit {
-        states.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-    }
-    Ok(states)
 }
 
 /// Text reference columns need value comparisons. Engines handle the primary

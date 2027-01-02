@@ -4,7 +4,6 @@ use ankurah_proto as proto;
 use ankurah_signals::{Peek, Subscribe, SubscriptionGuard};
 use anyhow::anyhow;
 use async_trait::async_trait;
-use futures::TryFutureExt;
 use proto::EntityId;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
@@ -495,7 +494,7 @@ impl<CD: ContextData, Q: RemoteQuerySubscriber> SubscriptionRelay<CD, Q> {
             // Retrieval errors from fetching are generally not retryable
             RetrievalError::RequestError(req_err) => match req_err {
                 RequestError::PeerNotConnected => true,
-                RequestError::ConnectionLost => true,
+                RequestError::ConnectionLost | RequestError::SelectionChanged => true,
                 RequestError::SendError(_) => true,
                 RequestError::InternalChannelClosed => true,
                 RequestError::ServerError(_) => false,
@@ -567,34 +566,11 @@ where
     ) -> Result<(), RetrievalError> {
         let node = self.upgrade().ok_or(NodeDropped)?;
 
-        // 1. Pre-fetch known_matches from local storage
-        let known_matches: Vec<ankurah_proto::KnownEntity> = node
-            .fetch_entities_from_local(&selection)
-            .await?
-            .into_iter()
-            .map(|entity| ankurah_proto::KnownEntity { entity_id: entity.id(), head: entity.head() })
-            .collect();
-
-        // 2. Send subscribe request with known_matches
-        let response = node
-            .request(
-                peer_id,
-                &context_data,
-                ankurah_proto::NodeRequestBody::SubscribeQuery { query_id, selection: selection.clone(), version, known_matches },
-            )
-            .await?;
-        let deltas = match response {
-            ankurah_proto::NodeResponseBody::QuerySubscribed { query_id: _response_query_id, deltas } => deltas,
-            ankurah_proto::NodeResponseBody::Error(e) => return Err(RetrievalError::RequestError(RequestError::ServerError(e))),
-            other => return Err(RetrievalError::RequestError(RequestError::UnexpectedResponse(other))),
-        };
-
-        tracing::debug!("Node.remote_subscribe: query_id: {}, received deltas: {}", query_id, deltas.len());
-        let event_getter = crate::retrieval::CachedEventGetter::new(&node, &context_data);
-        let state_getter = crate::retrieval::LocalStateGetter::new(node.storage.clone());
-        let apply = crate::node::applier::NodeApplier::apply_deltas(&node, &peer_id, deltas, &event_getter, &state_getter);
-        // The request guard ends at the reply, so guard the local writes separately against reset.
-        node.lifecycle.cancel_on_halt(apply.map_err(RetrievalError::from)).await
+        let request =
+            node.request(peer_id, &context_data, proto::SubscribeQuery { query_id, selection: selection.clone(), version }).await?;
+        let heads = node.known_heads(&selection).await?;
+        // Ready only after a valid ending and successful local application.
+        node.apply_deltas(peer_id, request.with_inputs(heads), &context_data).await
     }
 
     async fn peer_unsubscribe(&self, peer_id: proto::EntityId, query_id: proto::QueryId) -> Result<(), anyhow::Error> {

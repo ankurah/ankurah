@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ankql::ast::{Resolved, Selection};
 use ankurah_core::error::RetrievalError;
 use ankurah_proto::{Attested, EntityId, EntityState};
-use ankurah_storage_common::{materialization_plan::MaterializationPlan, selection::select_states};
+use ankurah_storage_common::{materialization_plan::MaterializationPlan, selection::RowFilter};
 use futures::StreamExt;
 use send_wrapper::SendWrapper;
 use wasm_bindgen::{JsCast, JsValue};
@@ -13,7 +13,11 @@ use crate::database::Database;
 use crate::util::{cb_future::cb_future, cb_stream::cb_stream, object::Object, require::WBGRequire};
 
 /// Read membership keys and their matching states in one IndexedDB snapshot.
-pub(crate) async fn fetch(database: &Database, selection: &Selection<Resolved>) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+pub(crate) async fn fetch<T: Send>(
+    database: &Database,
+    selection: &Selection<Resolved>,
+    project: fn(Attested<EntityState>) -> T,
+) -> Result<Vec<T>, RetrievalError> {
     let plan = MaterializationPlan::new(selection);
     let mut names = Vec::new();
     for model in &plan.models {
@@ -35,15 +39,22 @@ pub(crate) async fn fetch(database: &Database, selection: &Selection<Resolved>) 
         }
         let all = if plan.needs_all_entities() { entity_ids(&entities, "").await? } else { BTreeSet::new() };
         let mut states = Vec::new();
+        let mut filter = RowFilter::new(selection);
         for id in plan.candidate_ids(&materializations, all) {
+            if filter.full() {
+                break;
+            }
             let request = entities.get(&JsValue::from_str(&id.to_base64())).require("get joined entity")?;
             cb_future(&request, "success", "error").await.require("await joined entity")?;
             let value = request.result().require("get joined entity result")?;
             if !value.is_null() && !value.is_undefined() {
-                states.push(entity_state_from_object(id, &Object::new(value))?);
+                if let Some(row) = filter.push(entity_state_from_object(id, &Object::new(value))?)? {
+                    states.push(project(row));
+                }
             }
         }
-        select_states(states, selection)
+        states.extend(filter.finish().map(project));
+        Ok(states)
     })
     .await
 }

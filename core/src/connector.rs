@@ -1,5 +1,5 @@
 use ankurah_proto as proto;
-pub use ankurah_proto_stream::PeerStream;
+pub use ankurah_proto_stream::{PeerStream, StreamId};
 use async_trait::async_trait;
 
 /// A local token shared by a connector's sender and its incoming stream dispatcher.
@@ -20,6 +20,9 @@ impl Default for ConnectionId {
 pub trait PeerStreams: Send + Sync {
     fn connection_id(&self) -> ConnectionId;
     async fn open(&self) -> Result<PeerStream, SendError>;
+    /// End this registration on both sides. A lost live update must cause
+    /// resubscription, never a silently stale query on a healthy connection.
+    fn abort(&self);
 }
 
 use crate::{policy::PolicyAgent, storage::StorageEngine, Node, NodeState};

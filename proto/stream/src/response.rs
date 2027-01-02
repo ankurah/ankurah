@@ -5,7 +5,16 @@ use proto::{
     Attested, DeltaContent, EntityDelta, Event, EventFragment, GetResult, NodeResponse, NodeResponseBody as Body, RequestId, StateFragment,
 };
 
+pub enum LookupReply {
+    Entity(GetResult),
+    Event(Option<Attested<Event>>),
+}
+
 impl Change {
+    fn from_event(entity: EntityId, event: EventFragment) -> Result<Self> {
+        Ok(Change { entity, body: encode(&event.body)?, parent: encode(&event.parent)?, attestations: encode(&event.attestations)? })
+    }
+
     pub(super) fn event(self) -> Result<Attested<Event>> {
         let fragment =
             EventFragment { body: decode(&self.body)?, parent: decode(&self.parent)?, attestations: decode(&self.attestations)? };
@@ -14,7 +23,7 @@ impl Change {
 }
 
 impl Snapshot {
-    fn from_state(entity: EntityId, state: StateFragment) -> Result<Self> {
+    pub(super) fn from_state(entity: EntityId, state: StateFragment) -> Result<Self> {
         Ok(Self {
             entity,
             buffers: encode(&state.state.state_buffers)?,
@@ -24,7 +33,7 @@ impl Snapshot {
         })
     }
 
-    fn state(self) -> Result<StateFragment> {
+    pub(super) fn state(self) -> Result<StateFragment> {
         Ok(StateFragment {
             state: proto::State {
                 state_buffers: decode(&self.buffers)?,
@@ -38,28 +47,29 @@ impl Snapshot {
 
 impl Records {
     pub(super) async fn change(&self, entity: EntityId, event: EventFragment) -> Result<()> {
-        self.0
-            .insert(Change {
-                entity,
-                body: encode(&event.body)?,
-                parent: encode(&event.parent)?,
-                attestations: encode(&event.attestations)?,
-            })
-            .await?;
+        self.0.insert_deferred(Change::from_event(entity, event)?, super::WINDOW).await?;
         Ok(())
     }
 
     pub async fn delta(&mut self, delta: EntityDelta) -> Result<()> {
+        self.feed_delta(delta).await?;
+        self.flush().await
+    }
+
+    /// Share a checkpoint across ready results and the records of a single bridge.
+    pub async fn feed_delta(&mut self, delta: EntityDelta) -> Result<()> {
         let entity = delta.entity_id;
         match delta.content {
             DeltaContent::StateSnapshot { state } => {
-                self.0.insert(Snapshot::from_state(entity, state)?).await?;
+                self.0.insert_deferred(Snapshot::from_state(entity, state)?, super::WINDOW).await?;
             }
             DeltaContent::StateAndRelation { state, relation } => {
-                self.0.insert((Snapshot::from_state(entity, state)?, Proof { assertion: encode(&relation)? })).await?;
+                self.0
+                    .insert_deferred((Snapshot::from_state(entity, state)?, Proof { assertion: encode(&relation)? }), super::WINDOW)
+                    .await?;
             }
             DeltaContent::EventBridge { events } => {
-                self.0.insert(Bridge { entity, count: events.len().try_into()? }).await?;
+                self.0.insert_deferred(Bridge { entity, count: events.len().try_into()? }, super::WINDOW).await?;
                 for event in events {
                     self.change(entity, event).await?;
                 }
@@ -72,16 +82,16 @@ impl Records {
         let entity = result.entity_id();
         match result {
             GetResult::Found(state) => {
-                self.0.insert(Snapshot::from_state(entity, state.into())?).await?;
+                self.0.insert_deferred(Snapshot::from_state(entity, state.into())?, super::WINDOW).await?;
             }
             _ => {
-                self.0.insert(Unavailable { entity, denied: matches!(result, GetResult::AccessDenied(_)) }).await?;
+                self.0.insert_deferred(Unavailable { entity, denied: matches!(result, GetResult::AccessDenied(_)) }, super::WINDOW).await?;
             }
         }
         Ok(())
     }
 
-    /// A single signed record contains both correlation and the decision.
+    /// A single record contains both correlation and the decision.
     /// There is no extra flush or round trip between the two.
     pub async fn lookup_reply(&mut self, response: NodeResponse) -> Result<()> {
         let NodeResponse { request_id, from, to, body } = response;
@@ -95,11 +105,24 @@ impl Records {
                     _ => self.0.insert((header, Unavailable { entity, denied: matches!(result, GetResult::AccessDenied(_)) })).await?,
                 };
             }
+            Body::GetEvents(mut events) if events.len() <= 1 => {
+                if let Some(event) = events.pop() {
+                    self.0.insert((header, Change::from_event(event.payload.entity_id, event.into())?)).await?;
+                } else {
+                    self.0.insert(Reply { method: "event-unavailable".into(), ..header }).await?;
+                }
+            }
             Body::Error(message) => {
                 self.0.insert((header, Failure { message })).await?;
             }
             _ => bail!("expected a single lookup result"),
         }
+        Ok(())
+    }
+
+    pub async fn begin_subscription(&mut self, from: EntityId, to: EntityId, id: &RequestId, query_id: proto::QueryId) -> Result<()> {
+        self.0.insert(Reply { from, to, id: encode(id)?, method: "subscribed".into() }).await?;
+        self.0.insert(Subscribed { query: encode(&query_id)? }).await?;
         Ok(())
     }
 
@@ -138,12 +161,12 @@ impl Records {
             Body::QuerySubscribed { query_id, deltas } => {
                 self.0.insert(Subscribed { query: encode(&query_id)? }).await?;
                 for delta in deltas {
-                    self.delta(delta).await?;
+                    self.feed_delta(delta).await?;
                 }
             }
             Body::Fetch(deltas) => {
                 for delta in deltas {
-                    self.delta(delta).await?;
+                    self.feed_delta(delta).await?;
                 }
             }
             Body::Success => {}
@@ -151,13 +174,16 @@ impl Records {
                 self.0.insert(Failure { message }).await?;
             }
         }
-        Ok(())
+        self.flush().await
     }
 }
 
+// Drop the view after extracting owned fields and before decoding large nested
+// values. Otherwise both representations survive the entire conversion.
 fn result(view: EntityView) -> Result<GetResult> {
     if view.has::<Snapshot>()? {
         let item: Snapshot = view.get()?;
+        drop(view);
         return Ok(GetResult::Found((item.entity, item.state()?).into()));
     }
     let Unavailable { entity, denied } = view.get()?;
@@ -167,6 +193,15 @@ fn result(view: EntityView) -> Result<GetResult> {
 impl Incoming {
     pub async fn delta(&mut self) -> Result<Option<EntityDelta>> {
         let Some(view) = self.reader.next().await? else { return Ok(None) };
+        Ok(Some(self.read_delta(view).await?))
+    }
+
+    pub(super) async fn read_delta(&mut self, view: EntityView) -> Result<EntityDelta> {
+        if view.has::<Failure>()? {
+            let failure = view.get::<Failure>()?;
+            ensure!(failure.message == super::fetch::SelectionChanged.to_string(), "unexpected delta failure");
+            return Err(super::fetch::SelectionChanged.into());
+        }
         let delta = if view.has::<Bridge>()? {
             let Bridge { entity, count } = view.get()?;
             let start = self.reader.bytes_read();
@@ -179,15 +214,17 @@ impl Incoming {
             EntityDelta { entity_id: entity, content: DeltaContent::EventBridge { events } }
         } else if view.has::<Proof>()? {
             let (item, proof): (Snapshot, Proof) = view.get()?;
+            drop(view);
             EntityDelta {
                 entity_id: item.entity,
                 content: DeltaContent::StateAndRelation { state: item.state()?, relation: decode(&proof.assertion)? },
             }
         } else {
             let item: Snapshot = view.get()?;
+            drop(view);
             EntityDelta { entity_id: item.entity, content: DeltaContent::StateSnapshot { state: item.state()? } }
         };
-        Ok(Some(delta))
+        Ok(delta)
     }
 
     async fn header(&mut self, peer: EntityId, local: EntityId, request: &RequestId) -> Result<String> {
@@ -206,62 +243,105 @@ impl Incoming {
     }
 
     /// Keep reading while the request producer is idle, including peer resets.
-    pub async fn lookup_reply(&mut self, peer: EntityId, local: EntityId) -> Result<Option<(RequestId, Result<GetResult, String>)>> {
+    pub async fn lookup_reply(&mut self, peer: EntityId, local: EntityId) -> Result<Option<(RequestId, Result<LookupReply, String>)>> {
         let Some(view) = self.reader.next().await? else { return Ok(None) };
         let (header, result) = if view.has::<Snapshot>()? {
             let (header, item): (Reply, Snapshot) = view.get()?;
-            (header, Ok(GetResult::Found((item.entity, item.state()?).into())))
+            drop(view);
+            (header, Ok(LookupReply::Entity(GetResult::Found((item.entity, item.state()?).into()))))
+        } else if view.has::<Change>()? {
+            let (header, item): (Reply, Change) = view.get()?;
+            drop(view);
+            (header, Ok(LookupReply::Event(Some(item.event()?))))
         } else if view.has::<Failure>()? {
             let (header, failure): (Reply, Failure) = view.get()?;
             (header, Err(failure.message))
-        } else {
+        } else if view.has::<Unavailable>()? {
             let (header, Unavailable { entity, denied }): (Reply, Unavailable) = view.get()?;
-            (header, Ok(if denied { GetResult::AccessDenied(entity) } else { GetResult::NotFound(entity) }))
+            (header, Ok(LookupReply::Entity(if denied { GetResult::AccessDenied(entity) } else { GetResult::NotFound(entity) })))
+        } else {
+            let header: Reply = view.get()?;
+            (header, Ok(LookupReply::Event(None)))
         };
-        ensure!((header.from, header.to) == (peer, local) && header.method == "lookup", "unexpected lookup reply");
+        let method = if matches!(result, Ok(LookupReply::Event(None))) { "event-unavailable" } else { "lookup" };
+        ensure!((header.from, header.to) == (peer, local) && header.method == method, "unexpected lookup reply");
         Ok(Some((decode(&header.id)?, result)))
     }
 
-    pub async fn reply(mut self, peer: EntityId, local: EntityId, request: &RequestId) -> Result<Body> {
+    /// Check the reply header, then deliver results as their integrity mode permits.
+    /// Acknowledgements and errors are only final after a clean ending.
+    pub async fn replies(mut self, peer: EntityId, local: EntityId, request: &RequestId) -> Result<Replies> {
         let method = self.header(peer, local, request).await?;
-        let body = match method.as_str() {
-            "get" => {
-                let mut results = Vec::new();
-                while let Some(view) = self.collected(0).await? {
-                    results.push(result(view)?);
-                }
-                Body::Get(results)
+        let terminal = match method.as_str() {
+            "get" => return Ok(Replies::Get(self.items(result))),
+            "events" => return Ok(Replies::GetEvents(self.items(|view| view.get::<Change>()?.event()))),
+            "committed" => Replies::Committed(decode(&self.required().await?.get::<Transaction>()?.id)?),
+            "subscribed" => {
+                let sub = self.required().await?.get::<Subscribed>()?;
+                return Ok(Replies::Subscribed(decode(&sub.query)?, self.deltas()));
             }
-            "events" => {
-                let mut events = Vec::new();
-                while let Some(view) = self.collected(0).await? {
-                    events.push(view.get::<Change>()?.event()?);
-                }
-                Body::GetEvents(events)
-            }
-            "committed" => Body::CommitComplete { id: decode(&self.required().await?.get::<Transaction>()?.id)? },
-            "subscribed" | "fetch" => {
-                let query = if method == "subscribed" {
-                    let sub = self.required().await?.get::<Subscribed>()?;
-                    Some(decode(&sub.query)?)
-                } else {
-                    None
-                };
-                let mut deltas = Vec::new();
-                while let Some(delta) = self.delta().await? {
-                    ensure!(self.reader.bytes_read() <= super::COLLECT_BYTES, "collected response exceeds byte limit");
-                    deltas.push(delta);
-                }
-                match query {
-                    Some(query_id) => Body::QuerySubscribed { query_id, deltas },
-                    None => Body::Fetch(deltas),
-                }
-            }
-            "success" => Body::Success,
-            "error" => Body::Error(self.required().await?.get::<Failure>()?.message),
-            _ => bail!("unknown reply method"),
+            "fetch" => return Ok(Replies::Fetch(self.deltas())),
+            "error" => Replies::Error(self.required().await?.get::<Failure>()?.message),
+            _ => bail!("unexpected reply method"),
         };
         self.finish().await?;
-        Ok(body)
+        Ok(terminal)
+    }
+
+    fn items<T: Send + 'static>(self, parse: fn(EntityView) -> Result<T>) -> Items<T> {
+        stream::try_unfold(self, move |mut input| async move {
+            if let Some(view) = input.reader.next().await? {
+                return Ok(Some((parse(view)?, input)));
+            }
+            input.finish().await?;
+            Ok(None)
+        })
+        .boxed()
+    }
+
+    fn deltas(self) -> Items<EntityDelta> {
+        stream::try_unfold(self, |mut input| async move {
+            match input.delta().await {
+                Ok(Some(delta)) => Ok(Some((delta, input))),
+                Err(error) if !error.is::<super::fetch::SelectionChanged>() => Err(error),
+                end => {
+                    input.finish().await?;
+                    end?;
+                    Ok(None)
+                }
+            }
+        })
+        .boxed()
+    }
+}
+
+use futures::{
+    stream::{self, BoxStream},
+    StreamExt,
+};
+type Items<T> = BoxStream<'static, Result<T>>;
+
+pub enum Replies {
+    Get(Items<GetResult>),
+    GetEvents(Items<Attested<Event>>),
+    Committed(proto::TransactionId),
+    Subscribed(proto::QueryId, Items<EntityDelta>),
+    Fetch(Items<EntityDelta>),
+    Error(String),
+}
+
+// The deterministic simulator supplies the same typed outcomes in one message.
+impl TryFrom<Body> for Replies {
+    type Error = anyhow::Error;
+    fn try_from(body: Body) -> Result<Self> {
+        Ok(match body {
+            Body::Get(items) => Self::Get(stream::iter(items.into_iter().map(Ok)).boxed()),
+            Body::GetEvents(items) => Self::GetEvents(stream::iter(items.into_iter().map(Ok)).boxed()),
+            Body::CommitComplete { id } => Self::Committed(id),
+            Body::QuerySubscribed { query_id, deltas } => Self::Subscribed(query_id, stream::iter(deltas.into_iter().map(Ok)).boxed()),
+            Body::Fetch(deltas) => Self::Fetch(stream::iter(deltas.into_iter().map(Ok)).boxed()),
+            Body::Error(message) => Self::Error(message),
+            Body::Success => bail!("unexpected untyped success"),
+        })
     }
 }

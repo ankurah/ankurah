@@ -37,6 +37,7 @@ where
     config: Option<WebSocketConfig>,
     disable_nagle: bool,
     connector: Option<Connector>,
+    stream_policy: ankurah_websocket_stream::StreamPolicy,
 }
 
 impl<SE, PA> WebsocketClientBuilder<SE, PA>
@@ -70,9 +71,16 @@ where
         self
     }
 
+    /// Permit unsigned streams when the server also opts in. Only use
+    /// on an integrity-protected connection whose intermediaries you trust.
+    pub fn trust_transport(mut self) -> Self {
+        self.stream_policy = ankurah_websocket_stream::StreamPolicy::TrustTransport;
+        self
+    }
+
     /// Build and start the WebSocket client
     pub async fn build(self) -> anyhow::Result<WebsocketClient<SE, PA>> {
-        WebsocketClient::create(self.node, &self.server_url, self.config, self.disable_nagle, self.connector).await
+        WebsocketClient::create(self.node, &self.server_url, self.config, self.disable_nagle, self.connector, self.stream_policy).await
     }
 }
 
@@ -114,6 +122,7 @@ where
     config: Option<WebSocketConfig>,
     disable_nagle: bool,
     connector: Option<Connector>,
+    stream_policy: ankurah_websocket_stream::StreamPolicy,
     connection_state: Mut<ConnectionState>,
     connected: AtomicBool,
     shutdown_requested: Mut<bool>,
@@ -136,13 +145,18 @@ where
     PA: PolicyAgent + Send + Sync + 'static,
 {
     /// Create a new WebSocket client and start connecting to the server
-    pub async fn new(node: Node<SE, PA>, server_url: &str) -> anyhow::Result<Self> {
-        Self::create(node, server_url, None, false, None).await
-    }
+    pub async fn new(node: Node<SE, PA>, server_url: &str) -> anyhow::Result<Self> { Self::builder(node, server_url).build().await }
 
     /// Create a builder for configuring the WebSocket client
     pub fn builder(node: Node<SE, PA>, server_url: &str) -> WebsocketClientBuilder<SE, PA> {
-        WebsocketClientBuilder { node, server_url: server_url.to_string(), config: None, disable_nagle: false, connector: None }
+        WebsocketClientBuilder {
+            node,
+            server_url: server_url.to_string(),
+            config: None,
+            disable_nagle: false,
+            connector: None,
+            stream_policy: Default::default(),
+        }
     }
 
     async fn create(
@@ -151,6 +165,7 @@ where
         config: Option<WebSocketConfig>,
         disable_nagle: bool,
         connector: Option<Connector>,
+        stream_policy: ankurah_websocket_stream::StreamPolicy,
     ) -> anyhow::Result<Self> {
         let ws_url = Self::normalize_url(server_url);
         info!("Creating WebSocket client for {}", ws_url);
@@ -164,6 +179,7 @@ where
             config,
             disable_nagle,
             connector,
+            stream_policy,
             connection_state: Mut::new(ConnectionState::Disconnected),
             connected: AtomicBool::new(false),
             shutdown_requested,
@@ -284,7 +300,9 @@ where
             debug!("Starting connection handling");
 
             loop {
+                let stopped = peer_sender.as_ref().map(|sender| sender.mux.stopped());
                 select! {
+                    _ = async {if let Some(stop) = stopped {stop.await} else {std::future::pending().await}} => break,
                     msg = async {
                         match &mut outgoing_rx {
                             Some(rx) => rx.recv().await,
@@ -451,7 +469,7 @@ where
             return Ok(());
         }
 
-        let (sender, rx) = WebsocketPeerSender::new(server_presence.node_id);
+        let (sender, rx) = WebsocketPeerSender::with_policy(server_presence.node_id, inner.stream_policy);
         inner.node.register_peer(server_presence.clone(), Box::new(sender.clone())).await?;
 
         *outgoing_rx = Some(rx);

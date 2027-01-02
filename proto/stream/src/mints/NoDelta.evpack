@@ -1,0 +1,23 @@
+[Nso8h9C5ZOeITFfPh1_mnj_SpGmLfWCkeT-pEX5YZwU]
+nonce: 6CjHFl_NjDNjA10sEXDNeiV6XBjSwO0W8u5ZTjdTbC8, timestamp: 2027-01-02T00:40:03.963Z
+lww: { label: "org.ankurah.peer.no-delta", name: "NoDelta" }, member: system:model
+
+[92DCbMCVBw__4b0xYlFlF9D6HXcFBTtDmf2vZrRwj7k]
+nonce: g4PpTl0K_YetjA2HnFQ5DDXQUHuChc2Zg6P-NAcDkzs, timestamp: 2027-01-02T00:40:03.963Z
+lww: {
+    name: "entity"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.ankurah.peer.no-delta
+    target_model: none
+}
+member: system:property
+
+[NBsCx5DSzp5_tFDj0a490Rkz5uTUXFM_qv2yoXJEyCg]
+nonce: jdmxUf2la-SKG1j0K6rnbD5_c6aWlqsV78fq4mNH3nY, timestamp: 2027-01-02T00:40:03.963Z
+lww: {
+    model: $org.ankurah.peer.no-delta
+    property: $entity
+    optional: false
+}
+member: system:model-property

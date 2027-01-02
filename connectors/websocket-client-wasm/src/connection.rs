@@ -46,7 +46,13 @@ impl fmt::Display for Connection {
 }
 
 impl Connection {
-    pub fn new(node: Box<dyn NodeComms>, url: String, client: Weak<ClientInner>, run: impl Wait<bool> + 'static) -> Result<Self, JsValue> {
+    pub fn new(
+        node: Box<dyn NodeComms>,
+        url: String,
+        stream_policy: ankurah_websocket_stream::StreamPolicy,
+        client: Weak<ClientInner>,
+        run: impl Wait<bool> + 'static,
+    ) -> Result<Self, JsValue> {
         let url = if url.starts_with("ws://") || url.starts_with("wss://") { format!("{}/ws", url) } else { format!("wss://{}/ws", url) };
 
         let ws = WebSocket::new(&url)?;
@@ -58,7 +64,7 @@ impl Connection {
         let me = Connection(Arc::new(SendWrapper::new(ConnectionInner {
             mux: {
                 let socket = SendWrapper::new(ws.clone());
-                ankurah_websocket_stream::Mux::new(true, move |data| {
+                ankurah_websocket_stream::Mux::with_policy(true, stream_policy, move |data| {
                     if socket.ready_state() != WebSocket::OPEN {
                         return Err(std::io::ErrorKind::BrokenPipe.into());
                     }
@@ -74,6 +80,13 @@ impl Connection {
             receive_task: Cell::new(None),
             _callbacks: Mutex::new(None),
         })));
+
+        let stopped = me.mux.stopped();
+        let socket = me.ws.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            stopped.await;
+            let _ = socket.close();
+        });
 
         let on_message = {
             let weak = Arc::downgrade(&me.0);

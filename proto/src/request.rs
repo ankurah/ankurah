@@ -114,7 +114,48 @@ pub struct EntityDelta {
     pub content: DeltaContent,
 }
 
-/// The body of a request from one node to another
+/// Typed request openings. Write the members to the returned sink.
+pub struct Fetch {
+    pub selection: ast::Selection<ast::Resolved>,
+}
+
+/// Independently authorized identities, one result per ID before half-close.
+pub struct Get;
+
+/// An explicit group of identities subject to a single authorization decision.
+pub struct GetBatch;
+
+/// Independently authorized event IDs, each with a found or unavailable outcome.
+pub struct GetEvents;
+
+/// Missing and withheld events yield the same reply.
+#[derive(Debug)]
+pub enum EventResult {
+    Found(Attested<Event>),
+    Unavailable(EventId),
+}
+impl EventResult {
+    pub fn found(self) -> Option<Attested<Event>> {
+        match self {
+            Self::Found(event) => Some(event),
+            Self::Unavailable(_) => None,
+        }
+    }
+}
+
+/// Supply attested events and close to authorize and commit them atomically.
+pub struct CommitTransaction {
+    pub id: TransactionId,
+}
+
+/// Send known heads and close to install the versioned query and read its initial deltas.
+pub struct SubscribeQuery {
+    pub query_id: QueryId,
+    pub selection: ast::Selection<ast::Resolved>,
+    pub version: u32,
+}
+
+/// Complete policy input and message transport representation.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum NodeRequestBody {
     // Request that the Events to be committed on the remote node

@@ -57,13 +57,19 @@ impl IrohPeerSender {
 
 pub(super) fn stream((send, recv): (iroh::endpoint::SendStream, iroh::endpoint::RecvStream)) -> PeerStream {
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
-    PeerStream::new(recv.compat(), send.compat_write())
+    PeerStream::new(recv.compat(), send.compat_write()).trust_transport()
 }
 
 #[async_trait::async_trait]
 impl PeerStreams for IrohPeerSender {
     fn connection_id(&self) -> ConnectionId {
         self.control.id
+    }
+
+    fn abort(&self) {
+        if let Some(connection) = &self.connection {
+            connection.close(1u32.into(), b"live update interrupted");
+        }
     }
 
     async fn open(&self) -> Result<PeerStream, SendError> {

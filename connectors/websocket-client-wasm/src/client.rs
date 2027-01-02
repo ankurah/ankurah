@@ -16,6 +16,7 @@ use tracing::info;
 use wasm_bindgen::prelude::*;
 
 use crate::connection::Connection;
+use ankurah_websocket_stream::StreamPolicy;
 use wasm_bindgen_futures::spawn_local;
 
 const MAX_RECONNECT_DELAY: u64 = 10000;
@@ -31,6 +32,7 @@ pub struct WebsocketClient {
 
 pub(crate) struct ClientInner {
     server_url: String,
+    stream_policy: StreamPolicy,
     connection: RefCell<Option<Connection>>,
     state: Mut<ConnectionState>,
     node: Box<dyn NodeComms>,
@@ -45,10 +47,29 @@ impl WebsocketClient {
         SE: StorageEngine + Send + Sync + 'static,
         PA: PolicyAgent + Send + Sync + 'static,
     {
+        Self::create(node, server_url, StreamPolicy::default())
+    }
+
+    /// Permit unsigned streams with a server that also opts in. Use only
+    /// when the entire path, including any intermediaries, is trusted.
+    pub fn new_trusting_transport<SE, PA>(node: Node<SE, PA>, server_url: &str) -> anyhow::Result<WebsocketClient>
+    where
+        SE: StorageEngine + Send + Sync + 'static,
+        PA: PolicyAgent + Send + Sync + 'static,
+    {
+        Self::create(node, server_url, StreamPolicy::TrustTransport)
+    }
+
+    fn create<SE, PA>(node: Node<SE, PA>, server_url: &str, stream_policy: StreamPolicy) -> anyhow::Result<WebsocketClient>
+    where
+        SE: StorageEngine + Send + Sync + 'static,
+        PA: PolicyAgent + Send + Sync + 'static,
+    {
         notice_info!("Created new websocket client");
         let state = node.state();
         let inner = Arc::new(ClientInner {
             server_url: server_url.to_string(),
+            stream_policy,
             node: Box::new(node),
             run: Calculated::new(move || !matches!(state.get(), NodeState::Halted(_))),
             connection: RefCell::new(None),
@@ -128,8 +149,9 @@ impl ClientInner {
         if self.stop_if_node_halted() {
             return Ok(());
         }
-        let connection = Connection::new(self.node.cloned(), self.server_url.clone(), Arc::downgrade(self), self.run.clone())
-            .map_err(|e| anyhow::anyhow!("{:?}", e))?;
+        let connection =
+            Connection::new(self.node.cloned(), self.server_url.clone(), self.stream_policy, Arc::downgrade(self), self.run.clone())
+                .map_err(|e| anyhow::anyhow!("{:?}", e))?;
 
         action_info!(self, "connecting to", "{}", &self.server_url);
         *self.connection.borrow_mut() = Some(connection);

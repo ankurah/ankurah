@@ -9,7 +9,7 @@ use ankql::ast::Predicate;
 use ankurah::core::node::ContextData;
 use ankurah::core::util::Iterable;
 use ankurah::error::ValidationError;
-use ankurah::policy::{AccessDenied, PolicyAgent, DEFAULT_CONTEXT};
+use ankurah::policy::{AccessDenied, FetchAuthorization, PolicyAgent, DEFAULT_CONTEXT};
 use ankurah::proto::{self, AuthData};
 use ankurah::storage::StorageEngine;
 use ankurah::{Node, PermissiveAgent};
@@ -35,6 +35,8 @@ impl ContextData for RejectingContext {}
 #[async_trait]
 impl PolicyAgent for RejectingAgent {
     type ContextData = RejectingContext;
+
+    fn fetch_authorization(&self) -> FetchAuthorization { FetchAuthorization::Selection }
 
     fn sign_request<SE: StorageEngine, C>(
         &self,
@@ -130,6 +132,11 @@ async fn check_request_error_returns_to_client() -> Result<()> {
     // Connect client to server
     let _conn = LocalProcessConnection::new(&server, &client).await?;
     client.wait_ready().await.unwrap();
+
+    // The open itself returns a refusal before any heads can be sent.
+    let open = client.request(server.id, &DEFAULT_CONTEXT, proto::Fetch { selection: Predicate::True.into() });
+    let refusal = tokio::time::timeout(std::time::Duration::from_secs(5), open).await?;
+    assert!(matches!(refusal, Err(ankurah::error::RequestError::ServerError(message)) if message.contains("rejected")));
 
     let client_ctx = client.context_async(DEFAULT_CONTEXT).await?;
 

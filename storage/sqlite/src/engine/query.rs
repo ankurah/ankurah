@@ -1,14 +1,16 @@
 use ankql::ast::{Predicate, Resolved, Selection};
 use ankurah_core::{error::RetrievalError, storage::StorageEngine};
-use ankurah_proto::{Attested, EntityId, EntityState, PropertyId};
+use ankurah_proto::PropertyId;
+#[cfg(test)]
+use ankurah_proto::{Attested, EntityId, EntityState};
 use ankurah_storage_common::{
     materialization_join::{MaterializationJoin, MaterializationTable},
     materialization_plan::MaterializationPlan,
     selection::needs_reference_sort,
-    selection::select_states,
+    selection::RowFilter,
 };
 
-use super::{load_states, SqliteStorageEngine, ENTITY_TABLE};
+use super::{SqliteStorageEngine, ENTITY_TABLE};
 use crate::{
     error::SqliteError,
     sql_builder::{split_predicate_for_sqlite, SqlBuilder},
@@ -16,7 +18,7 @@ use crate::{
 
 /// A selection over joined materializations, with any unsupported predicate retained for Rust.
 pub(super) struct Query {
-    sql: String,
+    source: String,
     params: Vec<rusqlite::types::Value>,
     remaining: Selection<Resolved>,
 }
@@ -56,10 +58,7 @@ impl Query {
         builder.selection(&join.lower(&pushed)).map_err(SqliteError::from)?;
         let (predicate_sql, params) = builder.build_where_clause();
         Ok(Self {
-            sql: format!(
-                r#"SELECT "id" FROM ({}) AS materialized WHERE {predicate_sql}"#,
-                join.sql(ENTITY_TABLE, &properties, &plan.models)
-            ),
+            source: format!(r#"FROM ({}) AS materialized WHERE {predicate_sql}"#, join.sql(ENTITY_TABLE, &properties, &plan.models)),
             params,
             remaining: Selection {
                 predicate: split.remaining_predicate,
@@ -69,23 +68,70 @@ impl Query {
         })
     }
 
-    fn read_ids(&self, snapshot: &rusqlite::Transaction<'_>) -> Result<Vec<EntityId>, SqliteError> {
-        let mut stmt = snapshot.prepare(&self.sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(&self.params), |row| row.get::<_, String>(0))?;
-        rows.map(|row| EntityId::from_base64(&row?).map_err(|error| SqliteError::CorruptRecord(error.to_string()))).collect()
-    }
+    fn sql(&self) -> String { format!(r#"SELECT "id", "state_buffer", "head", "attestations" {}"#, self.source) }
 
-    pub async fn states(self, engine: &SqliteStorageEngine) -> Result<Vec<Attested<EntityState>>, RetrievalError> {
+    pub async fn heads(self, engine: &SqliteStorageEngine) -> Result<Vec<ankurah_proto::KnownEntity>, RetrievalError> {
+        use futures_util::TryStreamExt;
+        // Only project directly when the entire predicate, order and limit
+        // ran in SQL. Otherwise finish the very same plan on canonical rows.
+        if self.remaining.order_by.is_some() || !matches!(self.remaining.predicate, Predicate::True) {
+            return ankurah_core::storage::selection_stream(move |out| self.states(engine, out))
+                .map_ok(|row| ankurah_proto::KnownEntity { entity_id: row.payload.entity_id, head: row.payload.state.head })
+                .try_collect()
+                .await;
+        }
+        let sql = format!(r#"SELECT "id", "head" {}"#, self.source);
         let conn = engine.pool.get().await.map_err(|error| SqliteError::Pool(error.to_string()))?;
         engine.ensure_shared_tables(&conn).await?;
-        let states = conn
-            .with_connection_mut(move |c| {
-                let snapshot = c.transaction()?;
-                let ids = self.read_ids(&snapshot)?;
-                Ok((load_states(&snapshot, &ids)?, self.remaining))
+        Ok(conn
+            .with_connection(move |c| {
+                let mut stmt = c.prepare(&sql)?;
+                let rows = stmt
+                    .query_map(rusqlite::params_from_iter(&self.params), |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+                rows.map(|row| {
+                    let (id, head) = row?;
+                    let entity_id =
+                        ankurah_proto::EntityId::from_base64(&id).map_err(|error| SqliteError::CorruptRecord(error.to_string()))?;
+                    Ok(ankurah_proto::KnownEntity { entity_id, head: serde_json::from_str(&head)? })
+                })
+                .collect()
             })
-            .await?;
-        select_states(states.0, &states.1)
+            .await?)
+    }
+
+    pub async fn states(self, engine: &SqliteStorageEngine, out: ankurah_core::storage::SelectionSender) -> Result<(), RetrievalError> {
+        let conn = engine.pool.get().await.map_err(|error| SqliteError::Pool(error.to_string()))?;
+        engine.ensure_shared_tables(&conn).await?;
+        conn.with_connection_mut(move |c| {
+            let snapshot = c.transaction()?;
+            let mut stmt = snapshot.prepare(&self.sql())?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(&self.params), super::raw_state_from_sqlite_row)?;
+            let mut filter = RowFilter::new(&self.remaining);
+            for row in rows {
+                if filter.full() || out.is_closed() {
+                    break;
+                }
+                let row = row?;
+                let memberships = super::memberships_from_sqlite_connection(&snapshot, &row.0)?;
+                let state = super::decode_state_row(row, memberships)?;
+                match filter.push(state) {
+                    Ok(Some(state)) => {
+                        if out.blocking_send(state).is_err() {
+                            return Ok(Ok(()));
+                        }
+                    }
+                    Ok(None) => (),
+                    Err(error) => return Ok(Err(error)),
+                }
+            }
+            for row in filter.finish() {
+                if out.blocking_send(row).is_err() {
+                    break;
+                }
+            }
+            Ok(Ok(()))
+        })
+        .await?
     }
 }
 
@@ -119,7 +165,7 @@ mod tests {
         let conn = engine.pool.get().await?;
         Ok(conn
             .with_connection(move |c| {
-                let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {}", query.sql))?;
+                let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {}", query.sql()))?;
                 let steps = statement.query_map(rusqlite::params_from_iter(&query.params), |row| row.get::<_, String>(3))?;
                 Ok(steps.collect::<Result<Vec<_>, _>>()?)
             })
@@ -173,6 +219,13 @@ mod tests {
             for direction in [OrderDirection::Asc, OrderDirection::Desc] {
                 selection.order_by = Some(vec![OrderByItem { path: PropertyPath::id(), direction: direction.clone() }]);
                 selection.limit = Some(5);
+                let rows = engine.fetch_states(&selection).await?;
+                let heads = engine.select_heads(&selection).await?;
+                assert_eq!(heads.len(), rows.len());
+                for (head, row) in heads.iter().zip(rows) {
+                    assert_eq!(head.entity_id, row.payload.entity_id);
+                    assert_eq!(head.head, row.payload.state.head);
+                }
                 let steps = plan(&engine, &selection).await?;
                 assert!(
                     steps.iter().any(|step| step.contains("USING INDEX _ankurah_entity_id_bytes_idx (<expr>")),

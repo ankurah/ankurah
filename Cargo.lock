@@ -418,6 +418,7 @@ dependencies = [
  "bincode",
  "futures",
  "serde",
+ "sha2",
  "tokio",
  "tokio-util",
 ]
