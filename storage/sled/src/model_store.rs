@@ -4,9 +4,9 @@ use ankurah_storage_common::{ColumnPath, EngineColumns};
 #[cfg(debug_assertions)]
 use std::sync::atomic::AtomicBool;
 
+use crate::engine::Output;
 use ankql::ast::Predicate;
 use ankurah_core::indexing::KeySpec;
-use ankurah_core::storage::SelectionSender;
 use ankurah_core::{error::RetrievalError, ComponentId};
 use ankurah_proto::PropertyId;
 use ankurah_storage_common::{filtering::ValueSetStream, KeyBounds, OrderByComponents, Plan, Planner, PlannerConfig, ScanDirection};
@@ -20,7 +20,7 @@ use crate::materialization::ProjectedEntity;
 use crate::scan_index::SledIndexScanner;
 use crate::scan_model::{SledMaterializationKeyScanner, SledMaterializationLookup, SledMaterializationScanner};
 use crate::{database::Database, property::planner_column_for_slot};
-use ankurah_storage_common::traits::{EntityIdStream, EntityStateStream};
+use ankurah_storage_common::traits::EntityIdStream;
 
 #[derive(Clone)]
 /// Private handle state for one Sled model materialization.
@@ -64,12 +64,15 @@ impl SledModelStore {
         selection: ankql::ast::Selection<Resolved>,
         sort_in_rust: bool,
         reset: tokio::sync::OwnedRwLockReadGuard<()>,
-        out: SelectionSender,
+        out: Output,
     ) -> Result<(), RetrievalError> {
         let inner = self.0.clone();
         Ok(task::spawn_blocking(move || {
             let _reset = reset;
-            Scan { inner, out }.fetch_states_blocking(selection, sort_in_rust)
+            let mut scan = Scan { inner, out };
+            scan.fetch_states_blocking(selection, sort_in_rust)?;
+            scan.out.finish();
+            Ok::<_, RetrievalError>(())
         })
         .await??)
     }
@@ -77,7 +80,7 @@ impl SledModelStore {
 
 struct Scan {
     inner: SledModelStoreInner,
-    out: SelectionSender,
+    out: Output,
 }
 
 impl std::ops::Deref for Scan {
@@ -86,19 +89,7 @@ impl std::ops::Deref for Scan {
 }
 
 impl Scan {
-    fn drain(&self, mut rows: impl EntityStateStream) -> Result<(), RetrievalError> {
-        use futures::TryStreamExt;
-        futures::executor::block_on(async {
-            while let Some(row) = rows.try_next().await? {
-                if self.out.send(row).await.is_err() {
-                    break;
-                }
-            }
-            Ok(())
-        })
-    }
-
-    fn fetch_states_blocking(&self, selection: ankql::ast::Selection<Resolved>, sort_in_rust: bool) -> Result<(), RetrievalError> {
+    fn fetch_states_blocking(&mut self, selection: ankql::ast::Selection<Resolved>, sort_in_rust: bool) -> Result<(), RetrievalError> {
         let resolved_selection = selection.clone();
         let manager = &self.database.property_manager;
 
@@ -161,7 +152,7 @@ impl Scan {
         }
     }
     fn exec_index_scan_plan(
-        &self,
+        &mut self,
         mut index_spec: KeySpec<String>,
         mut bounds: KeyBounds,
         scan_direction: ScanDirection,
@@ -205,7 +196,7 @@ impl Scan {
         let limit = selection.limit;
 
         if remaining_predicate == Predicate::True && order_by_spill.is_satisfied() {
-            return self.drain(ids.limit(limit).entities(&self.database.entities_tree));
+            return self.out.drain(ids.limit(limit).entities(&self.inner.database.entities_tree));
         }
 
         // Values path: ids → projected-value lookup → filter/sort/limit →
@@ -217,7 +208,7 @@ impl Scan {
 
     /// Reject nonmembers before loading state, preserving index order and LIMIT after filtering.
     fn filter_candidate_states(
-        &self,
+        &mut self,
         ids: impl EntityIdStream,
         selection: &ankql::ast::Selection<Resolved>,
         ordered: bool,
@@ -232,7 +223,8 @@ impl Scan {
             let plan = MaterializationPlan::new(selection);
             let ids = ids.try_filter_map(|id| {
                 futures::future::ready(
-                    self.database
+                    self.inner
+                        .database
                         .memberships(id)
                         .map(|memberships| plan.may_match_memberships(|model| memberships.contains(model)).then_some(id)),
                 )
@@ -246,13 +238,13 @@ impl Scan {
             while !filter.full() && !self.out.is_closed() {
                 let Some(state) = states.next().await else { break };
                 if let Some(row) = filter.push(state?)? {
-                    if self.out.send(row).await.is_err() {
+                    if !self.out.push(row).await {
                         return Ok(());
                     }
                 }
             }
             for row in filter.finish() {
-                if self.out.send(row).await.is_err() {
+                if !self.out.push(row).await {
                     break;
                 }
             }
@@ -260,7 +252,7 @@ impl Scan {
         })
     }
     fn exec_table_scan_plan(
-        &self,
+        &mut self,
         bounds: KeyBounds,
         scan_direction: ScanDirection,
         remaining_predicate: Predicate<EngineColumns>,
@@ -275,7 +267,7 @@ impl Scan {
         if remaining_predicate == Predicate::True && order_by_spill.is_satisfied() {
             let ids = SledMaterializationKeyScanner::new(&self.tree, &bounds, scan_direction)?;
             let states = SledEntityLookup::new(&self.database.entities_tree, ids.limit(limit));
-            return self.drain(states);
+            return self.out.drain(states);
         }
 
         // Values path: scan the model's projected-value tree, then share the
@@ -285,7 +277,7 @@ impl Scan {
     }
 
     fn finish_projected_scan<S>(
-        &self,
+        &mut self,
         projected: S,
         remaining_predicate: Predicate<EngineColumns>,
         order_by_spill: OrderByComponents,
@@ -294,20 +286,20 @@ impl Scan {
     where
         S: Stream<Item = ProjectedEntity> + Unpin,
     {
-        let entities_tree = &self.database.entities_tree;
+        let entities_tree = &self.inner.database.entities_tree;
         let needs_spill = !order_by_spill.spill.is_empty();
         match remaining_predicate {
             Predicate::True => match (needs_spill, limit) {
-                (true, Some(limit)) => self.drain(projected.top_k(order_by_spill, limit as usize).entities(entities_tree)),
-                (true, None) => self.drain(projected.sort_by(order_by_spill).entities(entities_tree)),
-                (false, limit) => self.drain(projected.limit(limit).entities(entities_tree)),
+                (true, Some(limit)) => self.out.drain(projected.top_k(order_by_spill, limit as usize).entities(entities_tree)),
+                (true, None) => self.out.drain(projected.sort_by(order_by_spill).entities(entities_tree)),
+                (false, limit) => self.out.drain(projected.limit(limit).entities(entities_tree)),
             },
             _ => {
                 let filtered = projected.filter_predicate(&remaining_predicate);
                 match (needs_spill, limit) {
-                    (true, Some(limit)) => self.drain(filtered.top_k(order_by_spill, limit as usize).entities(entities_tree)),
-                    (true, None) => self.drain(filtered.sort_by(order_by_spill).entities(entities_tree)),
-                    (false, limit) => self.drain(filtered.limit(limit).entities(entities_tree)),
+                    (true, Some(limit)) => self.out.drain(filtered.top_k(order_by_spill, limit as usize).entities(entities_tree)),
+                    (true, None) => self.out.drain(filtered.sort_by(order_by_spill).entities(entities_tree)),
+                    (false, limit) => self.out.drain(filtered.limit(limit).entities(entities_tree)),
                 }
             }
         }
@@ -367,6 +359,42 @@ mod tests {
 
     async fn commit_state(engine: &crate::SledStorageEngine, expected_head: Clock, model: ComponentId, state: Attested<EntityState>) {
         commit_canonical_state(engine, expected_head, state_for_model(state, model)).await;
+    }
+
+    #[tokio::test]
+    async fn head_projection_preserves_row_order_limits_and_read_errors() {
+        use ankql::ast::{OrderByItem, OrderDirection, Selection};
+
+        let engine = crate::SledStorageEngine::new_test().unwrap();
+        let [a, b] = [1, 2].map(|n| ComponentId::EntityId(entity_id(n)));
+        let property = PropertyId::EntityId(entity_id(3));
+        let single = Predicate::member_of(a);
+        let union = Predicate::Or(Box::new(single.clone()), Box::new(Predicate::member_of(b)));
+        assert!(engine.select_heads(&Selection::from(single.clone())).await.unwrap().is_empty());
+        for (n, value) in [(4, "a"), (5, "b"), (6, "b"), (7, "c")] {
+            let state = state_with_strings(entity_id(n), n, &[(property, value)]);
+            commit_state(&engine, Clock::default(), a, state).await;
+        }
+        for predicate in [single.clone(), union.clone()] {
+            let selection = Selection {
+                predicate,
+                order_by: Some(vec![OrderByItem { path: property.into(), direction: OrderDirection::Desc }]),
+                limit: Some(2),
+            };
+            let rows = engine.fetch_states(&selection).await.unwrap();
+            let heads = engine.select_heads(&selection).await.unwrap();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(heads.len(), rows.len());
+            assert_eq!(heads[0].entity_id, entity_id(7));
+            for (head, row) in heads.iter().zip(rows) {
+                assert_eq!(head.entity_id, row.payload.entity_id);
+                assert_eq!(head.head, row.payload.state.head);
+            }
+        }
+        engine.database.lock().unwrap().entities_tree.insert(entity_id(7).to_bytes(), &[0xff]).unwrap();
+        for predicate in [single, union] {
+            assert!(engine.select_heads(&Selection::from(predicate)).await.is_err());
+        }
     }
 
     #[tokio::test]

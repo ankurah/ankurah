@@ -9,7 +9,7 @@ use ankurah_core::{
     error::{MutationError, RetrievalError},
     storage::{LockName, StorageEngine},
 };
-use ankurah_proto::{Attested, ComponentId, EntityId, EntityState, Event, EventId, StateFragment};
+use ankurah_proto::{Attested, ComponentId, EntityId, EntityState, Event, EventId, KnownEntity, StateFragment};
 use async_trait::async_trait;
 use sled::transaction::{TransactionError, Transactional};
 use sled::Config;
@@ -22,6 +22,7 @@ use crate::{
 
 mod maps;
 mod query;
+pub(crate) use query::Output;
 #[cfg(test)]
 mod reset_tests;
 mod transaction;
@@ -94,6 +95,28 @@ impl SledStorageEngine {
         Ok(self.database.lock().unwrap().db.tree_names().iter().filter_map(|name| model_from_tree_name(name)).collect())
     }
 
+    async fn scan(&self, selection: &ankql::ast::Selection<ankql::ast::Resolved>, out: Output) -> Result<(), RetrievalError> {
+        let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
+        // Queries can open materialization trees or create/backfill indexes.
+        // Their native workers keep this stable gate across database resets.
+        let reset = self.map_locks.share_reset().await;
+        if let Some((model, selection)) = plan.indexed_materialization() {
+            let resolver = self.resolver.lock().unwrap().as_ref().and_then(std::sync::Weak::upgrade);
+            let sort_in_rust = ankurah_storage_common::selection::needs_reference_sort(&selection, |id| {
+                resolver.as_ref().and_then(|r| r.property_value_type(&id))
+            });
+            return match self.materialization(&model)? {
+                Some(materialization) => materialization.fetch_states(selection, sort_in_rust, reset, out).await,
+                None => {
+                    out.finish();
+                    Ok(())
+                }
+            };
+        }
+        let database = self.database.lock().unwrap().clone();
+        query::fetch(database, selection.clone(), reset, out).await
+    }
+
     fn materialization(&self, model_id: &ComponentId) -> Result<Option<SledModelStore>, RetrievalError> {
         let database = self.database.lock().unwrap().clone();
         let Some(tree) = database.materialization(model_id)? else {
@@ -140,24 +163,13 @@ impl StorageEngine for SledStorageEngine {
     }
 
     fn scan_states<'a>(&'a self, selection: &'a ankql::ast::Selection<ankql::ast::Resolved>) -> ankurah_core::storage::SelectionStream<'a> {
-        ankurah_core::storage::selection_stream(move |out| async move {
-            let plan = ankurah_storage_common::materialization_plan::MaterializationPlan::new(selection);
-            // Queries can open materialization trees or create/backfill indexes.
-            // Their native workers keep this stable gate across database resets.
-            let reset = self.map_locks.share_reset().await;
-            if let Some((model, selection)) = plan.indexed_materialization() {
-                let resolver = self.resolver.lock().unwrap().as_ref().and_then(std::sync::Weak::upgrade);
-                let sort_in_rust = ankurah_storage_common::selection::needs_reference_sort(&selection, |id| {
-                    resolver.as_ref().and_then(|r| r.property_value_type(&id))
-                });
-                return match self.materialization(&model)? {
-                    Some(materialization) => materialization.fetch_states(selection, sort_in_rust, reset, out).await,
-                    None => Ok(()),
-                };
-            }
-            let database = self.database.lock().unwrap().clone();
-            query::fetch(database, selection.clone(), reset, out).await
-        })
+        ankurah_core::storage::selection_stream(move |out| self.scan(selection, Output::States(out)))
+    }
+
+    async fn select_heads(&self, selection: &ankql::ast::Selection<ankql::ast::Resolved>) -> Result<Vec<KnownEntity>, RetrievalError> {
+        let (result, heads) = tokio::sync::oneshot::channel();
+        self.scan(selection, Output::Heads { list: Vec::new(), result }).await?;
+        heads.await.map_err(RetrievalError::storage)
     }
 
     async fn get_events(&self, event_ids: Vec<EventId>) -> Result<Vec<Attested<Event>>, RetrievalError> {
