@@ -173,6 +173,19 @@ async fn start_fetch<SE: StorageEngine + 'static, PA: PolicyAgent>(
     ))
 }
 
+/// A signed checkpoint or an unsigned transport can have more input ready.
+/// Flush outstanding replies before waiting for a producer that may depend
+/// on them. Keep the same read future across the flush.
+async fn next_member(start: &FetchStart, incoming: &mut Incoming, records: &mut Records) -> anyhow::Result<Option<proto::KnownEntity>> {
+    let next = start.member(incoming);
+    futures::pin_mut!(next);
+    if let std::task::Poll::Ready(result) = futures::poll!(&mut next) {
+        return result;
+    }
+    records.flush().await?;
+    next.await
+}
+
 impl<SE: StorageEngine + 'static, PA: PolicyAgent> Node<SE, PA> {
     pub(super) async fn serve_open_fetch(&self, start: FetchStart, mut incoming: Incoming, mut records: Records) -> anyhow::Result<()> {
         let request = &start.request;
@@ -203,6 +216,8 @@ impl<SE: StorageEngine + 'static, PA: PolicyAgent> Node<SE, PA> {
                     })
                     .await?;
                 records.finish().await?;
+                // Dropping an unfinished WebSocket reader sends RESET, which
+                // could discard the rejection before the peer consumes it.
                 return incoming.finish().await;
             }
         };
@@ -223,7 +238,7 @@ impl<SE: StorageEngine + 'static, PA: PolicyAgent> Node<SE, PA> {
         let mut changed = false;
         records.accept_fetch(self.id, peer, &request.id).await?;
         let mut first_reply = true;
-        while let Some(known) = start.member(&mut incoming).await? {
+        while let Some(known) = next_member(&start, &mut incoming, &mut records).await? {
             if authorization == FetchAuthorization::Revalidate {
                 policy = revalidate().await?;
             }
@@ -256,11 +271,12 @@ impl<SE: StorageEngine + 'static, PA: PolicyAgent> Node<SE, PA> {
             } else {
                 records.feed_no_delta(id).await?;
             }
-            if first_reply || !incoming.has_ready() {
+            if first_reply {
                 first_reply = false;
                 records.flush().await?;
             }
         }
+        records.flush().await?;
         incoming.finish().await?;
         // Drain and correlate every input before reporting a conflict, so
         // the caller's writer cannot race a retry with a failed half-close.

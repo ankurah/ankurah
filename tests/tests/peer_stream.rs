@@ -151,13 +151,38 @@ async fn restricted_stream_authorizes_each_result_before_delivery() -> anyhow::R
 
 #[tokio::test]
 async fn automatic_fetch_returns_the_rejection_with_or_without_local_heads() -> anyhow::Result<()> {
-    use access_policy::{Access, AccessAgent};
+    use access_policy::AccessAgent;
     use std::sync::Arc;
     let policy = AccessAgent::default();
     let server = Node::new_durable(Arc::new(SledStorageEngine::new_test()?), policy.clone());
     server.wait_ready().await?;
     let client = Node::new(Arc::new(SledStorageEngine::new_test()?), AccessAgent::default());
     let _connection = LocalProcessConnection::new(&server, &client).await?;
+    check_fetch_rejection(&server, &client, policy).await
+}
+
+#[tokio::test]
+async fn websocket_delivers_fetch_rejection_before_teardown_and_can_retry() -> anyhow::Result<()> {
+    for trusted in [false, true] {
+        let policy = access_policy::AccessAgent::default();
+        let (server, url, task) = start_test_server_with_policy(policy.clone(), trusted).await?;
+        let client = Node::new(std::sync::Arc::new(SledStorageEngine::new_test()?), access_policy::AccessAgent::default());
+        let builder = ankurah_websocket_client::WebsocketClient::builder(client.clone(), &url);
+        let connection = if trusted { builder.trust_transport() } else { builder }.build().await?;
+        connection.wait_connected().await?;
+        let result = check_fetch_rejection(&server, &client, policy).await;
+        task.abort();
+        result?;
+    }
+    Ok(())
+}
+
+async fn check_fetch_rejection(
+    server: &Node<SledStorageEngine, access_policy::AccessAgent>,
+    client: &Node<SledStorageEngine, access_policy::AccessAgent>,
+    policy: access_policy::AccessAgent,
+) -> anyhow::Result<()> {
+    use access_policy::Access;
     client.wait_ready().await?;
     let tx = server.context(Access::Full)?.begin();
     tx.create(&Album { name: "cached".into(), year: "1990".into() }).await?;

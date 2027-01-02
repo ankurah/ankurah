@@ -67,7 +67,10 @@ ending while waiting for acceptance. No local ID or clock leaves until the
 selection has a matching acceptance. Explicit `send` always flushes.
 With `with_inputs`, consecutive ready heads may share a flush or signature.
 A pending producer, full correlation channel or half-close flushes the group.
-The server flushes its first answer and before waiting for more heads.
+The server flushes its first answer and polls for the next head before
+waiting. Ready heads can share a reply flush, up to the checkpoint window.
+If a read stalls, the server flushes pending replies before resuming that
+read. A producer can pause for a reply without closing its request.
 
 ## Choosing the operation
 
@@ -136,7 +139,9 @@ The public Context APIs still return views or a live query.
 `StorageEngine::scan_states` yields fallible rows in selection order.
 `fetch_states` collects them. A native scan can own a local cursor, so drain
 it before awaiting peer I/O. Sled and SQLite hand off rows from a blocking
-worker. PostgreSQL uses a row stream with memberships in the same query.
+worker. For a head projection, Sled retains only the IDs and clocks on
+that worker and returns the completed list after a successful scan.
+PostgreSQL uses a row stream with memberships in the same query.
 SQL engines can project just identity and clock when the database handles
 the entire predicate, order and limit. IndexedDB projects inside the active
 transaction, then rechecks each requested row in a fresh read. An intervening
@@ -258,11 +263,15 @@ remove a replacement. A stalled request handler must leave dispatch running.
 | Iroh | One control stream opened by the accepting endpoint, then one QUIC bidirectional stream per exchange |
 | Native and browser WebSockets | Binary messages starting with AKS, one opcode byte, a big-endian u64 stream ID and optional data |
 
-After Presence, the first opener sends HELLO (5) or HELLO_TRUSTED (6)
-with ID zero and a 28-byte challenge. Each endpoint sends its own choice
-once, on first open or in response to its peer. Only two HELLO_TRUSTED
-offers select unsigned streams. All other pairs require signatures.
-A repeated or reflected HELLO fails the connection.
+The server sends its Presence followed immediately by HELLO (5) or
+HELLO_TRUSTED (6) with ID zero and a fresh 28-byte challenge. The client sees
+the server’s signing preference before admission and can open its first
+stream without a separate handshake round trip.
+The client sends Presence before its own offer. A peer may also send its
+offer at first open. Neither side accepts an OPEN before registration and
+the peer offer. Only two HELLO_TRUSTED offers select unsigned streams.
+All other pairs require signatures. A repeated or reflected HELLO fails
+the connection.
 Clients open odd IDs starting at 1. Servers open even IDs starting at 0.
 OPEN (0) must use the next number in steps of two. DATA (1) carries one byte to
 64 KiB of payload. Each direction starts with 2 MiB of credit per stream.

@@ -655,13 +655,19 @@ pub async fn start_test_server() -> anyhow::Result<(Node<SledStorageEngine, Perm
 pub async fn start_test_server_with_transport_trust(
     trusted: bool,
 ) -> anyhow::Result<(Node<SledStorageEngine, PermissiveAgent>, String, tokio::task::JoinHandle<()>)> {
+    start_test_server_with_policy(PermissiveAgent::new(), trusted).await
+}
+
+pub async fn start_test_server_with_policy<PA: ankurah::policy::PolicyAgent>(
+    policy: PA,
+    trusted: bool,
+) -> anyhow::Result<(Node<SledStorageEngine, PA>, String, tokio::task::JoinHandle<()>)> {
     use ankurah_websocket_server::WebsocketServer;
     use rand::Rng;
     use tracing::info;
 
-    // Create and initialize server node
     let server_storage = Arc::new(SledStorageEngine::new_test()?);
-    let server_node = Node::new_durable(server_storage, PermissiveAgent::new());
+    let server_node = Node::new_durable(server_storage, policy);
     server_node.wait_ready().await?;
 
     let mut rng = rand::thread_rng();
