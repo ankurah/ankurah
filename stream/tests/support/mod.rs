@@ -68,6 +68,8 @@ fixture!(Blob, Vec<u8>, 6, 25, "binary", false, false);
 fixture!(Float, f64, 7, 26, "f64", false, false);
 fixture!(OtherFloat, f64, 8, 26, "f64", false, false);
 fixture!(Durable, EntityId, 9, 23, "entityid", false, false);
+fixture!(WrongKind, bool, 10, 21, "bool", false, false);
+fixture!(OptionalTarget, Option<Ref<Text>>, 11, 23, "entityid", false, true);
 
 #[derive(Default, Debug)]
 pub struct Probe {

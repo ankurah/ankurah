@@ -17,6 +17,20 @@ pub fn component_impl(model: &crate::component::description::ComponentDescriptio
         Err(e) => return e.into_compile_error(),
     };
 
+    let stream_impl = model.stream_path().map(|_| quote! {
+        fn into_properties(mut self, writer: &mut dyn #core_types::PropertyWriter) -> Result<(), #core_types::PropertyError> {
+            #( writer.write(&__ANKURAH_COMPONENT_PROPERTIES[#active_field_indices], #core_types::Property::take_value(&mut self.#active_field_names)?)?; )*
+            Ok(())
+        }
+
+        fn take_properties(reader: &mut dyn #core_types::PropertyReader) -> Result<Self, #core_types::PropertyError> {
+            Ok(Self {
+                #( #active_field_names: #core_types::Property::from_value(reader.take(&__ANKURAH_COMPONENT_PROPERTIES[#active_field_indices])?)?, )*
+                #( #ephemeral_field_names: ::core::default::Default::default(), )*
+            })
+        }
+    });
+
     let core_impl = model.core_path().map(|core| {
         quote! {
         use #core::schema::{ComponentDescriptorExt as _, StructPropertyExt as _};
@@ -61,6 +75,8 @@ pub fn component_impl(model: &crate::component::description::ComponentDescriptio
 
     quote! {
         impl #core_types::BaseComponent for #name {
+            #stream_impl
+
             fn descriptor() -> &'static #core_types::ComponentStructDescriptor { &__ANKURAH_COMPONENT_DESCRIPTOR }
 
             fn write_properties(&self, writer: &mut dyn #core_types::PropertyWriter) -> Result<(), #core_types::PropertyError> {

@@ -113,14 +113,14 @@ pub enum Call {
 
 fn lookup(view: EntityView, peer: EntityId, local: EntityId) -> Result<(NodeRequest, Vec<AuthData>)> {
     if view.has::<EventKey>()? {
-        let (Request { from, to, id, auth, method }, EventKey { event }): (Request, EventKey) = view.get()?;
+        let (Request { from, to, id, auth, method }, EventKey { event }): (Request, EventKey) = view.into_components()?;
         ensure!((from, to) == (peer, local) && method == "event", "invalid event lookup");
         return Ok((
             NodeRequest { id: decode(&id)?, from, to, body: Body::GetEvents { event_ids: vec![decode(&event)?] } },
             decode(&auth)?,
         ));
     }
-    let Lookup { from, to, id, entity, auth } = view.get()?;
+    let Lookup { from, to, id, entity, auth } = view.into_components()?;
     ensure!((from, to) == (peer, local), "unexpected lookup address");
     Ok((NodeRequest { id: decode(&id)?, from, to, body: Body::Get { ids: vec![entity] } }, decode(&auth)?))
 }
@@ -143,38 +143,39 @@ impl Incoming {
             let (request, auth) = lookup(first, peer, local)?;
             return Ok(Some(Call::Lookup(request, auth)));
         }
-        let Request { from, to, id, auth, method } = first.get()?;
+        let Request { from, to, id, auth, method } = first.into_components()?;
         ensure!((from, to) == (peer, local), "unexpected request address");
         let body = match method.as_str() {
             "get" => {
                 let mut ids = Vec::new();
                 while let Some(item) = self.collected(0).await? {
-                    ids.push(item.get::<Identity>()?.entity);
+                    ids.push(item.into_components::<Identity>()?.entity);
                 }
                 Body::Get { ids }
             }
             "events" => {
                 let mut event_ids = Vec::new();
                 while let Some(item) = self.collected(0).await? {
-                    event_ids.push(decode(&item.get::<EventKey>()?.event)?);
+                    event_ids.push(decode(&item.into_components::<EventKey>()?.event)?);
                 }
                 Body::GetEvents { event_ids }
             }
             "commit" => {
-                let id = decode(&self.required().await?.get::<Transaction>()?.id)?;
+                let id = decode(&self.required().await?.into_components::<Transaction>()?.id)?;
                 let mut events = Vec::new();
                 while let Some(item) = self.collected(0).await? {
-                    events.push(item.get::<Change>()?.event()?);
+                    events.push(item.into_components::<Change>()?.event()?);
                 }
                 Body::CommitTransaction { id, events }
             }
             "fetch" | "subscribe" => {
-                let subscription = if method == "subscribe" { Some(self.required().await?.get::<Subscription>()?) } else { None };
-                let fields = self.required().await?.get::<Selection>()?;
+                let subscription =
+                    if method == "subscribe" { Some(self.required().await?.into_components::<Subscription>()?) } else { None };
+                let fields = self.required().await?.into_components::<Selection>()?;
                 let selection = fields.into_selection()?;
                 let mut known_matches = Vec::new();
                 while let Some(item) = self.collected(0).await? {
-                    let Known { entity, head } = item.get()?;
+                    let Known { entity, head } = item.into_components()?;
                     known_matches.push(proto::KnownEntity { entity_id: entity, head: decode(&head)? });
                 }
                 match subscription {

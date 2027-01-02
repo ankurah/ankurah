@@ -63,11 +63,6 @@ pub(crate) fn frame_header(tag: u8, payload_len: usize, limits: &Limits) -> Resu
 pub(crate) fn count(value: usize) -> Result<[u8; 4], Error> {
     Ok(u32::try_from(value).map_err(|_| Error::Limit("record elements"))?.to_be_bytes())
 }
-pub(crate) fn sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Error> {
-    out.extend_from_slice(&count(bytes.len())?);
-    out.extend_from_slice(bytes);
-    Ok(())
-}
 pub(crate) struct Input<'a> {
     bytes: &'a [u8],
     at: usize,

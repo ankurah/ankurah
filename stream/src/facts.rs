@@ -1,6 +1,5 @@
 use crate::{
     record::EncodedComponent,
-    value,
     wire::{self, Limits},
     EntityId, Error,
 };
@@ -36,20 +35,16 @@ impl Facts {
         Limits { components: limits.components - self.components, properties: limits.properties - self.properties, ..limits }
     }
 
-    pub(crate) fn validate<B: AsRef<[u8]>>(&self, entry: bool, components: &[EncodedComponent<B>]) -> Result<(), Error> {
+    pub(crate) fn validate<B>(&self, entry: bool, components: &[EncodedComponent<B>]) -> Result<(), Error> {
         if entry {
             self.check_entry()?;
         }
-        let mut shared = BTreeMap::new();
         for component in components {
             if self.requirements.get(&component.id).is_some_and(|&required| component.must_understand != required) {
                 return Err(Error::Invalid("component requirement changed"));
             }
-            for (id, bytes) in &component.properties {
-                let bytes = bytes.as_ref();
-                if shared.insert(*id, bytes).is_some_and(|prior| prior != bytes)
-                    || self.kinds.get(id).is_some_and(|&kind| kind != value::property_kind(bytes))
-                {
+            for (id, value) in &component.properties {
+                if self.kinds.get(id).is_some_and(|&kind| kind != value.property_kind()) {
                     return Err(Error::ConflictingProperty(*id));
                 }
             }
@@ -57,15 +52,15 @@ impl Facts {
         Ok(())
     }
 
-    pub(crate) fn record<B: AsRef<[u8]>>(&mut self, entry: bool, components: &[EncodedComponent<B>]) {
+    pub(crate) fn record<B>(&mut self, entry: bool, components: &[EncodedComponent<B>]) {
         self.entry_point |= entry;
         self.writes += 1;
         self.components += components.len();
         for component in components {
             self.requirements.insert(component.id, component.must_understand);
             self.properties += component.properties.len();
-            for (id, bytes) in &component.properties {
-                self.kinds.insert(*id, value::property_kind(bytes.as_ref()));
+            for (id, value) in &component.properties {
+                self.kinds.insert(*id, value.property_kind());
             }
         }
     }

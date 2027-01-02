@@ -32,6 +32,37 @@ impl BaseComponent for Document {
         Ok(Self(Json::from_value(reader.read(&Self::descriptor().properties[0])?)?))
     }
 }
+#[test]
+fn custom_component_can_replace_a_field_and_read_it_twice() {
+    struct Twice(String);
+    impl BaseComponent for Twice {
+        fn descriptor() -> &'static ComponentStructDescriptor { Text::descriptor() }
+        fn write_properties(&self, writer: &mut dyn PropertyWriter) -> Result<(), PropertyError> {
+            let property = &Self::descriptor().properties[0];
+            writer.write(property, Some(Value::String("first".into())))?;
+            writer.write(property, self.0.into_value()?)
+        }
+        fn read_properties(reader: &dyn PropertyReader) -> Result<Self, PropertyError> {
+            let property = &Self::descriptor().properties[0];
+            let first = reader.read(property)?;
+            let second = reader.read(property)?;
+            assert_eq!(first, second);
+            Ok(Self(String::from_value(second)?))
+        }
+    }
+    block_on(async {
+        let writer = Writer::new(Vec::new());
+        writer.set_id(ankurah_stream::StreamId::random()).await.unwrap();
+        writer.insert(Twice("last".into())).await.unwrap();
+        let bytes = writer.finish().await.unwrap();
+        let mut list = ankurah_stream::ListReader::unsigned(bytes.as_slice(), Default::default());
+        let view = list.next().await.unwrap().unwrap();
+        assert_eq!(view.get::<Twice>().unwrap().0, "last");
+        assert_eq!(view.into_components::<Twice>().unwrap().0, "last");
+        assert!(list.next().await.unwrap().is_none());
+    });
+}
+
 async fn roundtrip(value: serde_json::Value) -> serde_json::Value {
     let stream = Writer::in_memory(&key(1));
     stream.insert_entry_point(Document(Json(value))).await.unwrap();

@@ -5,6 +5,9 @@ use proto::{
     Attested, DeltaContent, EntityDelta, Event, EventFragment, GetResult, NodeResponse, NodeResponseBody as Body, RequestId, StateFragment,
 };
 
+use serde_bytes::{ByteBuf, Bytes};
+use std::collections::BTreeMap;
+
 pub enum LookupReply {
     Entity(GetResult),
     Event(Option<Attested<Event>>),
@@ -22,11 +25,23 @@ impl Change {
     }
 }
 
+// Bincode encodes a byte slice and a sequence of u8 identically. Ask Serde
+// to copy each backend buffer as a block instead of visiting every byte.
+fn encode_buffers(state: &proto::StateBuffers) -> Result<Vec<u8>> {
+    let buffers: BTreeMap<_, _> = state.iter().map(|(key, bytes)| (key, Bytes::new(bytes))).collect();
+    encode(&buffers)
+}
+
+fn decode_buffers(field: &[u8]) -> Result<proto::StateBuffers> {
+    let buffers: BTreeMap<String, ByteBuf> = decode(field)?;
+    Ok(proto::StateBuffers(buffers.into_iter().map(|(key, bytes)| (key, bytes.into_vec())).collect()))
+}
+
 impl Snapshot {
     pub(super) fn from_state(entity: EntityId, state: StateFragment) -> Result<Self> {
         Ok(Self {
             entity,
-            buffers: encode(&state.state.state_buffers)?,
+            buffers: encode_buffers(&state.state.state_buffers)?,
             memberships: encode(&state.state.memberships)?,
             head: encode(&state.state.head)?,
             attestations: encode(&state.attestations)?,
@@ -36,7 +51,7 @@ impl Snapshot {
     pub(super) fn state(self) -> Result<StateFragment> {
         Ok(StateFragment {
             state: proto::State {
-                state_buffers: decode(&self.buffers)?,
+                state_buffers: decode_buffers(&self.buffers)?,
                 memberships: decode(&self.memberships)?,
                 head: decode(&self.head)?,
             },
@@ -178,15 +193,12 @@ impl Records {
     }
 }
 
-// Drop the view after extracting owned fields and before decoding large nested
-// values. Otherwise both representations survive the entire conversion.
 fn result(view: EntityView) -> Result<GetResult> {
     if view.has::<Snapshot>()? {
-        let item: Snapshot = view.get()?;
-        drop(view);
+        let item: Snapshot = view.into_components()?;
         return Ok(GetResult::Found((item.entity, item.state()?).into()));
     }
-    let Unavailable { entity, denied } = view.get()?;
+    let Unavailable { entity, denied } = view.into_components()?;
     Ok(if denied { GetResult::AccessDenied(entity) } else { GetResult::NotFound(entity) })
 }
 
@@ -198,37 +210,40 @@ impl Incoming {
 
     pub(super) async fn read_delta(&mut self, view: EntityView) -> Result<EntityDelta> {
         if view.has::<Failure>()? {
-            let failure = view.get::<Failure>()?;
+            let failure = view.into_components::<Failure>()?;
             ensure!(failure.message == super::fetch::SelectionChanged.to_string(), "unexpected delta failure");
             return Err(super::fetch::SelectionChanged.into());
         }
         let delta = if view.has::<Bridge>()? {
-            let Bridge { entity, count } = view.get()?;
+            let Bridge { entity, count } = view.into_components()?;
             let start = self.reader.bytes_read();
             let mut events = Vec::new();
             for _ in 0..usize::try_from(count)? {
-                let event = self.collected(start).await?.ok_or_else(|| anyhow::anyhow!("incomplete bridge"))?.get::<Change>()?.event()?;
+                let event = self
+                    .collected(start)
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("incomplete bridge"))?
+                    .into_components::<Change>()?
+                    .event()?;
                 ensure!(event.payload.entity_id == entity, "bridge names another entity");
                 events.push(event.into());
             }
             EntityDelta { entity_id: entity, content: DeltaContent::EventBridge { events } }
         } else if view.has::<Proof>()? {
-            let (item, proof): (Snapshot, Proof) = view.get()?;
-            drop(view);
+            let (item, proof): (Snapshot, Proof) = view.into_components()?;
             EntityDelta {
                 entity_id: item.entity,
                 content: DeltaContent::StateAndRelation { state: item.state()?, relation: decode(&proof.assertion)? },
             }
         } else {
-            let item: Snapshot = view.get()?;
-            drop(view);
+            let item: Snapshot = view.into_components()?;
             EntityDelta { entity_id: item.entity, content: DeltaContent::StateSnapshot { state: item.state()? } }
         };
         Ok(delta)
     }
 
     async fn header(&mut self, peer: EntityId, local: EntityId, request: &RequestId) -> Result<String> {
-        let Reply { from, to, id, method } = self.required().await?.get()?;
+        let Reply { from, to, id, method } = self.required().await?.into_components()?;
         ensure!((from, to) == (peer, local) && decode::<RequestId>(&id)? == *request, "unexpected reply");
         Ok(method)
     }
@@ -237,7 +252,7 @@ impl Incoming {
     pub async fn begin_fetch(&mut self, peer: EntityId, local: EntityId, request: &RequestId) -> Result<Option<String>> {
         match self.header(peer, local, request).await?.as_str() {
             "fetch" => Ok(None),
-            "error" => Ok(Some(self.required().await?.get::<Failure>()?.message)),
+            "error" => Ok(Some(self.required().await?.into_components::<Failure>()?.message)),
             _ => bail!("unexpected fetch reply"),
         }
     }
@@ -246,21 +261,19 @@ impl Incoming {
     pub async fn lookup_reply(&mut self, peer: EntityId, local: EntityId) -> Result<Option<(RequestId, Result<LookupReply, String>)>> {
         let Some(view) = self.reader.next().await? else { return Ok(None) };
         let (header, result) = if view.has::<Snapshot>()? {
-            let (header, item): (Reply, Snapshot) = view.get()?;
-            drop(view);
+            let (header, item): (Reply, Snapshot) = view.into_components()?;
             (header, Ok(LookupReply::Entity(GetResult::Found((item.entity, item.state()?).into()))))
         } else if view.has::<Change>()? {
-            let (header, item): (Reply, Change) = view.get()?;
-            drop(view);
+            let (header, item): (Reply, Change) = view.into_components()?;
             (header, Ok(LookupReply::Event(Some(item.event()?))))
         } else if view.has::<Failure>()? {
-            let (header, failure): (Reply, Failure) = view.get()?;
+            let (header, failure): (Reply, Failure) = view.into_components()?;
             (header, Err(failure.message))
         } else if view.has::<Unavailable>()? {
-            let (header, Unavailable { entity, denied }): (Reply, Unavailable) = view.get()?;
+            let (header, Unavailable { entity, denied }): (Reply, Unavailable) = view.into_components()?;
             (header, Ok(LookupReply::Entity(if denied { GetResult::AccessDenied(entity) } else { GetResult::NotFound(entity) })))
         } else {
-            let header: Reply = view.get()?;
+            let header: Reply = view.into_components()?;
             (header, Ok(LookupReply::Event(None)))
         };
         let method = if matches!(result, Ok(LookupReply::Event(None))) { "event-unavailable" } else { "lookup" };
@@ -274,14 +287,14 @@ impl Incoming {
         let method = self.header(peer, local, request).await?;
         let terminal = match method.as_str() {
             "get" => return Ok(Replies::Get(self.items(result))),
-            "events" => return Ok(Replies::GetEvents(self.items(|view| view.get::<Change>()?.event()))),
-            "committed" => Replies::Committed(decode(&self.required().await?.get::<Transaction>()?.id)?),
+            "events" => return Ok(Replies::GetEvents(self.items(|view| view.into_components::<Change>()?.event()))),
+            "committed" => Replies::Committed(decode(&self.required().await?.into_components::<Transaction>()?.id)?),
             "subscribed" => {
-                let sub = self.required().await?.get::<Subscribed>()?;
+                let sub = self.required().await?.into_components::<Subscribed>()?;
                 return Ok(Replies::Subscribed(decode(&sub.query)?, self.deltas()));
             }
             "fetch" => return Ok(Replies::Fetch(self.deltas())),
-            "error" => Replies::Error(self.required().await?.get::<Failure>()?.message),
+            "error" => Replies::Error(self.required().await?.into_components::<Failure>()?.message),
             _ => bail!("unexpected reply method"),
         };
         self.finish().await?;

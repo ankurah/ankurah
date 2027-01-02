@@ -194,8 +194,11 @@ An `Artist` you already materialized keeps its earlier values.
 
 Components on the same entity share a value for each property ID. A later
 write through any of those components updates all of them. Within one call,
-each component can appear once and shared values must agree. An optional field
-set to `None` leaves any previous value in place. There is no clear operation.
+each component can appear once. When several components supply the same
+property, the last value in tuple order wins. For example, if `Artist.name`
+and `Credit.name` share a property ID, writing `(Artist { name: "A".into() },
+Credit { name: "B".into() })` sets both to `"B"`. An optional field set to
+`None` leaves the previous value in place. There is no clear operation.
 
 A reference getter like `album.artist()?` captures the current target.
 If the sender changes the artist, call the getter again for the new target.
@@ -362,6 +365,13 @@ For an ordered list of independent records, set a stream ID and use
 without a graph, transcript hash or checkpoint queue. It accepts consecutive
 anonymous slots and an optional entry flag on the first insertion. A caller
 can discard each view after use. Read through `None` to check completion.
+
+When you only need one typed result from a list item, call
+`view.into_components::<Artist>()?` or
+`view.into_components::<(Artist, Credit)>()?`. This consumes the view and
+lets derived components take ownership of strings and byte vectors. For a
+shared field, earlier components get copies and the last one takes the
+original. Use `view.get::<Artist>()?` to keep reading the same view.
 
 ## Signing a stream
 

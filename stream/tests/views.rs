@@ -316,6 +316,29 @@ struct Credit {
 }
 
 #[tokio::test]
+async fn consuming_a_tuple_moves_the_shared_allocation_to_its_last_reader() -> Result<(), Box<dyn std::error::Error>> {
+    use ankurah_stream::{Limits, ListReader, StreamId, Value};
+    let writer = Writer::new(Vec::new());
+    writer.set_id(StreamId::random()).await?;
+    writer.insert((Artist { name: "first".into() }, Credit { name: "last".into() })).await?;
+    writer.insert((Artist { name: "other".into() }, Embargo { until: 42 })).await?;
+    let bytes = writer.finish().await?;
+    let mut reader = ListReader::unsigned(bytes.as_slice(), Limits::default());
+    let view = reader.next().await?.unwrap();
+    let Some(Value::String(original)) = view.properties().values().next() else { panic!("missing name") };
+    let allocation = original.as_ptr();
+    let (artist, credit, repeated): (Artist, Credit, Artist) = view.into_components()?;
+    assert_eq!(artist.name, "last");
+    assert_eq!(credit.name, artist.name);
+    assert_eq!(repeated.name, artist.name);
+    assert_eq!(repeated.name.as_ptr(), allocation);
+    let protected = reader.next().await?.unwrap();
+    assert!(matches!(protected.into_components::<Artist>(), Err(Error::NotUnderstood(_))));
+    assert!(reader.next().await?.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn copying_a_view_uses_its_current_component_and_a_fresh_anonymous_slot() -> Result<(), Box<dyn std::error::Error>> {
     let source = Writer::in_memory(&signer());
     let artist = source.insert(Artist { name: "Draft".into() }).await?;

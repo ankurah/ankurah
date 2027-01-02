@@ -32,14 +32,13 @@ fn additive_graph_preserves_cycles_shared_targets_and_typed_reads() {
 }
 
 #[test]
-fn conflicts_duplicates_and_second_entry_point_are_rejected_without_output() {
+fn duplicate_components_and_second_entry_point_are_rejected_without_output() {
     block_on(async {
         let sink = Sink::new();
         let probe = sink.0.clone();
         let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
         let entity = stream.insert_entry_point((id(50), Text("first".into()))).await.unwrap();
         let before = probe.lock().unwrap().bytes.clone();
-        assert!(matches!(entity.add_components((Text("first".into()), Label("second".into()))).await, Err(Error::ConflictingProperty(_))));
         assert!(matches!(entity.add_components((Text("first".into()), Text("first".into()))).await, Err(Error::DuplicateComponent(_))));
         assert!(matches!(stream.insert_entry_point(()).await, Err(Error::Invalid(_))));
         assert_eq!(before, probe.lock().unwrap().bytes);
@@ -49,14 +48,64 @@ fn conflicts_duplicates_and_second_entry_point_are_rejected_without_output() {
 }
 
 #[test]
-fn conflicts_within_a_tuple_are_atomic() {
+fn shared_properties_use_the_last_supplied_value_and_keep_component_order() {
+    block_on(async {
+        let stream = Writer::in_memory(&key(1));
+        let entry = stream.insert_entry_point((Label("first".into()), Text("second".into()))).await.unwrap();
+        entry.add_components((Text("third".into()), Label("fourth".into()))).await.unwrap();
+        let bytes = stream.finish().await.unwrap();
+        let reader = Reader::new(bytes.as_slice());
+        let mut events = reader.events();
+        for (ids, winner) in [([id(2), id(1)], "second"), ([id(1), id(2)], "fourth")] {
+            let Some(ankurah_stream::Event::Write { components, .. }) = events.next().await.unwrap() else { panic!("expected write") };
+            assert_eq!(components.iter().map(|c| c.id).collect::<Vec<_>>(), ids);
+            for component in components {
+                assert_eq!(component.properties[&id(21)], ankurah_stream::Value::String(winner.into()));
+            }
+        }
+        let (graph, _) = Reader::new(bytes.as_slice()).read_all().await.unwrap();
+        let (Text(name), Label(label)) = graph.entry_point().unwrap().get::<(Text, Label)>().unwrap();
+        assert_eq!((name.as_str(), label.as_str()), ("fourth", "fourth"));
+    });
+}
+
+#[test]
+fn an_omitted_field_does_not_overwrite_an_earlier_value() {
+    block_on(async {
+        let writer = Writer::new(Vec::new());
+        writer.insert_entry_point((Durable(id(50)), OptionalTarget(None))).await.unwrap();
+        let bytes = writer.finish().await.unwrap();
+        let (graph, _) = Reader::unsigned(bytes.as_slice()).read_all().await.unwrap();
+        let (Durable(entity), OptionalTarget(link)) = graph.entry_point().unwrap().get::<(Durable, OptionalTarget)>().unwrap();
+        assert_eq!(entity, id(50));
+        assert_eq!(link.unwrap().id().unwrap(), entity);
+    });
+}
+
+#[test]
+fn frame_limit_counts_every_copy_of_the_winning_value() {
     block_on(async {
         let sink = Sink::new();
         let probe = sink.0.clone();
-        let stream = Writer::signed(sink, &key(1), SigningSchedule::OnFinish);
-        assert!(matches!(stream.insert_entry_point((Text("a".into()), Label("b".into()))).await, Err(Error::ConflictingProperty(_))));
+        let writer = Writer::new(sink).with_limits(Limits { frame_bytes: 100, ..Default::default() }).unwrap();
+        // The two original strings fit together. Two copies of the winner do not.
+        let result = writer.insert((Text("a".into()), Label("z".repeat(40)))).await;
+        assert!(matches!(result, Err(Error::Limit("frame bytes"))));
         assert!(probe.lock().unwrap().bytes.is_empty());
-        stream.insert_entry_point((Text("a".into()), Label("a".into()))).await.unwrap();
+        writer.insert((Label("z".repeat(100)), Text("a".into()))).await.unwrap();
+        writer.finish().await.unwrap();
+    });
+}
+
+#[test]
+fn shared_fields_must_have_compatible_types_before_output() {
+    block_on(async {
+        let sink = Sink::new();
+        let probe = sink.0.clone();
+        let stream = Writer::new(sink);
+        assert!(matches!(stream.insert((Text("a".into()), WrongKind(true))).await, Err(Error::ConflictingProperty(_))));
+        assert!(probe.lock().unwrap().bytes.is_empty());
+        stream.insert(Text("valid".into())).await.unwrap();
         stream.finish().await.unwrap();
     });
 }
@@ -155,15 +204,18 @@ fn must_understand_and_missing_components_are_enforced() {
 }
 
 #[test]
-fn floats_compare_exact_bits_including_nan_and_signed_zero() {
+fn overwriting_a_float_preserves_the_winners_exact_bits() {
     block_on(async {
-        let stream = Writer::in_memory(&key(1));
-        let entity = stream.insert_entry_point(Float(-0.0)).await.unwrap();
-        assert!(matches!(entity.add_components((Float(-0.0), OtherFloat(0.0))).await, Err(Error::ConflictingProperty(_))));
-        entity.add_components((OtherFloat(-0.0),)).await.unwrap();
-        let nan = f64::from_bits(0x7ff8_0000_0000_0012);
-        stream.insert((Float(nan), OtherFloat(nan))).await.unwrap();
-        stream.finish().await.unwrap();
+        for winner in [0.0, -0.0, f64::from_bits(0x7ff8_0000_0000_0012)] {
+            let stream = Writer::in_memory(&key(1));
+            let entry = stream.insert_entry_point(Float(1.0)).await.unwrap();
+            entry.add_components((OtherFloat(-winner), Float(winner))).await.unwrap();
+            let bytes = stream.finish().await.unwrap();
+            let (graph, _) = Reader::new(bytes.as_slice()).read_all().await.unwrap();
+            let (Float(a), OtherFloat(b)) = graph.entry_point().unwrap().get::<(Float, OtherFloat)>().unwrap();
+            assert_eq!(a.to_bits(), winner.to_bits());
+            assert_eq!(b.to_bits(), winner.to_bits());
+        }
     });
 }
 

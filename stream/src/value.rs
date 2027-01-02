@@ -1,80 +1,98 @@
 use crate::{target::SlotScope, wire::Input, Error};
 use ankurah_core_types::{EntityId, RefTarget, Value};
+use std::sync::Arc;
 
 const ENTITY: u8 = 6;
 const SLOT: u8 = 10;
 
-// The same reference property can point to a named or anonymous entity.
-pub(crate) fn property_kind(encoded: &[u8]) -> u8 {
-    match encoded[0] {
-        SLOT => ENTITY,
-        kind => kind,
+/// Keep the tag separate so an owned binary or string can move directly
+/// into the encoder without making room for a prefix in its allocation.
+#[derive(Clone)]
+pub(crate) struct Encoded<B> {
+    pub tag: u8,
+    pub body: B,
+}
+
+impl<B> Encoded<B> {
+    // The same reference property can point to a named or anonymous entity.
+    pub fn property_kind(&self) -> u8 {
+        match self.tag {
+            SLOT => ENTITY,
+            kind => kind,
+        }
     }
 }
 
-/// Float facts compare their exact IEEE bits, including NaN payloads and signed zero.
-pub(crate) fn encode(value: &Value, scope: SlotScope, entities: usize) -> Result<Vec<u8>, Error> {
-    let mut out = Vec::new();
-    match value {
+/// All fixed-width values, including a full entity ID, fit inline.
+/// A variable-size buffer gains shared ownership only if a sibling uses it.
+#[derive(Clone)]
+pub(crate) enum Body {
+    Fixed { bytes: [u8; 32], len: usize },
+    Buffer(Vec<u8>),
+    Shared(Arc<Vec<u8>>),
+}
+
+impl Body {
+    fn fixed<const N: usize>(input: [u8; N]) -> Self {
+        let mut bytes = [0; 32];
+        bytes[..N].copy_from_slice(&input);
+        Self::Fixed { bytes, len: N }
+    }
+}
+
+impl AsRef<[u8]> for Body {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Fixed { bytes, len } => &bytes[..*len],
+            Self::Buffer(bytes) => bytes,
+            Self::Shared(bytes) => bytes,
+        }
+    }
+}
+
+impl Encoded<Body> {
+    pub fn share(&mut self) -> Self {
+        if let Body::Buffer(bytes) = &mut self.body {
+            self.body = Body::Shared(Arc::new(std::mem::take(bytes)));
+        }
+        self.clone()
+    }
+}
+
+/// Float facts preserve exact IEEE bits, including NaN payloads and signed zero.
+pub(crate) fn encode(value: Value, scope: SlotScope, entities: usize) -> Result<Encoded<Body>, Error> {
+    let (tag, body) = match value {
         Value::LocalRef { scope: local, index } => {
-            scope.check(RefTarget::Local { scope: *local, index: *index })?;
-            slot(&mut out, *index, entities)?;
+            scope.check(RefTarget::Local { scope: local, index })?;
+            slot(index, entities)?
         }
         Value::StreamRef { id, index } => {
-            scope.check(RefTarget::IdentifiedStream { id: *id, index: *index })?;
-            slot(&mut out, *index, entities)?;
+            scope.check(RefTarget::IdentifiedStream { id, index })?;
+            slot(index, entities)?
         }
-        Value::I16(n) => {
-            out.push(0);
-            out.extend_from_slice(&n.to_be_bytes());
-        }
-        Value::I32(n) => {
-            out.push(1);
-            out.extend_from_slice(&n.to_be_bytes());
-        }
-        Value::I64(n) => {
-            out.push(2);
-            out.extend_from_slice(&n.to_be_bytes());
-        }
-        Value::F64(n) => {
-            out.push(3);
-            out.extend_from_slice(&n.to_bits().to_be_bytes());
-        }
-        Value::Bool(n) => {
-            out.push(4);
-            out.push(u8::from(*n));
-        }
-        Value::String(s) => {
-            out.push(5);
-            out.extend_from_slice(s.as_bytes());
-        }
-        Value::Ref(id) => {
-            out.push(ENTITY);
-            out.extend_from_slice(&id.to_bytes());
-        }
-        Value::Object(bytes) => {
-            out.push(7);
-            out.extend_from_slice(bytes);
-        }
-        Value::Binary(bytes) => {
-            out.push(8);
-            out.extend_from_slice(bytes);
-        }
+        Value::I16(n) => (0, Body::fixed(n.to_be_bytes())),
+        Value::I32(n) => (1, Body::fixed(n.to_be_bytes())),
+        Value::I64(n) => (2, Body::fixed(n.to_be_bytes())),
+        Value::F64(n) => (3, Body::fixed(n.to_bits().to_be_bytes())),
+        Value::Bool(n) => (4, Body::fixed([u8::from(n)])),
+        Value::String(s) => (5, Body::Buffer(s.into_bytes())),
+        Value::Ref(id) => (ENTITY, Body::fixed(id.to_bytes())),
+        Value::Object(bytes) => (7, Body::Buffer(bytes)),
+        Value::Binary(bytes) => (8, Body::Buffer(bytes)),
         Value::Json(json) => {
-            out.push(9);
-            json_bytes(json, &mut out, 0)?;
+            let mut body = Vec::new();
+            json_bytes(&json, &mut body, 0)?;
+            (9, Body::Buffer(body))
         }
-    }
-    Ok(out)
+    };
+    Ok(Encoded { tag, body })
 }
 
-fn slot(out: &mut Vec<u8>, index: u32, entities: usize) -> Result<(), Error> {
+fn slot(index: u32, entities: usize) -> Result<(u8, Body), Error> {
     if index as usize >= entities {
         return Err(Error::MissingEntity);
     }
-    out.push(SLOT);
-    out.extend_from_slice(&index.to_be_bytes());
-    Ok(())
+    Ok((SLOT, Body::fixed(index.to_be_bytes())))
 }
 
 fn json_bytes(value: &serde_json::Value, out: &mut Vec<u8>, depth: usize) -> Result<(), Error> {
@@ -162,9 +180,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn binary_buffers_keep_their_allocation_even_when_shared() {
+        let bytes = vec![42; 8192];
+        let source = bytes.as_ptr();
+        let mut encoded = encode(Value::Binary(bytes), SlotScope::default(), 0).unwrap();
+        assert_eq!(encoded.body.as_ref().as_ptr(), source);
+        let sibling = encoded.share();
+        assert_eq!(sibling.body.as_ref().as_ptr(), source);
+        assert_eq!(encoded.body.as_ref().as_ptr(), source);
+    }
+
+    #[test]
     fn canonical_numbers_do_not_depend_on_serde_json_features() {
         let value = serde_json::from_str("[1.2300,1e-8,1.000,-0.0,-9223372036854775808,18446744073709551615]").unwrap();
-        let bytes = encode(&Value::Json(value), SlotScope::default(), 0).unwrap();
+        let encoded = encode(Value::Json(value), SlotScope::default(), 0).unwrap();
+        let bytes = [&[encoded.tag][..], encoded.body.as_ref()].concat();
         assert_eq!(bytes, b"\x09[1.23,1e-8,1.0,-0.0,-9223372036854775808,18446744073709551615]");
         decode(&bytes, SlotScope::default(), 0).unwrap();
     }

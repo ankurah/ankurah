@@ -191,7 +191,8 @@ impl<S: AsyncWrite + Unpin> Writer<S> {
     /// Pass `(id, components)` to give it an entity ID, or borrow a view to
     /// copy its current component and preserve its ID, if any. A borrowed
     /// tuple of Core views copies multiple components of the same entity.
-    /// Writing an existing ID supplies fields for the same entity.
+    /// Writing an existing ID supplies fields for the same entity. For a
+    /// shared property, the last supplied value in tuple order wins.
     ///
     /// References to anonymous entities in a different stream must be
     /// replaced with references to their new targets before insertion.
@@ -287,7 +288,7 @@ impl<S: AsyncWrite + Unpin> StreamEntity<WriteAccess<S>> {
     ///
     /// Each supplied value replaces the previous value for that property across
     /// all components. An omitted optional field leaves its value unchanged.
-    /// Components in the same call must agree on shared values.
+    /// For a shared property, the last supplied value in tuple order wins.
     pub async fn add_components<C: ComponentTuple>(&self, components: impl IntoComponentTuple<C>) -> Result<(), Error> {
         let input = Insert { id: None, components: components.into_tuple() };
         self.access.shared.write(input, false, Some(self.target), None).await?;
@@ -322,12 +323,12 @@ impl<S: AsyncWrite + Unpin> Shared<S> {
         // for an arbitrary time while the peer is still reading this record.
         let components = component::written(components)?;
         state.facts.check_write(&state.limits)?;
-        let (encoded, component_bytes) =
+        let (mut encoded, component_bytes) =
             EncodedComponent::encode_all(components, state.scope, state.next_slot, &state.facts.remaining(state.limits))?;
         state.facts.validate(entry, &encoded)?;
         let mut prefix = encode_target(target);
         prefix.push(u8::from(entry));
-        let write = state.dictionary.prepare_write(&prefix, &encoded, component_bytes, &state.limits)?;
+        let write = state.dictionary.prepare_write(&prefix, &mut encoded, component_bytes, &state.limits)?;
         let mut operation = state.write_update(&self.lifecycle, write.frames, window).await?;
         state.dictionary.commit(write.definitions);
         if named.is_none() {

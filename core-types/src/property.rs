@@ -61,6 +61,9 @@ pub trait Property: Sized {
     /// Encode the field for storage or transport.
     #[allow(clippy::wrong_self_convention)] // Preserve the existing borrowed conversion contract.
     fn into_value(&self) -> Result<Option<Value>, PropertyError>;
+    /// Transfer a field from a consumed component. This may leave the field
+    /// empty, as it does for strings and byte vectors.
+    fn take_value(&mut self) -> Result<Option<Value>, PropertyError> { self.into_value() }
     /// Decode a stored or transported field.
     fn from_value(value: Option<Value>) -> Result<Self, PropertyError>;
 }
@@ -70,6 +73,12 @@ impl<T: Property> Property for Option<T> {
     fn into_value(&self) -> Result<Option<Value>, PropertyError> {
         match self {
             Some(value) => value.into_value(),
+            None => Ok(None),
+        }
+    }
+    fn take_value(&mut self) -> Result<Option<Value>, PropertyError> {
+        match self {
+            Some(value) => value.take_value(),
             None => Ok(None),
         }
     }
@@ -83,10 +92,11 @@ impl<T: Property> Property for Option<T> {
 }
 
 macro_rules! impl_property {
-    ($ty:ty => $variant:ident, $value_type:literal) => {
+    ($ty:ty => $variant:ident, $value_type:literal $(, $take:ident)?) => {
         impl Property for $ty {
             const VALUE_TYPE: &'static str = $value_type;
             fn into_value(&self) -> Result<Option<Value>, PropertyError> { Ok(Some(Value::$variant(self.clone()))) }
+            $(fn $take(&mut self) -> Result<Option<Value>, PropertyError> { Ok(Some(Value::$variant(std::mem::take(self)))) })?
             fn from_value(value: Option<Value>) -> Result<Self, PropertyError> {
                 match value {
                     Some(Value::$variant(value)) => Ok(value),
@@ -97,18 +107,19 @@ macro_rules! impl_property {
         }
     };
 }
-impl_property!(String => String, "string");
+impl_property!(String => String, "string", take_value);
 impl_property!(i16 => I16, "i16");
 impl_property!(i32 => I32, "i32");
 impl_property!(i64 => I64, "i64");
 impl_property!(f64 => F64, "f64");
 impl_property!(bool => Bool, "bool");
 impl_property!(EntityId => Ref, "entityid");
-impl_property!(Vec<u8> => Binary, "binary");
+impl_property!(Vec<u8> => Binary, "binary", take_value);
 
 impl<'a> Property for std::borrow::Cow<'a, str> {
     const VALUE_TYPE: &'static str = "string";
     fn into_value(&self) -> Result<Option<Value>, PropertyError> { Ok(Some(Value::String(self.to_string()))) }
+    fn take_value(&mut self) -> Result<Option<Value>, PropertyError> { Ok(Some(Value::String(std::mem::take(self).into_owned()))) }
     fn from_value(value: Option<Value>) -> Result<Self, PropertyError> { String::from_value(value).map(Self::Owned) }
 }
 

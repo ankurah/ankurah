@@ -6,12 +6,20 @@ use std::cmp::Ordering;
 /// Read and write a component's properties and inspect its descriptor.
 /// Every derived component implements this trait, even when neither kind of view is enabled.
 pub trait BaseComponent: Sized {
-    /// The descriptor shared by Core and streams.
+    /// The descriptor shared by Core and streams. Declare every property the
+    /// component reads so an owning reader can retain fields needed later.
     fn descriptor() -> &'static ComponentStructDescriptor;
     /// Contribute the component's flat properties to a destination.
     fn write_properties(&self, writer: &mut dyn PropertyWriter) -> Result<(), PropertyError>;
     /// Reconstruct the component from its declared properties.
     fn read_properties(reader: &dyn PropertyReader) -> Result<Self, PropertyError>;
+
+    /// Consume a component, allowing its fields to move into the writer.
+    fn into_properties(self, writer: &mut dyn PropertyWriter) -> Result<(), PropertyError> { self.write_properties(writer) }
+
+    /// Read a component from a disposable source. Custom implementations that
+    /// read a field more than once can keep using the ordinary reader.
+    fn take_properties(reader: &mut dyn PropertyReader) -> Result<Self, PropertyError> { Self::read_properties(reader) }
 }
 
 /// One component or a tuple of components on the same entity.
@@ -144,4 +152,6 @@ pub trait PropertyWriter {
 pub trait PropertyReader {
     /// Find a field by its declaration, preserving graph-local reference targets.
     fn read(&self, property: &StructProperty) -> Result<Option<Value>, PropertyError>;
+    /// Read a field for the last time in this component. The reader may transfer ownership.
+    fn take(&mut self, property: &StructProperty) -> Result<Option<Value>, PropertyError> { self.read(property) }
 }

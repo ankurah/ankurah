@@ -2,6 +2,82 @@ use super::*;
 use record::Identity;
 
 #[test]
+fn snapshot_buffers_use_the_existing_bincode_layout_and_reject_invalid_lengths() -> Result<()> {
+    for buffers in
+        [proto::StateBuffers::default(), proto::StateBuffers([("first".into(), vec![]), ("β".into(), (0..=255).collect())].into())]
+    {
+        let expected = encode(&buffers)?;
+        let state = proto::State { state_buffers: buffers, ..Default::default() };
+        let snapshot = || {
+            record::Snapshot::from_state(
+                EntityId::random(),
+                proto::StateFragment { state: state.clone(), attestations: Default::default() },
+            )
+        };
+        assert_eq!(snapshot()?.buffers, expected);
+        assert_eq!(snapshot()?.state()?.state, state);
+        let mut invalid = snapshot()?;
+        invalid.buffers.push(1);
+        assert!(invalid.state().is_err());
+        let mut invalid = snapshot()?;
+        invalid.buffers.pop();
+        assert!(invalid.state().is_err());
+        let mut invalid = snapshot()?;
+        invalid.buffers = [1u64, 0, u64::MAX].into_iter().flat_map(u64::to_le_bytes).collect();
+        assert!(invalid.state().is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn snapshot_bytes_move_into_and_out_of_the_property_set() -> Result<()> {
+    use ankurah_stream::{
+        types::{PropertyError, PropertyWriter, StructProperty},
+        BaseComponent, Value,
+    };
+    use record::Snapshot;
+    #[derive(Default)]
+    struct Capture(Option<Vec<u8>>);
+    impl PropertyWriter for Capture {
+        fn write(&mut self, field: &StructProperty, value: Option<Value>) -> Result<(), PropertyError> {
+            if field.field == "buffers" {
+                let Some(Value::Binary(bytes)) = value else { panic!("expected snapshot bytes") };
+                self.0 = Some(bytes);
+            }
+            Ok(())
+        }
+    }
+
+    let bytes = vec![42; 160 * 1024];
+    let original = bytes.as_ptr();
+    let snapshot = |buffers| Snapshot { entity: EntityId::random(), buffers, memberships: vec![], head: vec![], attestations: vec![] };
+    let mut capture = Capture::default();
+    snapshot(bytes).into_properties(&mut capture)?;
+    let bytes = capture.0.unwrap();
+    assert_eq!(bytes.as_ptr(), original);
+
+    let writer = Writer::new(Vec::new());
+    writer.set_id(StreamId::random()).await?;
+    writer.insert(snapshot(bytes)).await?;
+    let stream = writer.finish().await?;
+    let mut reader = ListReader::unsigned(stream.as_slice(), limits());
+    let view = reader.next().await?.unwrap();
+    let received = view
+        .properties()
+        .values()
+        .find_map(|v| match v {
+            Value::Binary(bytes) if !bytes.is_empty() => Some(bytes.as_ptr()),
+            _ => None,
+        })
+        .unwrap();
+    let owned: Snapshot = view.into_components()?;
+    assert_eq!(owned.buffers.as_ptr(), received);
+    assert_eq!(owned.buffers, vec![42; 160 * 1024]);
+    assert!(reader.next().await?.is_none());
+    Ok(())
+}
+
+#[test]
 fn numbered_streams_bind_both_registrations_keys_direction_and_number() {
     let a = SigningKey::from_bytes(&[1; 32]).verifying_key();
     let b = SigningKey::from_bytes(&[2; 32]).verifying_key();

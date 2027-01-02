@@ -54,21 +54,23 @@ impl<C: BaseComponent> IntoComponentTuple<(C,)> for C {
 pub(crate) mod sealed {
     use super::*;
     pub trait Sealed: ComponentSet<Tuple = Self> {
-        fn collect(&self, out: &mut Vec<ComponentData>) -> Result<(), Error>;
+        fn collect(self, out: &mut Vec<ComponentData>) -> Result<(), Error>;
         fn names(out: &mut Vec<EntityId>) -> Result<(), Error>;
         fn read(entity: &EntityView) -> Result<Self, Error>;
+        fn take(entity: &mut EntityView) -> Result<Self, Error>;
     }
 }
 impl sealed::Sealed for () {
-    fn collect(&self, _: &mut Vec<ComponentData>) -> Result<(), Error> { Ok(()) }
+    fn collect(self, _: &mut Vec<ComponentData>) -> Result<(), Error> { Ok(()) }
     fn names(_: &mut Vec<EntityId>) -> Result<(), Error> { Ok(()) }
     fn read(_: &EntityView) -> Result<Self, Error> { Ok(()) }
+    fn take(_: &mut EntityView) -> Result<Self, Error> { Ok(()) }
 }
 macro_rules! tuples {
     ($($name:ident),+) => {
         impl<$($name: BaseComponent),+> sealed::Sealed for ($($name,)+) {
             #[allow(non_snake_case)]
-            fn collect(&self, out: &mut Vec<ComponentData>) -> Result<(), Error> {
+            fn collect(self, out: &mut Vec<ComponentData>) -> Result<(), Error> {
                 let ($($name,)+) = self;
                 $(out.push(collect($name)?);)+
                 Ok(())
@@ -76,6 +78,13 @@ macro_rules! tuples {
             fn names(out: &mut Vec<EntityId>) -> Result<(), Error> { $(out.push(component_id($name::descriptor())?);)+ Ok(()) }
             fn read(entity: &EntityView) -> Result<Self, Error> {
                 Ok(($(read_component::<$name>(entity)?,)+))
+            }
+            fn take(entity: &mut EntityView) -> Result<Self, Error> {
+                let mut remaining = &[$($name::descriptor(),)+][..];
+                Ok(($({
+                    remaining = &remaining[1..];
+                    take_component::<$name>(entity, remaining)?
+                },)+))
             }
         }
     };
@@ -96,9 +105,11 @@ tuples!(A, B, C, D, E, F, G, H, I, J, K, L);
 pub(crate) fn written<C: ComponentTuple>(components: C) -> Result<Vec<ComponentData>, Error> {
     let mut out = Vec::new();
     components.collect(&mut out)?;
-    out.sort_unstable_by_key(|c| c.id);
-    if let Some(pair) = out.windows(2).find(|pair| pair[0].id == pair[1].id) {
-        return Err(Error::DuplicateComponent(pair[0].id));
+    // A tuple contains at most twelve components. Preserve argument order.
+    for (i, component) in out.iter().enumerate() {
+        if out[..i].iter().any(|prior| prior.id == component.id) {
+            return Err(Error::DuplicateComponent(component.id));
+        }
     }
     Ok(out)
 }
@@ -113,11 +124,11 @@ fn property_id(property: &StructProperty) -> Result<EntityId, Error> {
     }
 }
 
-fn collect<C: BaseComponent>(component: &C) -> Result<ComponentData, Error> {
+fn collect<C: BaseComponent>(component: C) -> Result<ComponentData, Error> {
     let descriptor = C::descriptor();
     let id = component_id(descriptor)?;
-    let mut collector = Collector { descriptor, seen: BTreeSet::new(), properties: BTreeMap::new(), error: None };
-    let result = component.write_properties(&mut collector);
+    let mut collector = Collector { descriptor, properties: BTreeMap::new(), error: None };
+    let result = component.into_properties(&mut collector);
     if let Some(error) = collector.error {
         return Err(error);
     }
@@ -132,7 +143,6 @@ fn collect<C: BaseComponent>(component: &C) -> Result<ComponentData, Error> {
 }
 struct Collector {
     descriptor: &'static ComponentStructDescriptor,
-    seen: BTreeSet<EntityId>,
     properties: BTreeMap<EntityId, Value>,
     error: Option<Error>,
 }
@@ -145,13 +155,13 @@ impl Collector {
             .find(|p| p.field == property.field && p.id == property.id && p.value_type == property.value_type)
             .ok_or(Error::Invalid("component wrote an undeclared property"))?;
         let id = property_id(declared)?;
-        if !self.seen.insert(id) {
-            return Err(Error::DuplicateProperty(id));
-        }
         if let Some(value) = value {
-            check_type(property, &value)?;
+            check_type(declared, &value)?;
+            if self.properties.get(&id).is_some_and(|old| old.value_type() != value.value_type()) {
+                return Err(Error::ConflictingProperty(id));
+            }
             self.properties.insert(id, value);
-        } else if !property.optional {
+        } else if !declared.optional {
             return Err(Error::Property(PropertyError::Missing));
         }
         Ok(())
@@ -178,30 +188,63 @@ fn check_type(property: &StructProperty, value: &Value) -> Result<(), PropertyEr
 }
 fn field_value(entity: &EntityView, property: &StructProperty, id: EntityId) -> Result<Option<Value>, PropertyError> {
     let value = entity.properties.get(&id);
+    check_field(property, value)?;
+    Ok(value.cloned())
+}
+fn check_field(property: &StructProperty, value: Option<&Value>) -> Result<(), PropertyError> {
     if let Some(value) = value {
         check_type(property, value)?;
     } else if !property.optional {
         return Err(PropertyError::Missing);
     }
-    Ok(value.cloned())
+    Ok(())
+}
+fn field_id(property: &StructProperty) -> Result<EntityId, PropertyError> {
+    property_id(property).map_err(|_| PropertyError::InvalidValue { value: property.name.to_owned(), ty: "property entity ID".to_owned() })
 }
 struct Fields<'a>(&'a EntityView);
 impl PropertyReader for Fields<'_> {
-    fn read(&self, property: &StructProperty) -> Result<Option<Value>, PropertyError> {
-        let id = property_id(property)
-            .map_err(|_| PropertyError::InvalidValue { value: property.name.to_owned(), ty: "property entity ID".to_owned() })?;
-        field_value(self.0, property, id)
+    fn read(&self, property: &StructProperty) -> Result<Option<Value>, PropertyError> { field_value(self.0, property, field_id(property)?) }
+}
+/// The last component using a property can take its allocation. Earlier
+/// readers still see the same value even when a tuple repeats a component.
+struct OwnedFields<'a> {
+    entity: &'a mut EntityView,
+    remaining: &'a [&'static ComponentStructDescriptor],
+}
+
+impl PropertyReader for OwnedFields<'_> {
+    fn read(&self, property: &StructProperty) -> Result<Option<Value>, PropertyError> { Fields(self.entity).read(property) }
+
+    fn take(&mut self, property: &StructProperty) -> Result<Option<Value>, PropertyError> {
+        if self.remaining.iter().any(|c| c.properties.iter().any(|p| p.id == property.id)) {
+            return self.read(property);
+        }
+        let value = self.entity.properties.remove(&field_id(property)?);
+        check_field(property, value.as_ref())?;
+        Ok(value)
     }
 }
+
+fn take_component<C: BaseComponent>(entity: &mut EntityView, remaining: &[&'static ComponentStructDescriptor]) -> Result<C, Error> {
+    if !entity.has::<C>()? {
+        return Err(Error::MissingComponent(component_id(C::descriptor())?));
+    }
+    Ok(C::take_properties(&mut OwnedFields { entity, remaining })?)
+}
+
+pub(crate) fn take<C: ComponentTuple>(mut entity: EntityView) -> Result<C, Error> {
+    require_understood::<C>(&entity)?;
+    C::take(&mut entity)
+}
+
 pub(crate) fn read_property<T: Property>(entity: &EntityView, property: &StructProperty) -> Result<T, Error> {
     let id = property_id(property)?;
     Ok(T::from_value(field_value(entity, property, id)?)?)
 }
 fn read_component<C: BaseComponent>(entity: &EntityView) -> Result<C, Error> {
-    let descriptor = C::descriptor();
-    let id = component_id(descriptor)?;
-    if !entity.components.contains_key(&id) {
-        return Err(Error::MissingComponent(id));
+    if !entity.has::<C>()? {
+        return Err(Error::MissingComponent(component_id(C::descriptor())?));
     }
     Ok(C::read_properties(&Fields(entity))?)
 }

@@ -64,7 +64,7 @@ impl UpdateWriter {
 impl UpdateStart {
     pub(super) fn read(first: EntityView, peer: EntityId, local: EntityId) -> Result<Self> {
         let root = first.identity().reference();
-        let Update { from, to, id } = first.get()?;
+        let Update { from, to, id } = first.into_components()?;
         ensure!((from, to) == (peer, local), "unexpected update address");
         Ok(Self { id: decode(&id)?, root, retained: 0 })
     }
@@ -73,17 +73,15 @@ impl UpdateStart {
         let start = incoming.reader.bytes_read();
         let view = incoming.required().await?;
         if view.has::<UpdateEnd>()? {
-            ensure!(view.get::<UpdateEnd>()?.update == self.root, "ending names another update");
+            ensure!(view.into_components::<UpdateEnd>()?.update == self.root, "ending names another update");
             return Ok(None);
         }
         let (member, snapshot) = if view.has::<Snapshot>()? {
-            let (member, snapshot): (UpdateMember, Snapshot) = view.get()?;
-            drop(view);
+            let (member, snapshot): (UpdateMember, Snapshot) = view.into_components()?;
             ensure!(member.entity == snapshot.entity, "update state names another entity");
             (member, Some(snapshot.state()?))
         } else {
-            let member = view.get::<UpdateMember>()?;
-            drop(view);
+            let member = view.into_components::<UpdateMember>()?;
             (member, None)
         };
         let UpdateMember { update, entity, count, relevance } = member;
@@ -91,7 +89,12 @@ impl UpdateStart {
         let event_start = incoming.reader.bytes_read();
         let mut events = Vec::new();
         for _ in 0..usize::try_from(count)? {
-            let event = incoming.collected(start).await?.ok_or_else(|| anyhow::anyhow!("incomplete update"))?.get::<Change>()?.event()?;
+            let event = incoming
+                .collected(start)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("incomplete update"))?
+                .into_components::<Change>()?
+                .event()?;
             ensure!(event.payload.entity_id == entity, "update event names another entity");
             events.push(event.into());
         }
@@ -114,10 +117,10 @@ impl Incoming {
     pub async fn next_receipt(&mut self, peer: EntityId, local: EntityId) -> Result<Option<(UpdateId, Option<String>)>> {
         let Some(view) = self.reader.next().await? else { return Ok(None) };
         let (header, error) = if view.has::<Failure>()? {
-            let (header, failure): (Update, Failure) = view.get()?;
+            let (header, failure): (Update, Failure) = view.into_components()?;
             (header, Some(failure.message))
         } else {
-            (view.get::<Update>()?, None)
+            (view.into_components::<Update>()?, None)
         };
         ensure!((header.from, header.to) == (peer, local), "unexpected update receipt address");
         Ok(Some((decode(&header.id)?, error)))

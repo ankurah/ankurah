@@ -41,7 +41,10 @@ must-understand flag u8, property count u32, and properties. Each property is it
 dictionary index u32 followed by `value_length: u32` and value bytes. Flags are
 exactly zero or one. Each component ID may occur once per record and each
 property ID once per component. All occurrences of a shared property in one
-record must have identical canonical value bytes.
+record must have identical canonical value bytes. The Rust writer preserves
+component argument order and repeats the last supplied value at every
+occurrence. Omitted properties do not participate. Receivers reject
+conflicting bytes within a record.
 
 Every supplied property replaces the current value for that property across
 the entity. Omitted fields retain their resident values. If the reader has

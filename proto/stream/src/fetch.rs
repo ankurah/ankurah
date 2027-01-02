@@ -90,7 +90,7 @@ impl FetchInput {
 impl FetchStart {
     pub(super) fn read(first: EntityView, peer: EntityId, local: EntityId) -> Result<Self> {
         let root = first.identity().reference();
-        let (Request { from, to, id, auth, method }, fields): (Request, Selection) = first.get()?;
+        let (Request { from, to, id, auth, method }, fields): (Request, Selection) = first.into_components()?;
         ensure!((from, to) == (peer, local) && method == "fetch", "invalid fetch entry point");
         let request = NodeRequest {
             id: decode(&id)?,
@@ -103,7 +103,7 @@ impl FetchStart {
 
     pub async fn member(&self, input: &mut Incoming) -> Result<Option<KnownEntity>> {
         let Some(item) = input.reader.next().await? else { return Ok(None) };
-        let FetchMember { fetch, entity, head } = item.get()?;
+        let FetchMember { fetch, entity, head } = item.into_components()?;
         ensure!(fetch == self.root, "member does not refer to this fetch");
         Ok(Some(KnownEntity { entity_id: entity, head: decode(&head)? }))
     }
@@ -119,7 +119,7 @@ impl Incoming {
     pub async fn fetch_item(&mut self) -> Result<Option<FetchItem>> {
         let Some(view) = self.reader.next().await? else { return Ok(None) };
         if view.has::<NoDelta>()? {
-            return Ok(Some(FetchItem::NoDelta(view.get::<NoDelta>()?.entity)));
+            return Ok(Some(FetchItem::NoDelta(view.into_components::<NoDelta>()?.entity)));
         }
         Ok(Some(FetchItem::Delta(self.read_delta(view).await?)))
     }

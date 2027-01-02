@@ -71,6 +71,12 @@ impl EntityView {
     /// Read one component or a tuple of components from this entity.
     pub fn get<C: ComponentSet<Tuple: ComponentTuple>>(&self) -> Result<C, Error> { component::read::<C::Tuple>(self).map(C::from_tuple) }
 
+    /// Consume this record and move owned fields into the requested component
+    /// or tuple where possible. Checks the same required components as [Self::get].
+    pub fn into_components<C: ComponentSet<Tuple: ComponentTuple>>(self) -> Result<C, Error> {
+        component::take::<C::Tuple>(self).map(C::from_tuple)
+    }
+
     /// Return `None` for an absent component. Other read errors still propagate.
     pub fn get_opt<C: BaseComponent>(&self) -> Result<Option<C>, Error> {
         match self.get::<C>() {
