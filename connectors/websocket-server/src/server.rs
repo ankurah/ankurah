@@ -233,19 +233,16 @@ where
                 }
                 return ControlFlow::Continue(());
             }
+            if matches!(state, Connection::Initial(_)) {
+                if let Some(rejection) = proto::PresenceRejection::for_frame(&d) {
+                    warn!("Refusing peer at {client_ip}: {rejection}");
+                    let _ = state.send(proto::Message::PresenceRejected(rejection)).await;
+                    return ControlFlow::Break(());
+                }
+            }
             if let Ok(message) = deserialize::<proto::Message>(&d) {
                 match message {
                     proto::Message::Presence(presence) => {
-                        // Pre-check the version while we can still reply through the
-                        // connection and await the flush; register_peer re-enforces
-                        // this for every transport.
-                        if !proto::protocol_compatible(presence.protocol_version) {
-                            let rejection =
-                                proto::PresenceRejection { expected: proto::PROTOCOL_VERSION, received: presence.protocol_version };
-                            warn!("Refusing peer at {client_ip}: {rejection}");
-                            let _ = state.send(proto::Message::PresenceRejected(rejection)).await;
-                            return ControlFlow::Break(());
-                        }
                         match state {
                             Connection::Initial(sender) => {
                                 if let Some(sender) = sender.take() {

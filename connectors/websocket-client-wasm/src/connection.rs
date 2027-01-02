@@ -223,20 +223,18 @@ impl Connection {
             }
             return None;
         }
+        if matches!(&*self.state.read().unwrap(), ConnectionState::Connecting { .. }) {
+            if let Some(rejection) = proto::PresenceRejection::for_frame(&data) {
+                error!("Refusing server {}: {}", self.url, rejection);
+                let _ = self.send_message(proto::Message::PresenceRejected(rejection.clone()));
+                self.disconnect();
+                self.set_state(ConnectionState::Error { message: rejection.to_string(), cause: Some(rejection.into()) });
+                return None;
+            }
+        }
         if let Ok(message) = bincode::deserialize::<proto::Message>(&data) {
             match message {
                 proto::Message::Presence(server_presence) => {
-                    // Pre-check the version so the server learns why we are
-                    // leaving; register_peer re-enforces this for every transport.
-                    if !proto::protocol_compatible(server_presence.protocol_version) {
-                        let rejection =
-                            proto::PresenceRejection { expected: proto::PROTOCOL_VERSION, received: server_presence.protocol_version };
-                        error!("Refusing server {}: {}", self.url, rejection);
-                        let _ = self.send_message(proto::Message::PresenceRejected(rejection.clone()));
-                        self.disconnect();
-                        self.set_state(ConnectionState::Error { message: rejection.to_string(), cause: Some(rejection.into()) });
-                        return None;
-                    }
                     let state = { self.state.read().unwrap().clone() };
                     match state {
                         ConnectionState::Connected { .. } => warn!("Received duplicate server presence, ignoring"),

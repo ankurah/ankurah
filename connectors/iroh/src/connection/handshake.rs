@@ -76,14 +76,19 @@ pub(super) async fn send_handshake(frames: &mut Frames, message: &proto::Message
 
 /// Receives the peer's next handshake message.
 pub(super) async fn receive_handshake(frames: &mut Frames) -> Result<proto::Message, ConnectionError> {
-    handshake_step(async {
+    let bytes = handshake_step(async {
         frames
             .reader
-            .receive()
+            .receive_bytes()
             .await
             .unwrap_or(Err(ConnectionError::ClosedBeforePresence))
     })
-    .await
+    .await?;
+    if let Some(rejection) = proto::PresenceRejection::for_frame(&bytes) {
+        let _ = send_refusal(frames, rejection.clone()).await;
+        return Err(PeerConnectionError::Protocol(rejection).into());
+    }
+    Ok(bincode::deserialize(&bytes)?)
 }
 
 /// Delivers a refusal before the connection closes.

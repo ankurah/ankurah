@@ -96,7 +96,10 @@ async fn server_refuses_mismatched_version() -> Result<()> {
     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).try_init();
     let (_server_node, server_url, server_task) = start_test_server().await?;
 
-    let frame = bincode::serialize(&proto::Message::Presence(presence(999)))?;
+    // An older or future peer can have a different suffix. Refuse it
+    // explicitly even when it supplied only the stable prefix.
+    let p = presence(999);
+    let frame = bincode::serialize(&(0u32, p.node_id, p.durable, p.protocol_version))?;
     let received = exchange_until_close(&server_url, frame).await?;
 
     let rejection = received

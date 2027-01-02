@@ -64,13 +64,15 @@ impl FrameWriter {
 pub(crate) struct FrameReader(FramedRead<RecvStream, LengthDelimitedCodec>);
 
 impl FrameReader {
+    pub(super) async fn receive_bytes(&mut self) -> Option<Result<tokio_util::bytes::BytesMut, ConnectionError>> {
+        self.0.next().await.map(|r| r.map_err(ConnectionError::from))
+    }
+
     /// Receives the peer's next message, or `None` when the peer finishes its side of the stream.
     pub(crate) async fn receive(&mut self) -> Option<Result<proto::Message, ConnectionError>> {
-        let frame = match self.0.next().await? {
-            Ok(frame) => frame,
-            Err(error) => return Some(Err(error.into())),
-        };
-        Some(bincode::deserialize(&frame).map_err(ConnectionError::from))
+        self.receive_bytes()
+            .await
+            .map(|frame| Ok(bincode::deserialize(&frame?)?))
     }
 }
 

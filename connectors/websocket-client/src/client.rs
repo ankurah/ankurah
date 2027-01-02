@@ -377,46 +377,49 @@ where
                 }
                 Ok(MessageResult::Continue)
             }
-            Some(Ok(Message::Binary(data))) => match bincode::deserialize(&data) {
-                Ok(proto::Message::Presence(server_presence)) => {
-                    match Self::handle_server_presence(inner, server_presence, peer_sender, outgoing_rx, sink).await {
-                        Ok(()) => Ok(MessageResult::Continue),
-                        Err(rejection) => {
-                            // Only protocol mismatches have a wire rejection.
-                            error!("Refusing server {}: {}", inner.server_url, rejection);
-                            if let Some(PeerConnectionError::Protocol(protocol)) = rejection.downcast_ref::<PeerConnectionError>() {
-                                if let Ok(bytes) = bincode::serialize(&proto::Message::PresenceRejected(protocol.clone())) {
-                                    let _ = sink.send(Message::Binary(bytes.into())).await;
-                                }
-                            }
-                            Err(rejection)
+            Some(Ok(Message::Binary(data))) => {
+                if peer_sender.is_none() {
+                    if let Some(rejection) = proto::PresenceRejection::for_frame(&data) {
+                        error!("Refusing server {}: {}", inner.server_url, rejection);
+                        if let Ok(bytes) = bincode::serialize(&proto::Message::PresenceRejected(rejection.clone())) {
+                            let _ = sink.send(Message::Binary(bytes.into())).await;
                         }
+                        return Err(PeerConnectionError::Protocol(rejection).into());
                     }
                 }
-                Ok(proto::Message::PresenceRejected(rejection)) => Err(PeerConnectionError::Protocol(rejection).into()),
-                Ok(proto::Message::PeerMessage(node_msg)) => {
-                    if peer_sender.is_none() {
-                        // Application traffic before a compatible Presence:
-                        // negotiation has not admitted this server, so nothing
-                        // it says may reach the node.
-                        return Err(anyhow!("server {} sent application traffic before presence negotiation completed", inner.server_url));
+                match bincode::deserialize(&data) {
+                    Ok(proto::Message::Presence(server_presence)) => {
+                        Self::handle_server_presence(inner, server_presence, peer_sender, outgoing_rx, sink).await?;
+                        Ok(MessageResult::Continue)
                     }
-                    if !peer_sender.as_ref().is_some_and(|sender| node_msg.is_control_from(sender.recipient_node_id())) {
-                        return Err(anyhow!("invalid peer control message"));
+                    Ok(proto::Message::PresenceRejected(rejection)) => Err(PeerConnectionError::Protocol(rejection).into()),
+                    Ok(proto::Message::PeerMessage(node_msg)) => {
+                        if peer_sender.is_none() {
+                            // Application traffic before a compatible Presence:
+                            // negotiation has not admitted this server, so nothing
+                            // it says may reach the node.
+                            return Err(anyhow!(
+                                "server {} sent application traffic before presence negotiation completed",
+                                inner.server_url
+                            ));
+                        }
+                        if !peer_sender.as_ref().is_some_and(|sender| node_msg.is_control_from(sender.recipient_node_id())) {
+                            return Err(anyhow!("invalid peer control message"));
+                        }
+                        Self::handle_peer_message(inner, node_msg).await;
+                        Ok(MessageResult::Continue)
                     }
-                    Self::handle_peer_message(inner, node_msg).await;
-                    Ok(MessageResult::Continue)
+                    Err(e) => {
+                        if peer_sender.is_none() {
+                            // A handshake we cannot read will never establish; close
+                            // instead of idling on a dead connection.
+                            return Err(anyhow!("failed to deserialize handshake message from {}: {}", inner.server_url, e));
+                        }
+                        warn!("Failed to deserialize message: {}", e);
+                        Ok(MessageResult::Continue)
+                    }
                 }
-                Err(e) => {
-                    if peer_sender.is_none() {
-                        // A handshake we cannot read will never establish; close
-                        // instead of idling on a dead connection.
-                        return Err(anyhow!("failed to deserialize handshake message from {}: {}", inner.server_url, e));
-                    }
-                    warn!("Failed to deserialize message: {}", e);
-                    Ok(MessageResult::Continue)
-                }
-            },
+            }
             Some(Ok(Message::Close(_))) => {
                 info!("WebSocket connection closed by server");
                 Ok(MessageResult::Break)

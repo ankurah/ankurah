@@ -300,9 +300,17 @@ event lookup combines `Request` with `EventKey`. Its reply combines `Reply`
 with `Change` or indicates an unavailable event in the reply method. The
 reader checks required components and allows optional extensions. Opaque
 leaf fields still use the existing Bincode encodings. Changes inside those
-fields need separate compatibility decisions. Presence now carries the
-signing key and a flag for incremental Fetch. The handshake changed within
-the unreleased 0.11 protocol version. Deploy matching peers together.
+fields need separate compatibility decisions. Peer exchanges use [Ankurah Stream version 2](../../stream/WIRE.md).
+
+The WebSocket and Iroh handshakes begin with a Bincode Presence. Its
+stable prefix is the Message variant (zero as a little-endian u32),
+node ID, durable flag and release protocol version. The stream signing
+key and incremental Fetch flag follow. A connector can refuse a different
+version before trying to decode those extra fields. A compatible prefix
+alone never admits a peer. Registration still requires a complete Presence.
+The release protocol version remains 2 throughout 0.11 development.
+Earlier development builds can advertise the same version with different
+fields or Stream syntax. Deploy matching builds together.
 
 Reuse the delta records for repair deliveries with their own authorization,
 causal coverage and receipts. Keep Presence, unsubscribe and transport framing

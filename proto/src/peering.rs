@@ -32,13 +32,13 @@ pub fn protocol_compatible(remote: u32) -> bool { remote == PROTOCOL_VERSION }
 pub struct Presence {
     pub node_id: EntityId,
     pub durable: bool,
+    /// Keep this prefix stable across releases. See [`PresenceRejection::for_frame`].
+    pub protocol_version: u32,
     /// Public key for signed exchanges in this registration.
     /// It confers no authority beyond the underlying connection.
     pub stream_key: [u8; 32],
     /// This peer can authorize a Fetch selection before its members arrive.
     pub streaming_fetch: bool,
-    /// See [`PROTOCOL_VERSION`].
-    pub protocol_version: u32,
 }
 
 impl std::fmt::Display for Presence {
@@ -55,6 +55,22 @@ pub struct PresenceRejection {
     pub expected: u32,
     /// The version the refused peer offered.
     pub received: u32,
+}
+
+impl PresenceRejection {
+    /// Inspect the stable Bincode prefix of a Presence before decoding any
+    /// version-specific fields. A missing or malformed prefix still goes
+    /// through the connector's ordinary malformed-message handling.
+    pub fn for_frame(bytes: &[u8]) -> Option<Self> {
+        let [0, 0, 0, 0, presence @ ..] = bytes else { return None }; // Message::Presence
+        use bincode::Options;
+        let (_, _, received) = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .deserialize::<(EntityId, bool, u32)>(presence)
+            .ok()?;
+        (!protocol_compatible(received)).then_some(Self { expected: PROTOCOL_VERSION, received })
+    }
 }
 
 impl std::fmt::Display for PresenceRejection {
@@ -87,6 +103,22 @@ mod tests {
             crate::Message::Presence(q) => assert_eq!(p, q),
             other => panic!("expected Presence, got {other}"),
         }
+    }
+
+    #[test]
+    fn presence_version_precedes_version_specific_fields() {
+        let mut p = presence();
+        p.protocol_version = PROTOCOL_VERSION + 1;
+        let prefix = bincode::serialize(&(0u32, p.node_id, p.durable, p.protocol_version)).unwrap();
+        let full = bincode::serialize(&crate::Message::Presence(p.clone())).unwrap();
+        assert!(full.starts_with(&prefix));
+        assert!(bincode::deserialize::<crate::Message>(&prefix).is_err());
+        let mismatch = PresenceRejection { expected: PROTOCOL_VERSION, received: p.protocol_version };
+        assert_eq!(PresenceRejection::for_frame(&prefix), Some(mismatch.clone()));
+        assert_eq!(PresenceRejection::for_frame(&full), Some(mismatch.clone()));
+        assert_eq!(PresenceRejection::for_frame(&prefix[..prefix.len() - 1]), None);
+        assert_eq!(PresenceRejection::for_frame(&bincode::serialize(&crate::Message::PresenceRejected(mismatch)).unwrap()), None);
+        assert_eq!(PresenceRejection::for_frame(&bincode::serialize(&crate::Message::Presence(presence())).unwrap()), None);
     }
 
     #[test]
