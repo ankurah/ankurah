@@ -79,10 +79,14 @@ impl NodeComms for HeldAdmission {
             protocol_version: proto::PROTOCOL_VERSION,
         })
     }
-    async fn register_peer(&self, _: proto::Presence, _: Box<dyn PeerSender>) -> Result<(), PeerConnectionError> {
+    async fn register_peer(&self, _: proto::Presence, sender: Box<dyn PeerSender>) -> Result<(), PeerConnectionError> {
         let release = self.0.release.lock().unwrap().take().unwrap();
         self.0.started.set(true);
         release.await.map_err(|_| PeerConnectionError::NodeHalted(NodeHaltReason::Reset))?;
+        // Simulate eager work on the newly published peer. Even a
+        // cancelled open must not emit a HELLO ahead of client Presence.
+        let mut open = sender.streams().unwrap().open();
+        assert!(futures::poll!(&mut open).is_pending());
         self.0.published.set(true);
         Ok(())
     }
@@ -176,6 +180,8 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
                 }))
                 .unwrap(),
             );
+            let offer = ankurah_websocket_stream::ServerHello::new(Default::default());
+            deliver(socket, &offer.frame());
             deliver(
                 socket,
                 &bincode::serialize(&proto::Message::PeerMessage(proto::NodeMessage::UnsubscribeQuery {
@@ -247,7 +253,7 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
                 state.wait_for(|state| matches!(state, ConnectionState::Connected { .. })).await;
                 node.0.handled.read().wait_for(|count| *count == 1).await;
                 assert!(node.0.published.value());
-                assert_eq!(sent_count(socket), 1);
+                assert_eq!(sent_count(socket), 2, "client Presence and one stream offer");
                 assert_eq!(connected_notifications.load(Ordering::Relaxed), 1);
                 assert!(matches!(futures::poll!(&mut ready), std::task::Poll::Ready(Ok(()))));
                 if matches!(stop, Stop::Drop) {

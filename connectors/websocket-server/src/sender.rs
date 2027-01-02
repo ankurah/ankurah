@@ -21,13 +21,13 @@ struct Inner {
 impl WebSocketClientSender {
     pub fn new(
         node_id: proto::EntityId,
-        policy: ankurah_websocket_stream::StreamPolicy,
+        hello: ankurah_websocket_stream::ServerHello,
         mut sender: futures_util::stream::SplitSink<axum::extract::ws::WebSocket, axum::extract::ws::Message>,
     ) -> Self {
         let (tx, mut rx) = mpsc::channel(32);
         // The mux bounds unacknowledged DATA bytes per direction per stream.
         let (output, mut frames) = mpsc::unbounded_channel();
-        let mux = ankurah_websocket_stream::Mux::with_policy(false, policy, move |data| {
+        let mux = hello.into_mux(move |data| {
             output.send(axum::extract::ws::Message::Binary(data.into())).map_err(|_| std::io::ErrorKind::BrokenPipe.into())
         });
         let on_close = mux.clone();

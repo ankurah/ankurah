@@ -143,14 +143,14 @@ where
     };
 
     let (sender, mut receiver) = socket.split();
-    let mut conn = Connection::Initial(Some(sender));
     let initial_presence_deadline = tokio::time::Instant::now() + INITIAL_PRESENCE_TIMEOUT;
-
-    // Immediately send server presence after connection
-    if let Err(e) = conn.send(proto::Message::Presence(presence)).await {
-        debug!("Error sending presence to {client_ip}: {:?}", e);
-        return;
-    }
+    let mut conn = match Connection::start(sender, presence, stream_policy).await {
+        Ok(conn) => conn,
+        Err(e) => {
+            debug!("Error sending presence to {client_ip}: {e:?}");
+            return;
+        }
+    };
 
     let node_state = node.state();
     let receive = async {
@@ -174,7 +174,7 @@ where
             let Some(msg) = next else { break };
 
             if let Ok(msg) = msg {
-                if process_message(msg, client_ip, &mut conn, node.clone(), stream_policy).await.is_break() {
+                if process_message(msg, client_ip, &mut conn, node.clone()).await.is_break() {
                     break;
                 }
             } else {
@@ -205,7 +205,6 @@ async fn process_message<SE, PA>(
     client_ip: IpAddr,
     state: &mut Connection,
     node: Node<SE, PA>,
-    stream_policy: StreamPolicy,
 ) -> ControlFlow<(), ()>
 where
     SE: StorageEngine + Send + Sync + 'static,
@@ -245,12 +244,12 @@ where
                     proto::Message::Presence(presence) => {
                         match state {
                             Connection::Initial(sender) => {
-                                if let Some(sender) = sender.take() {
+                                if let Some((sender, hello)) = sender.take() {
                                     debug!("Received client presence from {}", client_ip);
 
                                     use super::sender::WebSocketClientSender;
                                     // Register peer sender for this client
-                                    let sender = WebSocketClientSender::new(presence.node_id, stream_policy, sender);
+                                    let sender = WebSocketClientSender::new(presence.node_id, hello, sender);
 
                                     match node.register_peer(presence, Box::new(sender.clone())).await {
                                         Ok(()) => *state = Connection::Established(sender),

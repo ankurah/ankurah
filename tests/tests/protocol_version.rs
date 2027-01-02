@@ -137,6 +137,12 @@ async fn server_closes_silent_client_after_durable_presence() -> Result<()> {
     };
     assert!(server_presence.durable, "test server must reproduce the durable Presence shape");
 
+    // The server advertises its stream challenge with Presence. Nothing
+    // else may follow until we send a compatible Presence of our own.
+    let Some(Ok(WsMessage::Binary(hello))) = stream.next().await else { panic!("expected server HELLO") };
+    assert_eq!(hello.len(), 40);
+    assert_eq!(&hello[..12], b"AKS\x05\0\0\0\0\0\0\0\0");
+
     // Send nothing. Advancing beyond the production deadline keeps this test
     // deterministic and avoids adding ten seconds to the native test suite.
     tokio::time::advance(Duration::from_secs(60)).await;

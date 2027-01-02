@@ -39,6 +39,32 @@ pub enum StreamPolicy {
     TrustTransport,
 }
 
+/// Send this offer immediately after the server Presence, before the
+/// client is known. Move it into the mux once the client is admitted.
+pub struct ServerHello {
+    policy: StreamPolicy,
+    challenge: StreamId,
+}
+
+impl ServerHello {
+    pub fn new(policy: StreamPolicy) -> Self { Self { policy, challenge: StreamId::random() } }
+
+    pub fn frame(&self) -> Vec<u8> { frame(self.policy.opcode(), 0, &self.challenge.to_bytes()) }
+
+    pub fn into_mux(self, send: impl Fn(Vec<u8>) -> Result<()> + Send + Sync + 'static) -> Mux {
+        Mux::build(false, self.policy, Some(self.challenge), send)
+    }
+}
+
+impl StreamPolicy {
+    fn opcode(self) -> u8 {
+        match self {
+            Self::RequireSignatures => HELLO,
+            Self::TrustTransport => HELLO_TRUSTED,
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     input: VecDeque<u8>,
@@ -103,6 +129,15 @@ pub struct Mux {
 fn invalid() -> io::Error { ErrorKind::InvalidData.into() }
 fn closed() -> io::Error { ErrorKind::ConnectionReset.into() }
 
+fn frame(op: u8, id: u64, payload: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(HEADER + payload.len());
+    frame.extend_from_slice(PREFIX);
+    frame.push(op);
+    frame.extend_from_slice(&id.to_be_bytes());
+    frame.extend_from_slice(payload);
+    frame
+}
+
 impl Mux {
     /// The emitter must enqueue in order and never re-enter the mux.
     pub fn new(client: bool, send: impl Fn(Vec<u8>) -> Result<()> + Send + Sync + 'static) -> Self {
@@ -112,9 +147,18 @@ impl Mux {
     /// Configure before the first HELLO. The emitter has the same ordering
     /// and non-reentrancy requirements as [Self::new].
     pub fn with_policy(client: bool, policy: StreamPolicy, send: impl Fn(Vec<u8>) -> Result<()> + Send + Sync + 'static) -> Self {
+        Self::build(client, policy, None, send)
+    }
+
+    fn build(
+        client: bool,
+        policy: StreamPolicy,
+        advertised: Option<StreamId>,
+        send: impl Fn(Vec<u8>) -> Result<()> + Send + Sync + 'static,
+    ) -> Self {
         let (challenge, ready) = futures::channel::oneshot::channel();
         let table = Table {
-            advertised: false,
+            advertised: advertised.is_some(),
             unsigned: false,
             challenge: Some(challenge),
             remote: None,
@@ -130,7 +174,7 @@ impl Mux {
             shutdown: Arc::new(Mutex::new(Some(shutdown))),
             stopped: stopped.shared(),
             id: ConnectionId::new(),
-            local: StreamId::random(),
+            local: advertised.unwrap_or_else(StreamId::random),
             policy,
             ready: ready.shared(),
             table: Arc::new(Mutex::new(table)),
@@ -159,23 +203,15 @@ impl Mux {
         drop(streams);
     }
 
-    fn emit(&self, op: u8, id: u64, payload: &[u8]) -> Result<()> {
-        let mut frame = Vec::with_capacity(HEADER + payload.len());
-        frame.extend_from_slice(PREFIX);
-        frame.push(op);
-        frame.extend_from_slice(&id.to_be_bytes());
-        frame.extend_from_slice(payload);
-        (self.send)(frame)
-    }
+    fn emit(&self, op: u8, id: u64, payload: &[u8]) -> Result<()> { (self.send)(frame(op, id, payload)) }
 
-    // Either endpoint may initiate. Do not emit anything before Presence.
+    // Clients and peers without an early offer advertise at first use.
     fn advertise(&self, table: &mut Table) -> Result<()> {
         if table.closed {
             return Err(closed());
         }
         if !table.advertised {
-            let op = if self.policy == StreamPolicy::TrustTransport { HELLO_TRUSTED } else { HELLO };
-            self.emit(op, 0, &self.local.to_bytes())?;
+            self.emit(self.policy.opcode(), 0, &self.local.to_bytes())?;
             table.advertised = true;
         }
         Ok(())
@@ -424,6 +460,38 @@ mod tests {
         frame.extend_from_slice(&id.to_be_bytes());
         frame.extend_from_slice(data);
         frame
+    }
+
+    #[test]
+    fn server_offer_removes_the_open_wait_without_admitting_a_stream_early() {
+        use StreamPolicy::{RequireSignatures, TrustTransport};
+        for client_policy in [RequireSignatures, TrustTransport] {
+            for server_policy in [RequireSignatures, TrustTransport] {
+                block_on(async {
+                    let (tx, from_client) = mpsc::channel();
+                    let client = Mux::with_policy(true, client_policy, move |bytes| tx.send(bytes).map_err(|_| closed()));
+                    let offer = ServerHello::new(server_policy);
+                    let hello = offer.frame();
+                    client.receive(&hello).unwrap();
+                    let (tx, from_server) = mpsc::channel();
+                    let server = offer.into_mux(move |bytes| tx.send(bytes).map_err(|_| closed()));
+                    assert!(server.receive(&hello).is_err());
+                    assert!(server.receive(&frame(OPEN, 1, &[])).is_err());
+                    let mut opening = client.open();
+                    let std::task::Poll::Ready(Ok(_outgoing)) = futures::poll!(&mut opening) else {
+                        panic!("open waited for another hello")
+                    };
+                    server.receive(&from_client.try_recv().unwrap()).unwrap();
+                    assert!(from_server.try_recv().is_err());
+                    let _incoming = server.receive(&from_client.try_recv().unwrap()).unwrap().unwrap();
+                    let unsigned = client_policy == TrustTransport && server_policy == TrustTransport;
+                    for mux in [&server, &client] {
+                        assert_eq!(mux.table.lock().unwrap().unsigned, unsigned);
+                        assert!(mux.receive(&hello).is_err());
+                    }
+                });
+            }
+        }
     }
 
     #[test]

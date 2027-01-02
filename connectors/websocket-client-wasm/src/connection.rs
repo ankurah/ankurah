@@ -4,7 +4,7 @@ use ankurah::signals::Wait;
 use ankurah_core::action_info;
 use ankurah_core::connector::NodeComms;
 use ankurah_core::connector::PeerConnectionError;
-use ankurah_core::connector::{PeerSender, PeerStreams};
+use ankurah_core::connector::{ConnectionId, PeerSender, PeerStream, PeerStreams, SendError};
 use ankurah_proto::{self as proto};
 use anyhow::anyhow;
 use async_trait::async_trait;
@@ -245,7 +245,11 @@ impl Connection {
                             let weak = Arc::downgrade(&self.0);
                             let node = self.node.cloned();
                             let connection_id = self.mux.connection_id();
+                            // Registration can wake a new request before presence()
+                            // returns. Browser writes reach the socket synchronously.
+                            let (sent, wait) = futures::channel::oneshot::channel();
                             let sender = Box::new(WebSocketPeerSender {
+                                presence_sent: wait.shared(),
                                 recipient_node_id: server_presence.node_id,
                                 mux: self.mux.clone(),
                                 ws: SendWrapper::new(self.ws.clone()),
@@ -286,6 +290,7 @@ impl Connection {
                                     });
                                     return;
                                 }
+                                let _ = sent.send(());
                                 if !connection.set_state(ConnectionState::Connected { url: connection.url.clone(), server_presence }) {
                                     connection.disconnect();
                                 }
@@ -379,14 +384,25 @@ impl PartialEq for Connection {
 
 #[derive(Clone)]
 struct WebSocketPeerSender {
+    presence_sent: futures::future::Shared<futures::channel::oneshot::Receiver<()>>,
     pub(crate) mux: ankurah_websocket_stream::Mux,
     recipient_node_id: proto::EntityId,
     ws: SendWrapper<Arc<WebSocket>>,
 }
 
 #[async_trait]
+impl PeerStreams for WebSocketPeerSender {
+    fn connection_id(&self) -> ConnectionId { self.mux.connection_id() }
+    fn abort(&self) { self.mux.abort() }
+    async fn open(&self) -> Result<PeerStream, SendError> {
+        self.presence_sent.clone().await.map_err(|_| SendError::ConnectionClosed)?;
+        self.mux.open().await
+    }
+}
+
+#[async_trait]
 impl PeerSender for WebSocketPeerSender {
-    fn streams(&self) -> Option<&dyn ankurah_core::connector::PeerStreams> { Some(&self.mux) }
+    fn streams(&self) -> Option<&dyn PeerStreams> { Some(self) }
 
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), ankurah_core::connector::SendError> {
         let message = proto::Message::PeerMessage(message);
