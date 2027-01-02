@@ -1,0 +1,23 @@
+[eVS66VjGcFQ7-96x5FTGa70p5TqhDU0l9PlEWhlBonA]
+nonce: eKp_wIdWlNBEi2aaeQHi6D-1VyMj6-dB3vcj5wqFez4, timestamp: 2027-01-01T23:23:08.345Z
+lww: { label: "org.ankurah.peer.eventkey", name: "EventKey" }, member: system:model
+
+[6fRhzYr-2-PbXEHF7IE8r4pJ1N0sdQ4aXEj7YGzjGZQ]
+nonce: Z1ZNivONtBwIjx4IGEPR5HeITrhFr1hBBp1vzw45dc0, timestamp: 2027-01-01T23:23:08.345Z
+lww: {
+    name: "event"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.eventkey
+    target_model: none
+}
+member: system:property
+
+[9AXjIkOW8Zwn66jG1X-eGYsH2OIx2P46Fmc2G-DQV8M]
+nonce: AdWVqTlXhTjkKkEGiqex4Ab883-kFY8EL5__6k7t4Rg, timestamp: 2027-01-01T23:23:08.345Z
+lww: {
+    model: $org.ankurah.peer.eventkey
+    property: $event
+    optional: false
+}
+member: system:model-property

@@ -1,0 +1,83 @@
+[CeiwjkEgxYEdr5gXPbG5_naLAosAdDo_PdukLqJYUQk]
+nonce: Ve7lh5c91iO0yTzkjYcfniXcmD99Pp7JwVmWF5I9ylE, timestamp: 2027-01-01T23:23:08.409Z
+lww: { label: "org.ankurah.peer.change", name: "Change" }, member: system:model
+
+[EWgwZM1I3iEal5geCerojuW4XNVz8C5t8a5pPBnN8eo]
+nonce: g0ERGgf-FPAtONMArT2xAa5hkrbpaNUBN280lz9FrWk, timestamp: 2027-01-01T23:23:08.409Z
+lww: {
+    name: "entity"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.ankurah.peer.change
+    target_model: none
+}
+member: system:property
+
+[7OHP_CMGvAoENuWL6XqYpR9386Q1QfNIy3oGNemz8eM]
+nonce: GkfjcExby-3sCukGIolPFbiwSHkLDL9SJEOVjD4ymHM, timestamp: 2027-01-01T23:23:08.409Z
+lww: {
+    model: $org.ankurah.peer.change
+    property: $entity
+    optional: false
+}
+member: system:model-property
+
+[LmgxjfMq1pvCH8__DGjvwBItR2wRxGBrNe6alS0QMs8]
+nonce: -dpgOjArRlIwZGVe5uSjVhJJBPKc_1-9FAmj2v037Fo, timestamp: 2027-01-01T23:23:08.409Z
+lww: {
+    name: "body"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.change
+    target_model: none
+}
+member: system:property
+
+[S15aR7T-Sxhks6fTsovP-0HwEvAFTZ4wD6haZ2B4W40]
+nonce: cK-XJ1j2iwkWnki5Cpsju9DyCEHiNXpFjmEIjUWXBks, timestamp: 2027-01-01T23:23:08.409Z
+lww: {
+    model: $org.ankurah.peer.change
+    property: $body
+    optional: false
+}
+member: system:model-property
+
+[sr2vML_M8x6tHEpW4V92W01SJcOSO5XoNvFBOjNHxcM]
+nonce: Iv_MTod_qAa_RBMe8h7SGZgvtd_IbeQcpvNpDCS1r98, timestamp: 2027-01-01T23:23:08.409Z
+lww: {
+    name: "parent"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.change
+    target_model: none
+}
+member: system:property
+
+[icY2mvF0RL9uLeEY_bjRwvfyt32fAWx5mIK07sW7BJ0]
+nonce: mkZB7hcmN3u4jMCfjH_6IR71LZyQyivG0VitT6t72lA, timestamp: 2027-01-01T23:23:08.409Z
+lww: {
+    model: $org.ankurah.peer.change
+    property: $parent
+    optional: false
+}
+member: system:model-property
+
+[Xewa-nNVbZUF1FotnDTQqAz9LIcHorwqSAp031RWMsI]
+nonce: 4AetBYGFnzLXgMu4RRgsvGzt1lXbxB0TIyO8jmdHkKg, timestamp: 2027-01-01T23:23:08.409Z
+lww: {
+    name: "attestations"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.change
+    target_model: none
+}
+member: system:property
+
+[sxGe2bdsI-0n3rfSdmS3PEGj5GUkWmhVGf76vsW3cf0]
+nonce: jy1bs982BTj1yK7rCrDCXqossZfJJ0TV9AZoOzGJ4mw, timestamp: 2027-01-01T23:23:08.409Z
+lww: {
+    model: $org.ankurah.peer.change
+    property: $attestations
+    optional: false
+}
+member: system:model-property

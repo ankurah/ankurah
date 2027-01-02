@@ -1,0 +1,23 @@
+[XXNGikqGtPzJ08wnew67Dm2oz8dMTHWa8HMTphe3sdw]
+nonce: utIoZFPyOrdJYikGh-KToLa78nUV8M6o-7_WoKwP920, timestamp: 2027-01-01T23:23:08.442Z
+lww: { label: "org.ankurah.peer.proof", name: "Proof" }, member: system:model
+
+[4v9S6CLQserXbnRiFbCcPa_RiIBkQokJJnEU6M4r6UU]
+nonce: dn4GJD_RshVjV6IYvQvodgdmWo7Lr6695MYyX_bf8V4, timestamp: 2027-01-01T23:23:08.442Z
+lww: {
+    name: "assertion"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.proof
+    target_model: none
+}
+member: system:property
+
+[qu7gNRLLDkuOIDttSJ8HhiAr60nXwEtyf_Jr87u1G2c]
+nonce: SCYUGmvgN-5TG4lcU4xvVKyrCwhisnCT9uMz7nzDJSY, timestamp: 2027-01-01T23:23:08.442Z
+lww: {
+    model: $org.ankurah.peer.proof
+    property: $assertion
+    optional: false
+}
+member: system:model-property

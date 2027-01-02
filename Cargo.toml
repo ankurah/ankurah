@@ -1,4 +1,6 @@
 [workspace]
+# Iroh has its own dependency graph and release cycle.
+exclude = ["connectors/iroh"]
 members = [
     "core-types",
     "stream",
@@ -6,6 +8,7 @@ members = [
     "digest-tree",
     "derive",
     "proto",
+    "proto/stream",
     "examples/wasm-bindings",
     "examples/model",
     # "examples/leptos-app",
@@ -38,6 +41,7 @@ default-members = [
     "digest-tree",
     "derive",
     "proto",
+    "proto/stream",
     "examples/model",
     "examples/server",
     "docs/example/model",
@@ -45,6 +49,7 @@ default-members = [
     "ankql",
     "evpack",
     "evpack-cli",
+    "connectors/websocket-stream",
     "connectors/websocket-client",
     "connectors/websocket-server",
     "extensions/jwt-auth",

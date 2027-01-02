@@ -150,6 +150,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 
@@ -162,6 +163,7 @@ dependencies = [
  "ankurah-derive",
  "ankurah-digest-tree",
  "ankurah-proto",
+ "ankurah-proto-stream",
  "ankurah-signals",
  "ankurah-stream",
  "anyhow",
@@ -402,6 +404,22 @@ dependencies = [
  "uniffi",
  "wasm-bindgen",
  "web-time",
+]
+
+[[package]]
+name = "ankurah-proto-stream"
+version = "0.11.0"
+dependencies = [
+ "ankql",
+ "ankurah-derive",
+ "ankurah-proto",
+ "ankurah-stream",
+ "anyhow",
+ "bincode",
+ "futures",
+ "serde",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -657,6 +675,7 @@ dependencies = [
  "ankurah-signals",
  "ankurah-storage-sled",
  "ankurah-websocket-server",
+ "ankurah-websocket-stream",
  "anyhow",
  "async-trait",
  "bincode",
@@ -678,6 +697,8 @@ dependencies = [
  "ankurah-core",
  "ankurah-derive",
  "ankurah-proto",
+ "ankurah-storage-indexeddb-wasm",
+ "ankurah-websocket-stream",
  "anyhow",
  "async-trait",
  "bincode",
@@ -707,6 +728,7 @@ version = "0.11.0"
 dependencies = [
  "ankurah-core",
  "ankurah-proto",
+ "ankurah-websocket-stream",
  "anyhow",
  "async-trait",
  "axum",
@@ -719,6 +741,15 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+]
+
+[[package]]
+name = "ankurah-websocket-stream"
+version = "0.11.0"
+dependencies = [
+ "ankurah-core",
+ "async-trait",
+ "futures",
 ]
 
 [[package]]

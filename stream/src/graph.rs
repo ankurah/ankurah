@@ -63,6 +63,8 @@ impl std::fmt::Debug for Graph {
 }
 
 impl EntityView {
+    pub(crate) fn new(identity: EntityIdentity) -> Self { Self { identity, components: BTreeMap::new(), properties: BTreeMap::new() } }
+
     pub fn identity(&self) -> EntityIdentity { self.identity }
     pub fn entity_id(&self) -> Option<EntityId> { self.identity.entity_id() }
 
@@ -92,7 +94,7 @@ impl EntityView {
         })
     }
     pub fn properties(&self) -> &BTreeMap<EntityId, Value> { &self.properties }
-    fn add(&mut self, components: Vec<ComponentData>) {
+    pub(crate) fn add(&mut self, components: Vec<ComponentData>) {
         for component in components {
             let membership = self
                 .components
@@ -224,13 +226,7 @@ impl GraphInner {
                 let item = self.entities.entry(target).or_insert_with(|| {
                     let sequence = self.sequence;
                     self.sequence += 1;
-                    Resident {
-                        sequence,
-                        taken: false,
-                        pins: 0,
-                        entity: Arc::new(EntityView { identity: entity, components: BTreeMap::new(), properties: BTreeMap::new() }),
-                        signal: EntitySignal::default(),
-                    }
+                    Resident { sequence, taken: false, pins: 0, entity: Arc::new(EntityView::new(entity)), signal: EntitySignal::default() }
                 });
                 Arc::make_mut(&mut item.entity).add(components);
                 item.signal.record(changes);

@@ -7,23 +7,30 @@ use tracing::{debug, warn};
 /// PeerSender implementation for websocket connections
 #[derive(Clone)]
 pub struct WebsocketPeerSender {
-    tx: mpsc::UnboundedSender<proto::NodeMessage>,
+    pub(crate) mux: ankurah_websocket_stream::Mux,
+    tx: mpsc::UnboundedSender<Vec<u8>>,
     recipient_node_id: proto::EntityId,
 }
 
 impl WebsocketPeerSender {
-    pub fn new(recipient_node_id: proto::EntityId) -> (Self, mpsc::UnboundedReceiver<proto::NodeMessage>) {
+    pub fn new(recipient_node_id: proto::EntityId) -> (Self, mpsc::UnboundedReceiver<Vec<u8>>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        (Self { tx, recipient_node_id }, rx)
+        let output = tx.clone();
+        let mux =
+            ankurah_websocket_stream::Mux::new(true, move |data| output.send(data).map_err(|_| std::io::ErrorKind::BrokenPipe.into()));
+        (Self { tx, recipient_node_id, mux }, rx)
     }
 }
 
 #[async_trait]
 impl PeerSender for WebsocketPeerSender {
+    fn streams(&self) -> Option<&dyn ankurah_core::connector::PeerStreams> { Some(&self.mux) }
+
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), SendError> {
         debug!("Queuing message for peer {}", self.recipient_node_id);
 
-        self.tx.send(message).map_err(|_| {
+        let data = bincode::serialize(&proto::Message::PeerMessage(message)).map_err(anyhow::Error::from)?;
+        self.tx.send(data).map_err(|_| {
             warn!("Failed to send message to peer {} - channel closed", self.recipient_node_id);
             SendError::ConnectionClosed
         })

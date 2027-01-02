@@ -9,6 +9,7 @@ homepage      = "https://github.com/ankurah/ankurah"
 repository    = "https://github.com/ankurah/ankurah"
 
 [dependencies]
+ankurah-websocket-stream = { path = "../websocket-stream", version = "=0.11.0" }
 ankurah-core    = { path = "../../core", version = "=0.11.0" }
 ankurah-proto   = { path = "../../proto", version = "=0.11.0" }
 ankurah-signals = { path = "../../signals", version = "=0.11.0" }

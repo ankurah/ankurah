@@ -1,0 +1,23 @@
+[CEqBx53gyK7iEofCTw6VNZ5DI7nqTNb4PUmbbGcx9LM]
+nonce: 4J7cF4bDVEyLhxqiZRSOj8VlghFFqcD8N1XRcjV-j08, timestamp: 2027-01-01T23:23:08.292Z
+lww: { label: "org.ankurah.peer.failure", name: "Failure" }, member: system:model
+
+[AKfQOsth1oMLcVOkjLzYXvnd86x5YRGwq2fL6VHhqfA]
+nonce: wf7CjfqTWIh6gGgO2UZFvqhAyRhxnpZ-en4a7S3gj-0, timestamp: 2027-01-01T23:23:08.292Z
+lww: {
+    name: "message"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $org.ankurah.peer.failure
+    target_model: none
+}
+member: system:property
+
+[kQRZLYbrjExoP_Lry1kyWgX6pDZB8csZP4IJEkA5dwI]
+nonce: l__Y-FPZGA18RVGBdLEDRldo5zkmfcK7AR37otdCu1U, timestamp: 2027-01-01T23:23:08.292Z
+lww: {
+    model: $org.ankurah.peer.failure
+    property: $message
+    optional: false
+}
+member: system:model-property

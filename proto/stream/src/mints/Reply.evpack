@@ -1,0 +1,83 @@
+[dcqXxJpm8zfd1Qriqx768INYEyx23pp3Fu_O5VJUEnQ]
+nonce: zO7TyuLhwNp8nLp30T5Xko0jN7AW4MuOZY2L275DOek, timestamp: 2027-01-01T23:23:08.197Z
+lww: { label: "org.ankurah.peer.reply", name: "Reply" }, member: system:model
+
+[kVcWu19WsS6E3wLDhRYkJun873FCQnv9p9zgDE9WP24]
+nonce: R0vOGK5xRWjUj34mT8vlBrKtavcICMZAdcPWmuUQhsE, timestamp: 2027-01-01T23:23:08.197Z
+lww: {
+    name: "from"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.ankurah.peer.reply
+    target_model: none
+}
+member: system:property
+
+[1e1MG_St0rNaQF4HLIt93PbpqKS8XntMiw8vtXRUhIs]
+nonce: Y8nMJjS2ZorE39i-HCc2A7NVNrEadHlnMK74GCNx3WQ, timestamp: 2027-01-01T23:23:08.197Z
+lww: {
+    model: $org.ankurah.peer.reply
+    property: $from
+    optional: false
+}
+member: system:model-property
+
+[LvNV-IWtZBbiopMdwQKM_o6U0E_FL6NFsdUu8Dh_vUo]
+nonce: 55klWXZTM10z-bSxzU0iQqWL5hQ2-2qjXyMHa9a5lLQ, timestamp: 2027-01-01T23:23:08.197Z
+lww: {
+    name: "to"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.ankurah.peer.reply
+    target_model: none
+}
+member: system:property
+
+[LqKPu4ALvYhrdMlpLE22H5aASqRszirX6MC_PL7uotM]
+nonce: XmqXtWF6cGdeFs1zOSdUCMbzrUhQWQj2XfvaF1PIPGw, timestamp: 2027-01-01T23:23:08.197Z
+lww: {
+    model: $org.ankurah.peer.reply
+    property: $to
+    optional: false
+}
+member: system:model-property
+
+[UPJOB60iNU5WMoiSd4Jd9OaVb7Dk1tZ1hDdc4b8z2i8]
+nonce: B_zLhKZy2NvMJQMes-vb0Ff9TFnLokYziGfhtGzQhlI, timestamp: 2027-01-01T23:23:08.197Z
+lww: {
+    name: "id"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.reply
+    target_model: none
+}
+member: system:property
+
+[8-hoxNyU66p-I7zEuBO-wqsvCd-Md1oLrK4CLPy0zvg]
+nonce: 22ih0shpZib03BOGN5kh2b-qOm-Bo9xyl391kAqpBmw, timestamp: 2027-01-01T23:23:08.198Z
+lww: {
+    model: $org.ankurah.peer.reply
+    property: $id
+    optional: false
+}
+member: system:model-property
+
+[u7kTZGZixU33FXOhvyD0PgrZaTqrAviBtIat26xkqFY]
+nonce: E80jwexyafcb3zmAXcLgQy-gFu1EVf83ZhArP9_7GAY, timestamp: 2027-01-01T23:23:08.198Z
+lww: {
+    name: "method"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $org.ankurah.peer.reply
+    target_model: none
+}
+member: system:property
+
+[2K2uK_XiBNWzpigE_VLT3YRkNQQr1is5i2ruXVcwFkY]
+nonce: y-XmmjkDvMmV66174uH1p_xePilc_tg8sBNcebpHlu8, timestamp: 2027-01-01T23:23:08.198Z
+lww: {
+    model: $org.ankurah.peer.reply
+    property: $method
+    optional: false
+}
+member: system:model-property

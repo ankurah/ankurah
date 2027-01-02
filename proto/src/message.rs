@@ -28,6 +28,18 @@ pub enum NodeMessage {
     UnsubscribeQuery { from: EntityId, query_id: QueryId },
 }
 
+impl NodeMessage {
+    /// Only these messages can travel outside a request stream after Presence.
+    pub fn is_control_from(&self, peer: EntityId) -> bool {
+        match self {
+            Self::Update(update) => update.from == peer,
+            Self::UpdateAck(ack) => ack.from == peer,
+            Self::UnsubscribeQuery { from, .. } => *from == peer,
+            Self::Request { .. } | Self::Response(_) => false,
+        }
+    }
+}
+
 impl std::fmt::Display for Message {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

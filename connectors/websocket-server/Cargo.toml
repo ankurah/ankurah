@@ -12,6 +12,7 @@ repository    = "https://github.com/ankurah/ankurah"
 instrument = []
 
 [dependencies]
+ankurah-websocket-stream = { path = "../websocket-stream", version = "=0.11.0" }
 
 # Base dependencies
 ankurah-proto          = { path = "../../proto", version = "=0.11.0" }

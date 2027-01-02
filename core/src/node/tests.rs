@@ -28,7 +28,7 @@ impl PeerSender for RecordingSender {
 }
 
 fn presence(id: proto::EntityId) -> proto::Presence {
-    proto::Presence { node_id: id, durable: false, protocol_version: proto::PROTOCOL_VERSION }
+    proto::Presence { stream_key: [0; 32], node_id: id, durable: false, protocol_version: proto::PROTOCOL_VERSION }
 }
 
 #[tokio::test]

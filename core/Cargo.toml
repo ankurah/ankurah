@@ -37,6 +37,7 @@ test-helpers = ["ankurah-digest-tree/test-support"]
 bench-internals = []
 
 [dependencies]
+ankurah-proto-stream = { path = "../proto/stream", version = "=0.11.0" }
 # Internal dependencies
 ankurah-derive      = { path = "../derive", version = "=0.11.0", features = ["core"] }
 ankql               = { path = "../ankql", version = "=0.11.0" }

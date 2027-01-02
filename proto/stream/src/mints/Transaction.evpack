@@ -1,0 +1,23 @@
+[UFhw1BLB3hGjSDxfIV-1FGSkE0ajufEpfYr7_uwrsaI]
+nonce: yk53sWptKKLxwhjGZM1x16qk2YWPNrxlim6RQA4itgw, timestamp: 2027-01-01T23:23:08.264Z
+lww: { label: "org.ankurah.peer.transaction", name: "Transaction" }, member: system:model
+
+[UIdifqIJjV8CIDITRUgkgdgMKz6vD8FduwotszfQ0kE]
+nonce: VnKkEnFOxPRciq-6goLEhaj-4_0OBMbOX0RBQz4PUEw, timestamp: 2027-01-01T23:23:08.264Z
+lww: {
+    name: "id"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.transaction
+    target_model: none
+}
+member: system:property
+
+[v7gkJtXa7t4BCZdduskZ0f5ck0fJkEpl96iF2Qyb0Bo]
+nonce: 5L8QFAqHQEHXAxyjcXskrb1UfOQj9VGpL4pZ3Aukq1Q, timestamp: 2027-01-01T23:23:08.264Z
+lww: {
+    model: $org.ankurah.peer.transaction
+    property: $id
+    optional: false
+}
+member: system:model-property

@@ -42,6 +42,7 @@ pub mod handles;
 mod lifecycle;
 mod match_args;
 mod peer_state;
+mod peer_stream;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -98,6 +99,7 @@ where PA: PolicyAgent
 {
     pub id: proto::EntityId,
     pub durable: bool,
+    stream_key: ankurah_proto_stream::SigningKey,
     pub storage: Arc<SE>,
 
     pub(crate) entities: WeakEntitySet,
@@ -250,6 +252,7 @@ where
             id,
             storage: engine,
             entities: entityset,
+            stream_key: ankurah_proto_stream::SigningKey::from_bytes(&rand::random()),
             commit_publication_lock: tokio::sync::Mutex::new(()),
             peer_connections: SafeMap::new(),
             durable_peers: SafeSet::new(),
@@ -303,7 +306,12 @@ where
     /// A peer may connect before catalog initialization finishes.
     pub async fn presence(&self) -> Result<proto::Presence, NodeHaltReason> {
         self.lifecycle.check_not_halted()?;
-        Ok(proto::Presence { node_id: self.id, durable: self.durable, protocol_version: proto::PROTOCOL_VERSION })
+        Ok(proto::Presence {
+            stream_key: self.stream_key.verifying_key().to_bytes(),
+            node_id: self.id,
+            durable: self.durable,
+            protocol_version: proto::PROTOCOL_VERSION,
+        })
     }
 
     /// Register a peer connection after its Presence handshake.
@@ -319,7 +327,10 @@ where
 
         let _guard = self.lifecycle.guard()?;
         let subscription_handler = SubscriptionHandler::new(presence.node_id, self);
-        self.peer_connections.insert(presence.node_id, Arc::new(PeerState::new(sender, presence.durable, subscription_handler)));
+        let state = Arc::new(PeerState::new(sender, presence.clone(), subscription_handler));
+        if let Some(old) = self.peer_connections.replace(presence.node_id, state) {
+            old.closed.send_replace(true);
+        }
         if presence.durable {
             self.durable_peers.insert(presence.node_id);
             if let Some(ref relay) = self.subscription_relay {
@@ -330,12 +341,20 @@ where
         Ok(())
     }
     #[cfg_attr(feature = "instrument", instrument(level = "debug", skip_all, fields(node_id = %node_id.to_base64_short())))]
-    pub fn deregister_peer(&self, node_id: proto::EntityId) {
-        notice_info!("Node({:#}) deregister_peer {:#}", self.id, node_id);
+    pub fn deregister_peer(&self, node_id: proto::EntityId) { self.disconnect(node_id, self.peer_connections.remove(&node_id)); }
 
+    /// A late close from an old connection cannot tear down its replacement.
+    pub fn deregister_connection(&self, node_id: proto::EntityId, connection: crate::connector::ConnectionId) {
+        if let Some(peer) = self.peer_connections.remove_if(&node_id, |state| state.connection == Some(connection)) {
+            self.disconnect(node_id, Some(peer));
+        }
+    }
+
+    fn disconnect(&self, node_id: proto::EntityId, peer: Option<Arc<PeerState<PA::ContextData>>>) {
+        notice_info!("Node({:#}) deregister_peer {:#}", self.id, node_id);
         self.durable_peers.remove(&node_id);
-        // Get and cleanup subscriptions before removing the peer
-        if let Some(peer_state) = self.peer_connections.remove(&node_id) {
+        if let Some(peer_state) = peer {
+            peer_state.closed.send_replace(true);
             action_info!(self, "unsubscribing", "subscription {} for peer {}", peer_state.subscription_handler.subscription_id(), node_id);
             // ReactorSubscription is automatically unsubscribed on drop
         }
@@ -345,6 +364,25 @@ where
             relay.notify_peer_disconnected(node_id);
         }
     }
+    fn prepare_request<C: Iterable<PA::ContextData>>(
+        &self,
+        node_id: proto::EntityId,
+        cdata: &C,
+        request_body: proto::NodeRequestBody,
+    ) -> Result<(proto::NodeRequest, Vec<proto::AuthData>), RequestError> {
+        let request = proto::NodeRequest { id: proto::RequestId::new(), to: node_id, from: self.id, body: request_body };
+
+        // Temporary credentialless catalog reads. Remove this bypass when the #425 catalog
+        // follow-on uses #426's node session union for catalog queries.
+        let auth = if crate::schema::request_bypasses_policy(&request.body) {
+            Vec::new()
+        } else {
+            self.policy_agent.sign_request(self, cdata, &request)?
+        };
+
+        Ok((request, auth))
+    }
+
     /// Send a request to a connected peer and wait for its response.
     #[cancel_on_halt]
     #[cfg_attr(feature = "instrument", instrument(skip_all, fields(node_id = %node_id, request_body = %request_body)))]
@@ -357,25 +395,15 @@ where
     where
         C: Iterable<PA::ContextData> + Sync,
     {
-        let (response_tx, response_rx) = oneshot::channel::<Result<proto::NodeResponseBody, RequestError>>();
-        let request_id = proto::RequestId::new();
-
-        let request = proto::NodeRequest { id: request_id.clone(), to: node_id, from: self.id, body: request_body };
-
-        // Temporary credentialless catalog reads. Remove this bypass when the #425 catalog
-        // follow-on uses #426's node session union for catalog queries.
-        let auth = if crate::schema::request_bypasses_policy(&request.body) {
-            Vec::new()
-        } else {
-            self.policy_agent.sign_request(self, cdata, &request)?
-        };
-
-        {
-            let connection = self.peer_connections.get(&node_id).ok_or(RequestError::PeerNotConnected)?;
-            connection.pending_requests.insert(request_id, response_tx);
-            connection.send_message(proto::NodeMessage::Request { auth, request })?;
+        let (request, auth) = self.prepare_request(node_id, cdata, request_body)?;
+        let connection = self.peer_connections.get(&node_id).ok_or(RequestError::PeerNotConnected)?;
+        if connection.sender.streams().is_some() {
+            return self.request_on_stream(connection, request, auth).await;
         }
-
+        let (response_tx, response_rx) = oneshot::channel();
+        connection.pending_requests.insert(request.id.clone(), response_tx);
+        connection.send_message(proto::NodeMessage::Request { auth, request })?;
+        drop(connection);
         response_rx.await.map_err(|_| RequestError::InternalChannelClosed)?
     }
 
@@ -456,6 +484,7 @@ where
 
                 // double check to make sure we have a connection to the peer based on the node id
                 if let Some(sender) = { self.peer_connections.get(&request.from).map(|c| c.sender.cloned()) } {
+                    anyhow::ensure!(sender.streams().is_none(), "requests require a peer stream");
                     let from = request.from;
                     let request_id = request.id.clone();
                     if request.to != self.id {
@@ -463,20 +492,7 @@ where
                         return Ok(());
                     }
 
-                    // Temporary credentialless catalog reads. Remove this bypass when the #425 catalog
-                    // follow-on uses #426's node session union for catalog queries.
-                    let cdata = if crate::schema::request_bypasses_policy(&request.body) {
-                        Ok(Vec::new())
-                    } else {
-                        self.policy_agent.check_request(self, &auth, &request).await
-                    };
-                    let body = match cdata {
-                        Ok(cdata) => match self.handle_request(&cdata, request).await {
-                            Ok(result) => result,
-                            Err(e) => proto::NodeResponseBody::Error(e.to_string()),
-                        },
-                        Err(e) => proto::NodeResponseBody::Error(e.to_string()),
-                    };
+                    let body = self.answer_request(auth, request).await;
                     let _result = sender.send_message(proto::NodeMessage::Response(proto::NodeResponse {
                         request_id,
                         from: self.id,
@@ -488,6 +504,7 @@ where
             proto::NodeMessage::Response(response) => {
                 debug!("Node {} received response {}", self.id, response);
                 let connection = self.peer_connections.get(&response.from).ok_or(RequestError::PeerNotConnected)?;
+                anyhow::ensure!(connection.connection.is_none(), "responses require a peer stream");
                 if let Some(tx) = connection.pending_requests.remove(&response.request_id) {
                     tx.send(Ok(response.body)).map_err(|e| anyhow!("Failed to send response: {:?}", e))?;
                 }
@@ -502,35 +519,62 @@ where
         Ok(())
     }
 
+    async fn authorize_request(&self, auth: &Vec<proto::AuthData>, request: &proto::NodeRequest) -> anyhow::Result<Vec<PA::ContextData>> {
+        // Preserve the temporary credentialless catalog exception (#425).
+        if crate::schema::request_bypasses_policy(&request.body) {
+            Ok(Vec::new())
+        } else {
+            Ok(self.policy_agent.check_request(self, auth, request).await?)
+        }
+    }
+
+    async fn answer_request(&self, auth: Vec<proto::AuthData>, request: proto::NodeRequest) -> proto::NodeResponseBody {
+        let result = async {
+            let cdata = self.authorize_request(&auth, &request).await?;
+            self.handle_request(&cdata, request).await
+        }
+        .await;
+        result.unwrap_or_else(|e| proto::NodeResponseBody::Error(e.to_string()))
+    }
+
+    // The current storage contract provides the selected states together.
+    // Advance policy, bridge construction and delivery one entity at a time.
+    async fn fetch_deltas<'a, C: Iterable<PA::ContextData>>(
+        &'a self,
+        cdata: &'a C,
+        mut selection: ankql::ast::Selection<Resolved>,
+        known_matches: Vec<proto::KnownEntity>,
+    ) -> anyhow::Result<impl futures::Stream<Item = anyhow::Result<proto::EntityDelta>> + 'a> {
+        let policy = ContextPolicy::from_credentials(&self.policy_agent, cdata);
+        selection.predicate = policy.filter_predicate(selection.predicate)?;
+        let states = crate::util::expand_states::expand_states(
+            self.storage.fetch_states(&selection).await?,
+            known_matches.iter().map(|k| k.entity_id).collect::<Vec<_>>(),
+            self.storage.as_ref(),
+        )
+        .await?;
+        let known: std::collections::HashMap<_, _> = known_matches.into_iter().map(|k| (k.entity_id, k.head)).collect();
+        Ok(futures::stream::unfold((states.into_iter(), known, policy), move |(mut states, known, policy)| async move {
+            for state in states.by_ref() {
+                if policy.check_read(&state.payload.entity_id, &state.payload.state).is_err() {
+                    continue;
+                }
+                if let Some(delta) = self.generate_entity_delta(&known, state, cdata).await.transpose() {
+                    return Some((delta, (states, known, policy)));
+                }
+            }
+            None
+        }))
+    }
+
     #[cfg_attr(feature = "instrument", instrument(level = "debug", skip_all, fields(request = %request)))]
     async fn handle_request<C>(&self, cdata: &C, request: proto::NodeRequest) -> anyhow::Result<proto::NodeResponseBody>
     where C: Iterable<PA::ContextData> {
         match request.body {
             proto::NodeRequestBody::CommitTransaction { id, events } => handler::commit_transaction(self, cdata, id, events).await,
-            proto::NodeRequestBody::Fetch { mut selection, known_matches } => {
-                let policy = ContextPolicy::from_credentials(&self.policy_agent, cdata);
-                selection.predicate = policy.filter_predicate(selection.predicate)?;
-
-                let expanded_states = crate::util::expand_states::expand_states(
-                    self.storage.fetch_states(&selection).await?,
-                    known_matches.iter().map(|k| k.entity_id).collect::<Vec<_>>(),
-                    self.storage.as_ref(),
-                )
-                .await?;
-
-                let known_map: std::collections::HashMap<_, _> = known_matches.into_iter().map(|k| (k.entity_id, k.head)).collect();
-
-                let mut deltas = Vec::new();
-                for state in expanded_states {
-                    if policy.check_read(&state.payload.entity_id, &state.payload.state).is_err() {
-                        continue;
-                    }
-
-                    if let Some(delta) = self.generate_entity_delta(&known_map, state, cdata).await? {
-                        deltas.push(delta);
-                    }
-                }
-                Ok(proto::NodeResponseBody::Fetch(deltas))
+            proto::NodeRequestBody::Fetch { selection, known_matches } => {
+                use futures::TryStreamExt;
+                Ok(proto::NodeResponseBody::Fetch(self.fetch_deltas(cdata, selection, known_matches).await?.try_collect().await?))
             }
             proto::NodeRequestBody::Get { ids } => {
                 let policy = ContextPolicy::from_credentials(&self.policy_agent, cdata);
@@ -820,6 +864,14 @@ where
             .iter()
             .map(|entity| proto::KnownEntity { entity_id: entity.id(), head: entity.head().clone() })
             .collect();
+
+        drop(known_matched_entities);
+        if let Some(connection) = self.peer_connections.get(&peer_id).filter(|c| c.sender.streams().is_some()) {
+            let (request, auth) =
+                self.prepare_request(peer_id, cdata, proto::NodeRequestBody::Fetch { selection: selection.clone(), known_matches })?;
+            self.apply_fetch_stream(connection, request, auth, cdata).await?;
+            return self.fetch_entities_from_local(&selection).await;
+        }
 
         let selection_clone = selection.clone();
         match self.request(peer_id, cdata, proto::NodeRequestBody::Fetch { selection, known_matches }).await? {

@@ -164,7 +164,12 @@ impl GatedConnection {
         let register_other = async {
             other
                 .register_peer(
-                    proto::Presence { node_id: gated.id, durable: gated.durable, protocol_version: proto::PROTOCOL_VERSION },
+                    proto::Presence {
+                        stream_key: [0; 32],
+                        node_id: gated.id,
+                        durable: gated.durable,
+                        protocol_version: proto::PROTOCOL_VERSION,
+                    },
                     Box::new(GatedSender { sender: gated_tx, node_id: gated.id }),
                 )
                 .await
@@ -173,7 +178,12 @@ impl GatedConnection {
         let register_gated = async {
             gated
                 .register_peer(
-                    proto::Presence { node_id: other.id, durable: other.durable, protocol_version: proto::PROTOCOL_VERSION },
+                    proto::Presence {
+                        stream_key: [0; 32],
+                        node_id: other.id,
+                        durable: other.durable,
+                        protocol_version: proto::PROTOCOL_VERSION,
+                    },
                     Box::new(GatedSender { sender: other_tx, node_id: other.id }),
                 )
                 .await

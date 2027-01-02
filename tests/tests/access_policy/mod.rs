@@ -40,7 +40,7 @@ impl PolicyAgent for AccessAgent {
     where
         C: Iterable<Access>,
     {
-        Ok(data.iterable().map(|_| proto::AuthData(vec![])).collect())
+        Ok(data.iterable().map(|access| proto::AuthData(vec![u8::from(*access == Access::Restricted)])).collect())
     }
 
     async fn check_request<SE: StorageEngine, A>(
@@ -52,7 +52,7 @@ impl PolicyAgent for AccessAgent {
     where
         A: Iterable<proto::AuthData> + Send + Sync,
     {
-        Ok(auth.iterable().map(|_| Access::Full).collect())
+        Ok(auth.iterable().map(|token| if token.0 == [1] { Access::Restricted } else { Access::Full }).collect())
     }
 
     fn check_write_event<SE: StorageEngine>(

@@ -1,4 +1,5 @@
 mod decoder;
+mod signed_list;
 use crate::{
     graph::Cursor, signal::Changes, signature::Boundary, target::SlotScope, wire::Limits, Error, Event, Graph, ReadAccess, StreamComponent,
     StreamEntity, VerifyingKey,
@@ -10,6 +11,7 @@ use futures::{
     io::AsyncRead,
     lock::Mutex,
 };
+pub use signed_list::SignedList;
 use std::{
     future::{ready, Ready},
     marker::PhantomData,

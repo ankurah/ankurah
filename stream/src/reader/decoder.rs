@@ -59,6 +59,7 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
     pub(super) fn boundary(&self) -> super::Boundary { self.transcript.boundary(self.ended) }
 
     pub(super) fn set_limits(&mut self, limits: Limits) { self.limits = limits; }
+    pub(super) fn bytes_read(&self) -> u64 { self.bytes }
     pub(super) fn require_signer(&mut self, key: [u8; 32]) { self.required_signer = Some(key); }
     pub(super) fn into_source(self) -> R { self.source }
 
@@ -116,7 +117,7 @@ impl<R: AsyncRead + Unpin> Decoder<R> {
         Ok(())
     }
 
-    async fn next_record(&mut self) -> Result<Event, Error> {
+    pub(super) async fn next_record(&mut self) -> Result<Event, Error> {
         if self.bytes == 0 {
             if wire::HEADER.len() as u64 > self.limits.total_bytes {
                 return Err(Error::Limit("total bytes"));

@@ -1,5 +1,26 @@
 use ankurah_proto as proto;
+pub use ankurah_proto_stream::PeerStream;
 use async_trait::async_trait;
+
+/// A local token shared by a connector's sender and its incoming stream dispatcher.
+/// A reconnect to the same node gets a different token.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ConnectionId(u128);
+
+impl ConnectionId {
+    pub fn new() -> Self { Self(rand::random()) }
+}
+
+impl Default for ConnectionId {
+    fn default() -> Self { Self::new() }
+}
+
+/// Opening must not hold up incoming dispatch, including replies on other streams.
+#[async_trait]
+pub trait PeerStreams: Send + Sync {
+    fn connection_id(&self) -> ConnectionId;
+    async fn open(&self) -> Result<PeerStream, SendError>;
+}
 
 use crate::{policy::PolicyAgent, storage::StorageEngine, Node, NodeState};
 
@@ -12,13 +33,11 @@ pub enum PeerConnectionError {
     NodeHalted(#[from] crate::error::NodeHaltReason),
 }
 
-// TODO redesign this such that:
-// - the sender and receiver are disconnected at the same time
-// - a connection id or dyn Ord/Eq/Hash is used to identify the connection for deregistration
-//   so that we can have multiple connections to the same node without things getting mixed up
-
 #[async_trait]
 pub trait PeerSender: Send + Sync {
+    /// Message-only transports (including the deterministic simulator) can
+    /// retain whole-message dispatch. Production connectors supply streams.
+    fn streams(&self) -> Option<&dyn PeerStreams> { None }
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), SendError>;
     /// The node ID of the recipient of this message
     fn recipient_node_id(&self) -> proto::EntityId;
@@ -49,6 +68,10 @@ pub trait NodeComms: Send + Sync {
     async fn register_peer(&self, presence: proto::Presence, sender: Box<dyn PeerSender>) -> Result<(), PeerConnectionError>;
     fn state(&self) -> ankurah_signals::Read<NodeState>;
     fn deregister_peer(&self, node_id: proto::EntityId);
+    fn deregister_connection(&self, peer: proto::EntityId, _connection: ConnectionId) { self.deregister_peer(peer) }
+    async fn handle_stream(&self, _peer: proto::EntityId, _connection: ConnectionId, _stream: PeerStream) -> anyhow::Result<()> {
+        anyhow::bail!("this node does not accept peer streams")
+    }
     async fn handle_message(&self, message: proto::NodeMessage) -> anyhow::Result<()>;
     fn cloned(&self) -> Box<dyn NodeComms>;
 }
@@ -64,6 +87,10 @@ impl<SE: StorageEngine + Send + Sync + 'static, PA: PolicyAgent + Send + Sync + 
     fn deregister_peer(&self, node_id: proto::EntityId) {
         //
         self.deregister_peer(node_id);
+    }
+    fn deregister_connection(&self, peer: proto::EntityId, connection: ConnectionId) { self.deregister_connection(peer, connection) }
+    async fn handle_stream(&self, peer: proto::EntityId, connection: ConnectionId, stream: PeerStream) -> anyhow::Result<()> {
+        self.handle_stream(peer, connection, stream).await
     }
     async fn handle_message(&self, message: proto::NodeMessage) -> anyhow::Result<()> {
         //

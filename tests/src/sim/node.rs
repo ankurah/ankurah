@@ -40,7 +40,12 @@ impl SimNode {
         let sender = SimSender::new(self.index, peer.id(), self.captured.clone());
         self.node
             .register_peer(
-                proto::Presence { node_id: peer.id(), durable: peer.durable, protocol_version: proto::PROTOCOL_VERSION },
+                proto::Presence {
+                    stream_key: [0; 32],
+                    node_id: peer.id(),
+                    durable: peer.durable,
+                    protocol_version: proto::PROTOCOL_VERSION,
+                },
                 Box::new(sender),
             )
             .await

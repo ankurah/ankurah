@@ -4,7 +4,7 @@ use ankurah::signals::Wait;
 use ankurah_core::action_info;
 use ankurah_core::connector::NodeComms;
 use ankurah_core::connector::PeerConnectionError;
-use ankurah_core::connector::PeerSender;
+use ankurah_core::connector::{PeerSender, PeerStreams};
 use ankurah_proto::{self as proto};
 use anyhow::anyhow;
 use async_trait::async_trait;
@@ -26,6 +26,7 @@ const MAX_QUEUED_MESSAGES: usize = 64;
 pub struct Connection(Arc<SendWrapper<ConnectionInner>>);
 
 pub struct ConnectionInner {
+    pub(crate) mux: ankurah_websocket_stream::Mux,
     ws: Arc<WebSocket>,
     url: String,
     state: RwLock<ConnectionState>,
@@ -55,6 +56,15 @@ impl Connection {
         let (mut incoming, mut messages) = mpsc::channel(MAX_QUEUED_MESSAGES);
 
         let me = Connection(Arc::new(SendWrapper::new(ConnectionInner {
+            mux: {
+                let socket = SendWrapper::new(ws.clone());
+                ankurah_websocket_stream::Mux::new(true, move |data| {
+                    if socket.ready_state() != WebSocket::OPEN {
+                        return Err(std::io::ErrorKind::BrokenPipe.into());
+                    }
+                    socket.send_with_u8_array(&data).map_err(|_| std::io::ErrorKind::BrokenPipe.into())
+                })
+            },
             ws: Arc::new(ws),
             url,
             state,
@@ -178,6 +188,28 @@ impl Connection {
         let array = Uint8Array::new(&array_buffer);
         let data = array.to_vec();
 
+        if ankurah_websocket_stream::Mux::is_frame(&data) {
+            let Some(peer) = self.registered_peer.get() else {
+                self.set_state(ConnectionState::Error { message: "Stream before Presence".into(), cause: None });
+                return None;
+            };
+            match self.mux.receive(&data) {
+                Ok(Some(stream)) => {
+                    let id = self.mux.connection_id();
+                    let node = self.node.cloned();
+                    wasm_bindgen_futures::spawn_local(async move {
+                        if let Err(error) = node.handle_stream(peer, id, stream).await {
+                            info!("stream ended: {error:#}");
+                        }
+                    });
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    self.set_state(ConnectionState::Error { message: "Invalid stream frame".into(), cause: None });
+                }
+            }
+            return None;
+        }
         if let Ok(message) = bincode::deserialize::<proto::Message>(&data) {
             match message {
                 proto::Message::Presence(server_presence) => {
@@ -201,8 +233,10 @@ impl Connection {
                             // registered (or that registration is about to refuse).
                             let weak = Arc::downgrade(&self.0);
                             let node = self.node.cloned();
+                            let connection_id = self.mux.connection_id();
                             let sender = Box::new(WebSocketPeerSender {
                                 recipient_node_id: server_presence.node_id,
+                                mux: self.mux.clone(),
                                 ws: SendWrapper::new(self.ws.clone()),
                             });
                             return Some(async move {
@@ -211,7 +245,7 @@ impl Connection {
                                         if let Some(connection) = weak.upgrade().map(Connection) {
                                             connection.registered_peer.set(Some(server_presence.node_id));
                                         } else {
-                                            node.deregister_peer(server_presence.node_id);
+                                            node.deregister_connection(server_presence.node_id, connection_id);
                                             return;
                                         }
                                         node.presence().await.map_err(PeerConnectionError::from)
@@ -262,6 +296,10 @@ impl Connection {
                     self.set_state(ConnectionState::Error { message: rejection.to_string(), cause: Some(rejection.into()) });
                 }
                 proto::Message::PeerMessage(msg) => {
+                    if !self.registered_peer.get().is_some_and(|id| msg.is_control_from(id)) {
+                        self.set_state(ConnectionState::Error { message: "Invalid peer control message".into(), cause: None });
+                        return None;
+                    }
                     let node = self.node.cloned();
                     // TODO: determine the performance implications of spawning a new task for each message
                     // versus using a channel to send messages to the node.
@@ -303,6 +341,7 @@ impl Connection {
 
 impl ConnectionInner {
     pub(crate) fn disconnect(&self) {
+        self.mux.close();
         self.receive_task.take();
         info!("Websocket disconnected from node {} to {}", self.node.id(), self.url);
         self.ws.set_onmessage(None);
@@ -312,7 +351,7 @@ impl ConnectionInner {
         let _ = self.ws.close();
         self._callbacks.lock().unwrap().take();
         if let Some(peer) = self.registered_peer.take() {
-            self.node.deregister_peer(peer);
+            self.node.deregister_connection(peer, self.mux.connection_id());
         }
     }
 }
@@ -329,12 +368,15 @@ impl PartialEq for Connection {
 
 #[derive(Clone)]
 struct WebSocketPeerSender {
+    pub(crate) mux: ankurah_websocket_stream::Mux,
     recipient_node_id: proto::EntityId,
     ws: SendWrapper<Arc<WebSocket>>,
 }
 
 #[async_trait]
 impl PeerSender for WebSocketPeerSender {
+    fn streams(&self) -> Option<&dyn ankurah_core::connector::PeerStreams> { Some(&self.mux) }
+
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), ankurah_core::connector::SendError> {
         let message = proto::Message::PeerMessage(message);
         let data = bincode::serialize(&message).map_err(|e| {

@@ -170,8 +170,9 @@ where
 
     // Clean up peer registration if we had registered one
     if let Connection::Established(peer_sender) = conn {
-        use ankurah_core::connector::PeerSender;
-        node.deregister_peer(peer_sender.recipient_node_id());
+        use ankurah_core::connector::{PeerSender, PeerStreams};
+        peer_sender.mux.close();
+        node.deregister_connection(peer_sender.recipient_node_id(), peer_sender.mux.connection_id());
     }
 
     debug!("Websocket context {client_ip} destroyed");
@@ -192,6 +193,24 @@ where
         axum::extract::ws::Message::Binary(d) => {
             debug!(">>> {} sent {} bytes", client_ip, d.len());
 
+            if ankurah_websocket_stream::Mux::is_frame(&d) {
+                use ankurah_core::connector::{PeerSender, PeerStreams};
+                let Connection::Established(sender) = state else { return ControlFlow::Break(()) };
+                match sender.mux.receive(&d) {
+                    Ok(Some(stream)) => {
+                        let peer = sender.recipient_node_id();
+                        let id = sender.mux.connection_id();
+                        tokio::spawn(async move {
+                            if let Err(error) = node.handle_stream(peer, id, stream).await {
+                                debug!("stream ended: {error:#}");
+                            }
+                        });
+                    }
+                    Ok(None) => {}
+                    Err(_) => return ControlFlow::Break(()),
+                }
+                return ControlFlow::Continue(());
+            }
             if let Ok(message) = deserialize::<proto::Message>(&d) {
                 match message {
                     proto::Message::Presence(presence) => {
@@ -230,7 +249,11 @@ where
                         }
                     }
                     proto::Message::PeerMessage(msg) => {
-                        if let Connection::Established(_) = state {
+                        if let Connection::Established(sender) = state {
+                            use ankurah_core::connector::PeerSender;
+                            if !msg.is_control_from(sender.recipient_node_id()) {
+                                return ControlFlow::Break(());
+                            }
                             tokio::spawn(async move {
                                 if let Err(e) = node.handle_message(msg).await {
                                     error!("Error handling message from {}: {:?}", client_ip, e);

@@ -9,6 +9,7 @@ use tracing::{debug, error};
 // PeerSender for sending messages to a websocket client
 #[derive(Clone)]
 pub struct WebSocketClientSender {
+    pub(crate) mux: ankurah_websocket_stream::Mux,
     tx: mpsc::Sender<axum::extract::ws::Message>,
     inner: Arc<Inner>,
 }
@@ -23,17 +24,29 @@ impl WebSocketClientSender {
         mut sender: futures_util::stream::SplitSink<axum::extract::ws::WebSocket, axum::extract::ws::Message>,
     ) -> Self {
         let (tx, mut rx) = mpsc::channel(32);
+        // Only one unacknowledged DATA frame per direction per stream.
+        let (output, mut frames) = mpsc::unbounded_channel();
+        let mux = ankurah_websocket_stream::Mux::new(false, move |data| {
+            output.send(axum::extract::ws::Message::Binary(data.into())).map_err(|_| std::io::ErrorKind::BrokenPipe.into())
+        });
+        let on_close = mux.clone();
         use futures_util::SinkExt;
         let handle = tokio::spawn(async move {
-            while let Some(msg) = rx.recv().await {
+            loop {
+                let msg = tokio::select! {
+                    msg = rx.recv() => msg,
+                    frame = frames.recv() => frame,
+                };
+                let Some(msg) = msg else { break };
                 if sender.send(msg).await.is_err() {
                     error!("Failed to send message through websocket, breaking send loop");
                     break;
                 }
             }
+            on_close.close();
             debug!("WebSocket sender task completed");
         });
-        Self { tx, inner: Arc::new(Inner { recipient_node_id: node_id, handle: Arc::new(handle) }) }
+        Self { tx, mux, inner: Arc::new(Inner { recipient_node_id: node_id, handle: Arc::new(handle) }) }
     }
 
     #[tracing::instrument(skip(self, message), fields(recipient = %self.inner.recipient_node_id, msg = %message))]
@@ -51,6 +64,8 @@ impl WebSocketClientSender {
 
 #[async_trait]
 impl PeerSender for WebSocketClientSender {
+    fn streams(&self) -> Option<&dyn ankurah_core::connector::PeerStreams> { Some(&self.mux) }
+
     #[tracing::instrument(skip(self, message), fields(recipient = %self.inner.recipient_node_id))]
     fn send_message(&self, message: proto::NodeMessage) -> Result<(), SendError> {
         let server_message = proto::Message::PeerMessage(message);

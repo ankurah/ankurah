@@ -28,7 +28,7 @@ pub use error::{Error, FinishError};
 pub use event::Event;
 pub use graph::{EntityView, Graph};
 pub use insert::{Borrowed, Insert, IntoEntity};
-pub use reader::{Entities, Events, Reader, ReaderResolver};
+pub use reader::{Entities, Events, Reader, ReaderResolver, SignedList};
 pub use signature::{Boundary, VerifiedSignature};
 pub use view::{ReadAccess, ReadEntity, StreamComponent};
 pub use wire::Limits;

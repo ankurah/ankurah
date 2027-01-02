@@ -1,0 +1,23 @@
+[O3HkdF3MgNMoLO_b3MikUTwRJZEj9o9DpbmBNogDpKo]
+nonce: QFLptr1Cau3yj7qBhj3-WoqdF_Wo36hf0t4s7CA4L0I, timestamp: 2027-01-01T23:42:48.503Z
+lww: { label: "org.ankurah.peer.subscribed", name: "Subscribed" }, member: system:model
+
+[wuPL91ZMN1LjexkwsuRfyfX4oDSz0MTtoMApWirits0]
+nonce: MkCE6YJa7Q37sELNMVgPiP1MkkEW-5AHmXrZEATg80I, timestamp: 2027-01-01T23:42:48.503Z
+lww: {
+    name: "query"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.subscribed
+    target_model: none
+}
+member: system:property
+
+[_6ieSPUhj4lgCnbvN_aS1W_PrQa3ukK98EHvbQeUOy8]
+nonce: a3Vw41tUW5UquXkLa6prlSprtzPly9ztajOX5NfQavk, timestamp: 2027-01-01T23:42:48.503Z
+lww: {
+    model: $org.ankurah.peer.subscribed
+    property: $query
+    optional: false
+}
+member: system:model-property

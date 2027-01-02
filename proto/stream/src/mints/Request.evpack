@@ -1,0 +1,103 @@
+[Qhtv6om2-CD34ytGHsTQiGcSXYUbLQ16y7YWPnPYW7c]
+nonce: 0Ppz8T-878s37PXETyrbz_QcxSRVRp9DRqqCh2DV5SE, timestamp: 2027-01-01T23:23:08.179Z
+lww: { label: "org.ankurah.peer.request", name: "Request" }, member: system:model
+
+[SUOrBUvwCn__yZbSA89WSfOCacWCKtqi7u4YSOYuLpQ]
+nonce: 99E3rOmuntFw_-pcn3RIBMsS88lIQWrPLT24DkqucCQ, timestamp: 2027-01-01T23:23:08.179Z
+lww: {
+    name: "from"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.ankurah.peer.request
+    target_model: none
+}
+member: system:property
+
+[lbdtGHHzNhX_IEUZmHIwTsGq4U4Nz4ABM-YXjl7tYvc]
+nonce: kmZQs-Xc6lRUibVPrUVlRlXTiT-UvnorlSzjdUZATpw, timestamp: 2027-01-01T23:23:08.179Z
+lww: {
+    model: $org.ankurah.peer.request
+    property: $from
+    optional: false
+}
+member: system:model-property
+
+[KM5Q0grFVLsa9xGF05LqNJTlv_RayJ7OtalDOJEa0a8]
+nonce: CK2gQclHnkgeNrooYvynwhbjmsUTFdgL3AnlWHR7xOQ, timestamp: 2027-01-01T23:23:08.179Z
+lww: {
+    name: "to"
+    backend: "lww"
+    value_type: "entityid"
+    minted_for: $org.ankurah.peer.request
+    target_model: none
+}
+member: system:property
+
+[Sh9RxsDMWHmn3p9Xt8TibOR4GttnImd-q7N11vDpFq0]
+nonce: Fm95GIrwnKMmyNPS8txYyYxMc-_DEKTugSr85H-67dY, timestamp: 2027-01-01T23:23:08.179Z
+lww: {
+    model: $org.ankurah.peer.request
+    property: $to
+    optional: false
+}
+member: system:model-property
+
+[ONR46iYwneY1xFgLCtjFkY95Kbv5pcYw5CEYEeQUzzo]
+nonce: j-BEXVcI_7nBPJx41Wd4UMwXs0ZoePDKnFZA3rarEp8, timestamp: 2027-01-01T23:23:08.180Z
+lww: {
+    name: "id"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.request
+    target_model: none
+}
+member: system:property
+
+[JZf2bA1otWFDL1hurvH8jEPSvvYQWwlCCfu65xhXrbQ]
+nonce: nbB7yxgO-gy5XZBQdEMFD8zidglBdzjSAXetJFZajdg, timestamp: 2027-01-01T23:23:08.180Z
+lww: {
+    model: $org.ankurah.peer.request
+    property: $id
+    optional: false
+}
+member: system:model-property
+
+[W0cXLSEGYmMnAFIgcHxdVsCcHSLnS1z2QaoFrWC7GTQ]
+nonce: 2ggI1URlkAmIFj93JKp1vrsT2ysByo282ZhvGzSVr9k, timestamp: 2027-01-01T23:23:08.180Z
+lww: {
+    name: "auth"
+    backend: "lww"
+    value_type: "binary"
+    minted_for: $org.ankurah.peer.request
+    target_model: none
+}
+member: system:property
+
+[4LF_hQNxN-5zgjvvJugVU4x3WIEUYi9sbcAYRqg5l0o]
+nonce: UV09GnGM7ft0md-2G2gfOPV7wIVeUwrEURotHcH2uuY, timestamp: 2027-01-01T23:23:08.180Z
+lww: {
+    model: $org.ankurah.peer.request
+    property: $auth
+    optional: false
+}
+member: system:model-property
+
+[7OSH6aziE4pIk_u2mfMRXxLufV4q1gYmNT7FM-EmlAo]
+nonce: Tr9qGG-m6S_WRbp8G_4a7mYGHkv2rktE4BprnUbJ7w0, timestamp: 2027-01-01T23:23:08.180Z
+lww: {
+    name: "method"
+    backend: "lww"
+    value_type: "string"
+    minted_for: $org.ankurah.peer.request
+    target_model: none
+}
+member: system:property
+
+[T35AGKrFWM_-Q7L6_n--VjBJYlQr05HJcryotfPg5WM]
+nonce: lw3WNoz9HqnUBojzrRzReu-vHNBDrHH7R1VTuwwetwQ, timestamp: 2027-01-01T23:23:08.180Z
+lww: {
+    model: $org.ankurah.peer.request
+    property: $method
+    optional: false
+}
+member: system:model-property

@@ -1,6 +1,6 @@
 use crate::sender::WebsocketPeerSender;
 use ankurah_core::{
-    connector::{PeerConnectionError, PeerSender},
+    connector::{PeerConnectionError, PeerSender, PeerStreams},
     policy::PolicyAgent,
     storage::StorageEngine,
     Node, NodeState,
@@ -274,7 +274,7 @@ where
         }
 
         let mut peer_sender: Option<WebsocketPeerSender> = None;
-        let mut outgoing_rx: Option<tokio::sync::mpsc::UnboundedReceiver<proto::NodeMessage>> = None;
+        let mut outgoing_rx: Option<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>> = None;
         let connection = async {
             let request = inner.server_url.as_str().into_client_request()?;
             let (ws_stream, _) = connect_async_tls_with_config(request, inner.config, inner.disable_nagle, inner.connector.clone()).await?;
@@ -314,7 +314,8 @@ where
         // Cleanup
         inner.connected.store(false, Ordering::Release);
         if let Some(sender) = peer_sender {
-            inner.node.deregister_peer(sender.recipient_node_id());
+            sender.mux.close();
+            inner.node.deregister_connection(sender.recipient_node_id(), sender.mux.connection_id());
             debug!("Deregistered peer {}", sender.recipient_node_id());
         }
         result
@@ -325,16 +326,10 @@ where
             tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
             Message,
         >,
-        msg: Option<proto::NodeMessage>,
+        msg: Option<Vec<u8>>,
     ) -> Result<()> {
-        if let Some(node_message) = msg {
-            let proto_message = proto::Message::PeerMessage(node_message);
-            match bincode::serialize(&proto_message) {
-                Ok(data) => {
-                    sink.send(Message::Binary(data.into())).await?;
-                }
-                Err(e) => error!("Failed to serialize outgoing message: {}", e),
-            }
+        if let Some(data) = msg {
+            sink.send(Message::Binary(data.into())).await?;
         }
         Ok(())
     }
@@ -343,13 +338,27 @@ where
         inner: &Arc<Inner<SE, PA>>,
         msg: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
         peer_sender: &mut Option<WebsocketPeerSender>,
-        outgoing_rx: &mut Option<tokio::sync::mpsc::UnboundedReceiver<proto::NodeMessage>>,
+        outgoing_rx: &mut Option<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
         sink: &mut futures_util::stream::SplitSink<
             tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
             Message,
         >,
     ) -> Result<MessageResult> {
         match msg {
+            Some(Ok(Message::Binary(data))) if ankurah_websocket_stream::Mux::is_frame(&data) => {
+                let sender = peer_sender.as_ref().ok_or_else(|| anyhow!("stream before Presence"))?;
+                if let Some(stream) = sender.mux.receive(&data)? {
+                    let peer = sender.recipient_node_id();
+                    let id = sender.mux.connection_id();
+                    let node = inner.node.clone();
+                    tokio::spawn(async move {
+                        if let Err(error) = node.handle_stream(peer, id, stream).await {
+                            debug!("stream ended: {error:#}");
+                        }
+                    });
+                }
+                Ok(MessageResult::Continue)
+            }
             Some(Ok(Message::Binary(data))) => match bincode::deserialize(&data) {
                 Ok(proto::Message::Presence(server_presence)) => {
                     match Self::handle_server_presence(inner, server_presence, peer_sender, outgoing_rx, sink).await {
@@ -373,6 +382,9 @@ where
                         // negotiation has not admitted this server, so nothing
                         // it says may reach the node.
                         return Err(anyhow!("server {} sent application traffic before presence negotiation completed", inner.server_url));
+                    }
+                    if !peer_sender.as_ref().is_some_and(|sender| node_msg.is_control_from(sender.recipient_node_id())) {
+                        return Err(anyhow!("invalid peer control message"));
                     }
                     Self::handle_peer_message(inner, node_msg).await;
                     Ok(MessageResult::Continue)
@@ -426,7 +438,7 @@ where
         inner: &Arc<Inner<SE, PA>>,
         server_presence: proto::Presence,
         peer_sender: &mut Option<WebsocketPeerSender>,
-        outgoing_rx: &mut Option<tokio::sync::mpsc::UnboundedReceiver<proto::NodeMessage>>,
+        outgoing_rx: &mut Option<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
         sink: &mut futures_util::stream::SplitSink<
             tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
             Message,

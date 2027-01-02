@@ -71,7 +71,7 @@ impl NodeComms for HeldAdmission {
         let release = self.0.release_presence.lock().unwrap().take().unwrap();
         self.0.presence_started.set(true);
         release.await.map_err(|_| NodeHaltReason::CatalogLoad("presence cancelled".into()))?;
-        Ok(proto::Presence { node_id: self.id(), durable: false, protocol_version: proto::PROTOCOL_VERSION })
+        Ok(proto::Presence { stream_key: [0; 32], node_id: self.id(), durable: false, protocol_version: proto::PROTOCOL_VERSION })
     }
     async fn register_peer(&self, _: proto::Presence, _: Box<dyn PeerSender>) -> Result<(), PeerConnectionError> {
         let release = self.0.release.lock().unwrap().take().unwrap();
@@ -162,6 +162,7 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
                 socket,
                 &bincode::serialize(&proto::Message::Presence(proto::Presence {
                     node_id: peer,
+                    stream_key: [0; 32],
                     durable: true,
                     protocol_version: proto::PROTOCOL_VERSION,
                 }))
@@ -169,12 +170,10 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
             );
             deliver(
                 socket,
-                &bincode::serialize(&proto::Message::PeerMessage(proto::NodeMessage::Response(proto::NodeResponse {
-                    request_id: proto::RequestId::new(),
+                &bincode::serialize(&proto::Message::PeerMessage(proto::NodeMessage::UnsubscribeQuery {
                     from: peer,
-                    to: node.id(),
-                    body: proto::NodeResponseBody::Success,
-                })))
+                    query_id: proto::QueryId::new(),
+                }))
                 .unwrap(),
             );
             node.0.started.read().wait_for(|started| *started).await;
@@ -273,4 +272,42 @@ async fn close_and_halt_cancel_admission_and_queued_frames() {
     futures::pin_mut!(run);
     let outcome = futures::future::select(run, Box::pin(sleep(Duration::from_secs(5)))).await;
     assert!(matches!(outcome, futures::future::Either::Left(_)), "admission test exceeded five seconds");
+}
+
+/// Requires the native peer_stream::browser_fixture loopback server.
+#[wasm_bindgen_test]
+#[ignore]
+async fn browser_duplex() {
+    use ankurah::{policy::DEFAULT_CONTEXT, PermissiveAgent};
+    use ankurah_storage_indexeddb_wasm::IndexedDBStorageEngine;
+    use futures::{stream, StreamExt};
+    let db = format!("ankurah-duplex-{}", proto::EntityId::random());
+    {
+        let storage = IndexedDBStorageEngine::open(&db).await.unwrap();
+        let node = Node::new(Arc::new(storage), PermissiveAgent::new());
+        let client = WebsocketClient::new(node.clone(), "ws://127.0.0.1:47651").unwrap();
+        client.ready().await.unwrap();
+        node.wait_ready().await.unwrap();
+        let peer = node.get_durable_peer_random().unwrap();
+        let first = proto::EntityId::random();
+        let second = proto::EntityId::random();
+        let (release, wait) = oneshot::channel();
+        let mut release = Some(release);
+        let ids = stream::once(async { first }).chain(stream::once(async { wait.await.unwrap() }));
+        let mut count = 0;
+        node.get_stream(peer, &DEFAULT_CONTEXT, ids, |reply| {
+            count += 1;
+            let expected = if count == 1 { first } else { second };
+            assert!(matches!(reply,proto::GetResult::NotFound(id) if id == expected));
+            if let Some(tx) = release.take() {
+                tx.send(second).unwrap();
+            }
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+        assert_eq!(count, 2);
+    }
+    sleep(Duration::ZERO).await;
+    IndexedDBStorageEngine::cleanup(&db).await.unwrap();
 }
